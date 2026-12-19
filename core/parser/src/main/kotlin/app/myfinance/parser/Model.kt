@@ -56,6 +56,12 @@ enum class Template {
     /** "You have via agent: ..., withdrawn ..." */
     MOMO_CASH_OUT,
 
+    /**
+     * "*113*R*A bank deposit of ... has been added to your mobile money account at ...": money pushed in from
+     * a bank account, MoMo's wording until mid-2026. The "R" here is not a failure.
+     */
+    MOMO_BANK_DEPOSIT,
+
     /** "*162*TxId:...*S*Your payment of ... to Airtime / MTN Cash Power / Canalplus with token ..." */
     MOMO_BILL_PAYMENT,
 

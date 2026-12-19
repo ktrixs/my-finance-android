@@ -57,6 +57,18 @@ class MomoSmsParserTest {
             assertEquals(0, bd("12500").compareTo(tx.amount))
             assertEquals(0, bd("865").compareTo(tx.balanceAfter))
         }
+
+        @Test
+        fun `balance without RWF, as when the overdraft paid`() {
+            val tx = parsed(
+                "TxId:32714846352*S*Your payment of 2,700 RWF to SHOP Ltd 000123 was completed at 2026-12-19 01:52:41. " +
+                    "Balance: 0. Fee 0 RWF.*EN#",
+            )
+            assertEquals(Template.MOMO_MERCHANT_PAYMENT, tx.template)
+            assertEquals("SHOP Ltd 000123", tx.counterparty)
+            assertEquals(0, bd("2700").compareTo(tx.amount))
+            assertEquals(0, BigDecimal.ZERO.compareTo(tx.balanceAfter))
+        }
     }
 
     @Nested
@@ -124,6 +136,16 @@ class MomoSmsParserTest {
             val next = sample.replace("4865RWF", "4645RWF")
             assertNotEquals(parsed(sample).dedupKey, parsed(next).dedupKey)
         }
+
+        @Test
+        fun `negative balance`() {
+            val tx = parsed(
+                "*165*S*1000 RWF transferred to ALICE UWASE (250780000001) at 2026-05-13 18:06:32 .Fee: 20RWF." +
+                    "Balance: -1020RWF.Dial *182*1*3# and send money abroad *EN#",
+            )
+            assertEquals(0, bd("1000").compareTo(tx.amount))
+            assertEquals(0, bd("-1020").compareTo(tx.balanceAfter))
+        }
     }
 
     @Nested
@@ -152,6 +174,47 @@ class MomoSmsParserTest {
             val tx = parsed(sample.replace("150000", "150,000").replace("290605", "290,605"))
             assertEquals(0, bd("150000").compareTo(tx.amount))
             assertEquals(0, bd("290605").compareTo(tx.balanceAfter))
+        }
+
+        // Layouts used until Dec 2026, with the sender's message before the balance; names changed.
+        @Test
+        fun `message from your own I&M account is a transfer from I&M`() {
+            val tx = parsed(
+                "You have received 40000 RWF from JEAN MUGISHA (*********915) at 2026-10-31 16:33:00. Message from sender: " +
+                    "Sender:JEAN MUGISHA,AcctId:12345678002,FSPId:010,FSP:IM Bank. Balance:33503 RWF. FT Id: 31611191866.",
+            )
+            assertEquals(Template.MOMO_RECEIVED, tx.template)
+            assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
+            assertEquals(Wallet.IM_BANK, tx.counterpartyWallet)
+            assertEquals("IMBANK", tx.counterpartyBank)
+            assertEquals("Sender:JEAN MUGISHA,AcctId:12345678002,FSPId:010,FSP:IM Bank", tx.description)
+            assertEquals(0, bd("33503").compareTo(tx.balanceAfter))
+            assertEquals("31611191866", tx.externalId)
+        }
+
+        @Test
+        fun `payout with a short message is income`() {
+            val tx = parsed(
+                "You have received 124000 RWF from FIDOTECH RWANDA Ltd (*********965) at 2026-11-01 20:58:36. " +
+                    "Message from sender: Withdrawal. Balance:93900 RWF. FT Id: 31643468671.",
+            )
+            assertEquals(TxKind.INCOME, tx.kind)
+            assertEquals("FIDOTECH RWANDA Ltd", tx.counterparty)
+            assertEquals("Withdrawal", tx.description)
+            assertEquals(0, bd("124000").compareTo(tx.amount))
+            assertEquals(0, bd("93900").compareTo(tx.balanceAfter))
+        }
+
+        @Test
+        fun `empty message from the sender`() {
+            val tx = parsed(
+                "You have received 1714 RWF from SOME GAMES Ltd (*********731) at 2026-10-02 08:33:39. " +
+                    "Message from sender: . Balance:0 RWF. FT Id: 30948650726.",
+            )
+            assertNull(tx.description)
+            assertEquals("SOME GAMES Ltd", tx.counterparty)
+            assertEquals(0, BigDecimal.ZERO.compareTo(tx.balanceAfter))
+            assertEquals("30948650726", tx.externalId)
         }
     }
 
@@ -203,6 +266,45 @@ class MomoSmsParserTest {
         fun `own name at another bank is an expense`() {
             assertEquals(TxKind.EXPENSE, parsed(sample.replace("IMBANK", "BKRW")).kind)
         }
+
+        @Test
+        fun `bank named in several words`() {
+            val tx = parsed(
+                "TransactionId: 32664106539 Your payment of 25000 RWF to ALICE UWASE at EQUITY BANK with token and ET Id: " +
+                    "SUCCESSFUL at 2026-12-16T20:09:09.955+02:00.Fee: 20 RWF. Balance 91090 RWF.",
+            )
+            assertEquals(Template.MOMO_BANK_TRANSFER, tx.template)
+            assertEquals("ALICE UWASE", tx.counterparty)
+            assertEquals("EQUITYBANK", tx.counterpartyBank)
+            assertEquals(TxKind.EXPENSE, tx.kind)
+            assertEquals(0, bd("91090").compareTo(tx.balanceAfter))
+        }
+
+        @Test
+        fun `additional SMS and USSD fee is added to the fee`() {
+            val tx = parsed(
+                "TransactionId: 32419328666 Your payment of 36000 RWF to ALICE UWASE at EQUITY BANK with token and ET Id: " +
+                    "SUCCESSFUL at 2026-12-05T21:26:03.758+02:00.Fee: 20 RWF, Additional Fee: 20 RWF for SMS and USSD. " +
+                    "Balance 8928 RWF.",
+            )
+            assertEquals(0, bd("36000").compareTo(tx.amount))
+            assertEquals(0, bd("40").compareTo(tx.fee))
+            assertEquals(0, bd("8928").compareTo(tx.balanceAfter))
+        }
+
+        @Test
+        fun `own name with no bank named is a transfer waiting for its match`() {
+            val tx = parsed(
+                "TransactionId: 31072168318 Your payment of 40000 RWF to JEAN MUGISHA with token and ET Id: " +
+                    "SUCCESSFUL at 2026-10-07T15:49:22.493+02:00.Fee:20 RWF. Balance 8194 RWF.",
+            )
+            assertEquals("JEAN MUGISHA", tx.counterparty)
+            assertNull(tx.counterpartyBank)
+            assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
+            assertNull(tx.counterpartyWallet)
+            assertEquals(0, bd("20").compareTo(tx.fee))
+            assertEquals("31072168318", tx.externalId)
+        }
     }
 
     @Nested
@@ -245,6 +347,33 @@ class MomoSmsParserTest {
             assertEquals("BANKOFKIGALI", tx.counterpartyBank)
             assertNull(tx.counterpartyWallet)
         }
+
+        @Test
+        fun `phone number can be missing`() {
+            val tx = parsed(
+                "You have received 50000 RWF from JEAN MUGISHA on your mobile money account at 2026-12-06 13:01:31. " +
+                    "Message from Sender:JEAN MUGISHA,AcctId:XXXXXXXX002,FSP:IM Bank. Your new balance:36793 RWF. " +
+                    "Financial Transaction Id: 32429284684.",
+            )
+            assertEquals("JEAN MUGISHA", tx.counterparty)
+            assertNull(tx.counterpartyPhone)
+            assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
+            assertEquals(Wallet.IM_BANK, tx.counterpartyWallet)
+            assertEquals(0, bd("36793").compareTo(tx.balanceAfter))
+        }
+
+        @Test
+        fun `payout message without a Sender label`() {
+            val tx = parsed(
+                "You have received 10000 RWF from FIDOTECH RWANDA Ltd (*********965) on your mobile money account at " +
+                    "2026-12-16 16:35:16. Message from Withdrawal. Your new balance:126730 RWF. " +
+                    "Financial Transaction Id: 32657623170.",
+            )
+            assertEquals(TxKind.INCOME, tx.kind)
+            assertEquals("Withdrawal", tx.description)
+            assertEquals(0, bd("126730").compareTo(tx.balanceAfter))
+            assertEquals("32657623170", tx.externalId)
+        }
     }
 
     @Nested
@@ -279,6 +408,39 @@ class MomoSmsParserTest {
             assertEquals(0, bd("14790").compareTo(tx.amount))
             assertEquals(0, bd("350").compareTo(tx.fee))
             assertEquals(0, bd("542").compareTo(tx.balanceAfter))
+        }
+
+        @Test
+        fun `no dash before the agent's number`() {
+            val tx = parsed(
+                "You have via agent: JOHN DOE (*********604), withdrawn 50000 RWF at 2026-07-11 14:02:22 " +
+                    "Balance: 14076 RWF. Fee: 1100 RWF. FT Id: 29127224992.",
+            )
+            assertEquals("JOHN DOE", tx.counterparty)
+            assertEquals("*********604", tx.counterpartyPhone)
+            assertEquals(0, bd("1100").compareTo(tx.fee))
+            assertEquals(0, bd("14076").compareTo(tx.balanceAfter))
+        }
+    }
+
+    @Nested
+    inner class BankDeposit {
+        // Real layout used until mid-2026.
+        private val sample =
+            "*113*R*A bank deposit of 50000 RWF has been added to your mobile money account at 2026-07-13 12:44:34. " +
+                "Your NEW BALANCE :72556 RWF. payee.Thank you for using MTN MobileMoney.*EN#"
+
+        @Test
+        fun `money pushed in from a bank is a transfer, not a failure`() {
+            val tx = parsed(sample)
+            assertEquals(Template.MOMO_BANK_DEPOSIT, tx.template)
+            assertEquals(Direction.CREDIT, tx.direction)
+            assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
+            assertEquals(0, bd("50000").compareTo(tx.amount))
+            assertEquals(0, bd("72556").compareTo(tx.balanceAfter))
+            assertEquals(kigali("2026-07-13T12:44:34"), tx.timestamp)
+            assertNull(tx.externalId)
+            assertTrue(tx.dedupKey.startsWith("MOMO:h:"))
         }
     }
 
@@ -434,6 +596,19 @@ class MomoSmsParserTest {
         fun `promo is ignored`() {
             val promo = "Y'ello! Get 2GB for 1,000 RWF. Dial *345# now *EN#"
             assertEquals(ParseResult.Ignored(IgnoreReason.PROMO_OR_INFO), engine.parse(sms(promo), ctx))
+        }
+
+        // The bundle itself is paid by its own "*162*TxId:...*S*Your payment of ..." message.
+        @ParameterizedTest
+        @ValueSource(
+            strings = [
+                "Y'ello, The linked account at somebank.bank has been removed.*EN#",
+                "*143*S*Your preapproval with identity 123456789 was canceled.Thank you for using MTN MobileMoney.*EN#",
+                "Yello!You have successfully activated 5000Frw=7168MB worth 5,000 RWF",
+            ],
+        )
+        fun `account notices are ignored`(body: String) {
+            assertEquals(ParseResult.Ignored(IgnoreReason.PROMO_OR_INFO), engine.parse(sms(body), ctx))
         }
 
         @Test
