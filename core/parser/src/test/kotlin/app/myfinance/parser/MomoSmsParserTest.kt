@@ -135,7 +135,7 @@ class MomoSmsParserTest {
             assertEquals(Template.MOMO_BANK_TRANSFER, tx.template)
             assertEquals("32602282630", tx.externalId)
             assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
-            assertEquals(Wallet.IM_BANK, tx.transferTo)
+            assertEquals(Wallet.IM_BANK, tx.counterpartyWallet)
             assertEquals(0, bd("280000").compareTo(tx.amount))
             assertEquals("JEAN MUGISHA", tx.counterparty)
             assertEquals("IMBANK", tx.counterpartyBank)
@@ -151,10 +151,15 @@ class MomoSmsParserTest {
         }
 
         @Test
+        fun `owner name match ignores word order`() {
+            assertEquals(TxKind.INTERNAL_TRANSFER, parsed(sample, ParserContext(ownerName = "Mugisha Jean")).kind)
+        }
+
+        @Test
         fun `someone else at IMBANK is an expense`() {
             val tx = parsed(sample.replace("JEAN MUGISHA", "ALICE UWASE"))
             assertEquals(TxKind.EXPENSE, tx.kind)
-            assertNull(tx.transferTo)
+            assertNull(tx.counterpartyWallet)
         }
 
         @Test

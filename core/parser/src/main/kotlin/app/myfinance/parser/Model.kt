@@ -1,6 +1,7 @@
 package app.myfinance.parser
 
 import java.math.BigDecimal
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 
@@ -17,7 +18,14 @@ enum class Direction { DEBIT, CREDIT }
  * Accounting kind as first classified by the parser. The domain layer may later
  * reclassify (cross-wallet matching, Binance P2P conversion, user rules).
  */
-enum class TxKind { EXPENSE, INCOME, INTERNAL_TRANSFER }
+enum class TxKind {
+    EXPENSE,
+    INCOME,
+    INTERNAL_TRANSFER,
+
+    /** Money given back for an earlier debit (e.g. a reversed transfer). Lowers spending; is not income. */
+    REFUND,
+}
 
 /** Which known message layout produced a transaction. Useful for debugging and analytics. */
 enum class Template {
@@ -70,10 +78,17 @@ data class ParsedTransaction(
     /** For transfers to a bank, e.g. "IMBANK". */
     val counterpartyBank: String? = null,
     /** Wallet on the other side when [kind] is INTERNAL_TRANSFER, if known. */
-    val transferTo: Wallet? = null,
+    val counterpartyWallet: Wallet? = null,
+    /**
+     * Id of the same money movement as the other provider knows it. I&M eKash credits carry the
+     * MoMo TxId ("EKASH 32602282630 FROM ..."), which lets the two legs of a transfer be linked exactly.
+     */
+    val linkedExternalId: String? = null,
     val description: String? = null,
     val accountMasked: String? = null,
     val branch: String? = null,
+    /** Bank value date. Can fall days after [timestamp] (weekends, holidays). */
+    val valueDate: LocalDate? = null,
 )
 
 sealed interface ParseResult {

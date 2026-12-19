@@ -126,7 +126,7 @@ class MomoSmsParser : MessageParser {
     private fun bankTransfer(body: String, ctx: ParserContext): ParsedTransaction? {
         val m = BANK_TRANSFER.find(body) ?: return null
         val (txId, amount, recipient, bank, time, fee, balance) = m.destructured
-        val toOwnImBank = bank.equals("IMBANK", ignoreCase = true) && ParseUtils.sameName(recipient, ctx.ownerName)
+        val toOwnImBank = bank.equals("IMBANK", ignoreCase = true) && ParseUtils.isOwnerName(recipient, ctx.ownerName)
         return ParsedTransaction(
             wallet = Wallet.MOMO,
             template = Template.MOMO_BANK_TRANSFER,
@@ -141,7 +141,7 @@ class MomoSmsParser : MessageParser {
             dedupKey = ParseUtils.idKey(Wallet.MOMO, txId),
             counterparty = recipient.trim(),
             counterpartyBank = bank.uppercase(),
-            transferTo = if (toOwnImBank) Wallet.IM_BANK else null,
+            counterpartyWallet = if (toOwnImBank) Wallet.IM_BANK else null,
         )
     }
 
