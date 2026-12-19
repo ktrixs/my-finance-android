@@ -33,6 +33,7 @@ class MomoSmsParser : MessageParser {
         // Bill payments first: they share "Your payment of ... to ..." with merchant payments.
         billPayment(body, context)?.let { return ParseResult.Parsed(it) }
         merchantPayment(body, context)?.let { return ParseResult.Parsed(it) }
+        requestToPay(body, context)?.let { return ParseResult.Parsed(it) }
         p2pSent(body, context)?.let { return ParseResult.Parsed(it) }
         received(body, context)?.let { return ParseResult.Parsed(it) }
         receivedWithSenderInfo(body, context)?.let { return ParseResult.Parsed(it) }
@@ -306,6 +307,33 @@ class MomoSmsParser : MessageParser {
         )
     }
 
+    // 10. *164*S*Y'ello, A transaction of 10000 RWF by FIDOTECH RWANDA Ltd was completed at 2026-12-19 11:08:09.
+    //     Balance:22446 RWF. Fee  0 RWF. FT Id: 32720531954. ET Id: b2p01ma6rx....*EN#
+    //     A payment the merchant (or its payment gateway) asked for and you approved on your phone.
+    private fun requestToPay(body: String, ctx: ParserContext): ParsedTransaction? {
+        val m = REQUEST_TO_PAY.find(body) ?: return null
+        val amount = ParseUtils.amount(m.groupValues[1])
+        val merchant = m.groupValues[2].trim()
+        val timestamp = ParseUtils.localDateTime(m.groupValues[3], ctx.zone)
+        val balance = ParseUtils.amount(m.groupValues[4])
+        val ftId = m.groupValues[6].ifEmpty { null }
+        return ParsedTransaction(
+            wallet = Wallet.MOMO,
+            template = Template.MOMO_REQUEST_TO_PAY,
+            direction = Direction.DEBIT,
+            kind = TxKind.EXPENSE,
+            amount = amount,
+            currency = RWF,
+            fee = ParseUtils.amount(m.groupValues[5]),
+            balanceAfter = balance,
+            timestamp = timestamp,
+            externalId = ftId,
+            dedupKey = ftId?.let { ParseUtils.idKey(Wallet.MOMO, it) }
+                ?: ParseUtils.hashKey(Wallet.MOMO, timestamp, amount, merchant, balance),
+            counterparty = merchant,
+        )
+    }
+
     /** "IM Bank", "I&M Bank" -> "IMBANK", the code MoMo uses in its own bank-transfer messages. */
     private fun bankCode(name: String): String = name.uppercase().filter { it.isLetterOrDigit() }
 
@@ -327,6 +355,11 @@ class MomoSmsParser : MessageParser {
         val MERCHANT = Regex(
             """TxId:\s*(\d+)\s*\*S\*\s*Your payment of ($AMOUNT)\s*RWF to (.+?) was completed at $DATETIME\s*\.?""" +
                 """\s*Balance:?\s*($AMOUNT)\s*RWF\.?\s*Fee:?\s*($AMOUNT)\s*RWF""",
+            OPT,
+        )
+        val REQUEST_TO_PAY = Regex(
+            """A transaction of ($AMOUNT)\s*RWF by (.+?) was completed at $DATETIME\s*\.?""" +
+                """\s*Balance:?\s*($AMOUNT)\s*RWF\.?\s*Fee:?\s*($AMOUNT)\s*RWF\.?(?:\s*FT Id:?\s*(\d+))?""",
             OPT,
         )
         val P2P_SENT = Regex(

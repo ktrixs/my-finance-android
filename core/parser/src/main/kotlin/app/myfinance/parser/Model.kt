@@ -40,6 +40,12 @@ enum class TxKind {
 /** Which known message layout produced a transaction. Useful for debugging and analytics. */
 enum class Template {
     MOMO_MERCHANT_PAYMENT,
+
+    /**
+     * "*164*S*Y'ello, A transaction of ... by FIDOTECH RWANDA Ltd was completed at ...": a payment a
+     * merchant or its payment gateway asked for and you approved on your phone (MTN's "request to pay").
+     */
+    MOMO_REQUEST_TO_PAY,
     MOMO_P2P_SENT,
     MOMO_RECEIVED,
 

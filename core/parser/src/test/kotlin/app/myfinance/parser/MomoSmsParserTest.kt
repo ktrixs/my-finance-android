@@ -60,6 +60,38 @@ class MomoSmsParserTest {
     }
 
     @Nested
+    inner class RequestToPay {
+        // Real layout from 2026-12-19 (note the double space after "Fee"); the ET Id is changed.
+        private val sample =
+            "*164*S*Y'ello, A transaction of 10000 RWF by FIDOTECH RWANDA Ltd was completed at 2026-12-19 11:08:09. " +
+                "Balance:22446 RWF. Fee  0 RWF. FT Id: 32720531954. ET Id: q7w3e9r1t5y8u2i4o6p0a3s5d7f9g1h2j.*EN#"
+
+        @Test
+        fun `extracts all fields`() {
+            val tx = parsed(sample)
+            assertEquals(Template.MOMO_REQUEST_TO_PAY, tx.template)
+            assertEquals(Wallet.MOMO, tx.wallet)
+            assertEquals(Direction.DEBIT, tx.direction)
+            assertEquals(TxKind.EXPENSE, tx.kind)
+            assertEquals(0, bd("10000").compareTo(tx.amount))
+            assertEquals("FIDOTECH RWANDA Ltd", tx.counterparty)
+            assertEquals(kigali("2026-12-19T11:08:09"), tx.timestamp)
+            assertEquals(0, bd("22446").compareTo(tx.balanceAfter))
+            assertEquals(0, BigDecimal.ZERO.compareTo(tx.fee))
+            assertEquals("32720531954", tx.externalId)
+            assertEquals("MOMO:id:32720531954", tx.dedupKey)
+        }
+
+        @Test
+        fun `without an FT Id the dedup key falls back to a hash`() {
+            val tx = parsed(sample.replace(" FT Id: 32720531954.", ""))
+            assertNull(tx.externalId)
+            assertTrue(tx.dedupKey.startsWith("MOMO:h:"))
+            assertEquals(0, bd("22446").compareTo(tx.balanceAfter))
+        }
+    }
+
+    @Nested
     inner class P2pSent {
         private val sample =
             "*165*S*200 RWF transferred to Silas S. (2507XXXXXXXX) at 2026-12-14 17:40:44 .Fee: 20RWF." +
