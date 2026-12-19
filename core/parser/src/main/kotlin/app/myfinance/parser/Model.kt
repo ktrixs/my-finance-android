@@ -1,0 +1,92 @@
+package app.myfinance.parser
+
+import java.math.BigDecimal
+import java.time.OffsetDateTime
+import java.time.ZoneId
+
+/** The wallets the app tracks. */
+enum class Wallet { MOMO, IM_BANK, BINANCE }
+
+/** Where a raw message came from. */
+enum class SourceChannel { SMS, NOTIFICATION, EMAIL, MANUAL }
+
+/** Money left the wallet (DEBIT) or came in (CREDIT). */
+enum class Direction { DEBIT, CREDIT }
+
+/**
+ * Accounting kind as first classified by the parser. The domain layer may later
+ * reclassify (cross-wallet matching, Binance P2P conversion, user rules).
+ */
+enum class TxKind { EXPENSE, INCOME, INTERNAL_TRANSFER }
+
+/** Which known message layout produced a transaction. Useful for debugging and analytics. */
+enum class Template {
+    MOMO_MERCHANT_PAYMENT,
+    MOMO_P2P_SENT,
+    MOMO_RECEIVED,
+    MOMO_BANK_TRANSFER,
+    IMBANK_EMAIL_ALERT,
+}
+
+/**
+ * A raw incoming message, exactly as captured by ingestion. Nothing here is stored
+ * long-term by default; only the parsed result is.
+ */
+data class RawMessage(
+    val channel: SourceChannel,
+    val body: String,
+    /** SMS sender id / notification package / email From address, if known. */
+    val sender: String? = null,
+    /** Email subject, when the message is an email. */
+    val subject: String? = null,
+    /** When the device received it; used only as a fallback timestamp. */
+    val receivedAt: OffsetDateTime? = null,
+)
+
+/** User settings the parsers need. No personal data is hard-coded anywhere. */
+data class ParserContext(
+    /** The user's full name as it appears on bank transfers; matched case-insensitively. */
+    val ownerName: String? = null,
+    /** Zone used for timestamps that carry no offset. */
+    val zone: ZoneId = ZoneId.of("Africa/Kigali"),
+)
+
+data class ParsedTransaction(
+    val wallet: Wallet,
+    val template: Template,
+    val direction: Direction,
+    val kind: TxKind,
+    val amount: BigDecimal,
+    val currency: String,
+    val fee: BigDecimal,
+    val balanceAfter: BigDecimal?,
+    val timestamp: OffsetDateTime,
+    /** Provider id (MoMo TxId / FT Id, I&M transaction reference) when the message has one. */
+    val externalId: String?,
+    /** Stable key used to drop duplicates; always present. */
+    val dedupKey: String,
+    val counterparty: String? = null,
+    val counterpartyPhone: String? = null,
+    /** For transfers to a bank, e.g. "IMBANK". */
+    val counterpartyBank: String? = null,
+    /** Wallet on the other side when [kind] is INTERNAL_TRANSFER, if known. */
+    val transferTo: Wallet? = null,
+    val description: String? = null,
+    val accountMasked: String? = null,
+    val branch: String? = null,
+)
+
+sealed interface ParseResult {
+    data class Parsed(val transaction: ParsedTransaction) : ParseResult
+
+    /** A message we recognise but deliberately skip (failed, pending, OTP, promo...). */
+    data class Ignored(val reason: IgnoreReason) : ParseResult
+
+    /**
+     * Looks like a transaction from a supported provider but matches no known template.
+     * The app should keep it in a review queue so new formats are noticed.
+     */
+    data class Unrecognized(val wallet: Wallet, val hint: String) : ParseResult
+}
+
+enum class IgnoreReason { FAILED, PENDING, OTP, PROMO_OR_INFO, NOT_SUPPORTED_PROVIDER }

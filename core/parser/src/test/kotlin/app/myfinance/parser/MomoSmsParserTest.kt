@@ -1,0 +1,222 @@
+package app.myfinance.parser
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Nested
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+import java.math.BigDecimal
+import java.time.OffsetDateTime
+
+class MomoSmsParserTest {
+
+    private val engine = ParserEngine.default()
+    private val ctx = ParserContext(ownerName = "Jean Mugisha")
+
+    private fun sms(body: String) = RawMessage(SourceChannel.SMS, body, sender = "M-Money")
+
+    private fun parsed(body: String, context: ParserContext = ctx): ParsedTransaction {
+        val result = engine.parse(sms(body), context)
+        return assertInstanceOf(ParseResult.Parsed::class.java, result, "result was $result").transaction
+    }
+
+    private fun bd(v: String) = BigDecimal(v)
+    private fun kigali(v: String) = OffsetDateTime.parse("$v+02:00")
+
+    @Nested
+    inner class MerchantPayment {
+        private val sample =
+            "TxId:32625512151*S*Your payment of 2,000 RWF to Emmanuel 02111 was completed at 2026-12-15 09:05:24. " +
+                "Balance: 2,865 RWF. Fee 0 RWF.*EN#"
+
+        @Test
+        fun `extracts all fields`() {
+            val tx = parsed(sample)
+            assertEquals(Template.MOMO_MERCHANT_PAYMENT, tx.template)
+            assertEquals("32625512151", tx.externalId)
+            assertEquals(TxKind.EXPENSE, tx.kind)
+            assertEquals(Direction.DEBIT, tx.direction)
+            assertEquals(0, bd("2000").compareTo(tx.amount))
+            assertEquals("RWF", tx.currency)
+            assertEquals("Emmanuel 02111", tx.counterparty)
+            assertEquals(kigali("2026-12-15T09:05:24"), tx.timestamp)
+            assertEquals(0, bd("2865").compareTo(tx.balanceAfter))
+            assertEquals(0, BigDecimal.ZERO.compareTo(tx.fee))
+            assertEquals("MOMO:id:32625512151", tx.dedupKey)
+        }
+
+        @Test
+        fun `tolerates no commas, missing spaces and colon after Fee`() {
+            val tx = parsed(
+                "TxId:1*S*Your payment of 12500RWF to Shop 123 was completed at 2026-12-15 09:05:24.Balance:865RWF.Fee: 0RWF.*EN#",
+            )
+            assertEquals(0, bd("12500").compareTo(tx.amount))
+            assertEquals(0, bd("865").compareTo(tx.balanceAfter))
+        }
+    }
+
+    @Nested
+    inner class P2pSent {
+        private val sample =
+            "*165*S*200 RWF transferred to Silas S. (2507XXXXXXXX) at 2026-12-14 17:40:44 .Fee: 20RWF." +
+                "Balance: 4865RWF.Dial *182*1*3# and send money abroad *EN#"
+
+        @Test
+        fun `extracts all fields and ignores trailing promo`() {
+            val tx = parsed(sample)
+            assertEquals(Template.MOMO_P2P_SENT, tx.template)
+            assertEquals(TxKind.EXPENSE, tx.kind)
+            assertEquals(0, bd("200").compareTo(tx.amount))
+            assertEquals("Silas S.", tx.counterparty)
+            assertEquals("2507XXXXXXXX", tx.counterpartyPhone)
+            assertEquals(kigali("2026-12-14T17:40:44"), tx.timestamp)
+            assertEquals(0, bd("20").compareTo(tx.fee))
+            assertEquals(0, bd("4865").compareTo(tx.balanceAfter))
+            assertNull(tx.externalId)
+            assertTrue(tx.dedupKey.startsWith("MOMO:h:"))
+        }
+
+        @Test
+        fun `dedup hash is deterministic and ignores promo text and spacing`() {
+            val other = "*165*S*200 RWF transferred to  Silas S.  (2507XXXXXXXX) at 2026-12-14 17:40:44. Fee:20 RWF. " +
+                "Balance:4,865 RWF. Some other promo *EN#"
+            assertEquals(parsed(sample).dedupKey, parsed(other).dedupKey)
+        }
+
+        @Test
+        fun `dedup hash changes when balance changes`() {
+            val next = sample.replace("4865RWF", "4645RWF")
+            assertNotEquals(parsed(sample).dedupKey, parsed(next).dedupKey)
+        }
+    }
+
+    @Nested
+    inner class Received {
+        private val sample =
+            "You have received 150000 RWF from Kwizera P. (*********996) at 2026-12-14 08:18:17 . " +
+                "Balance:290605 RWF. FT Id: 32601756225."
+
+        @Test
+        fun `extracts all fields`() {
+            val tx = parsed(sample)
+            assertEquals(Template.MOMO_RECEIVED, tx.template)
+            assertEquals("32601756225", tx.externalId)
+            assertEquals(TxKind.INCOME, tx.kind)
+            assertEquals(Direction.CREDIT, tx.direction)
+            assertEquals(0, bd("150000").compareTo(tx.amount))
+            assertEquals("Kwizera P.", tx.counterparty)
+            assertEquals("*********996", tx.counterpartyPhone)
+            assertEquals(kigali("2026-12-14T08:18:17"), tx.timestamp)
+            assertEquals(0, bd("290605").compareTo(tx.balanceAfter))
+            assertEquals(0, BigDecimal.ZERO.compareTo(tx.fee))
+        }
+
+        @Test
+        fun `amounts with commas`() {
+            val tx = parsed(sample.replace("150000", "150,000").replace("290605", "290,605"))
+            assertEquals(0, bd("150000").compareTo(tx.amount))
+            assertEquals(0, bd("290605").compareTo(tx.balanceAfter))
+        }
+    }
+
+    @Nested
+    inner class BankTransfer {
+        private val sample =
+            "TransactionId: 32602282630 Your payment of 280000 RWF to JEAN MUGISHA at IMBANK with token and ET Id: " +
+                "SUCCESSFUL at 2026-12-14T08:46:32.415+02:00.Fee: 20 RWF. Balance 10585 RWF."
+
+        @Test
+        fun `to own I&M account is an internal transfer`() {
+            val tx = parsed(sample)
+            assertEquals(Template.MOMO_BANK_TRANSFER, tx.template)
+            assertEquals("32602282630", tx.externalId)
+            assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
+            assertEquals(Wallet.IM_BANK, tx.transferTo)
+            assertEquals(0, bd("280000").compareTo(tx.amount))
+            assertEquals("JEAN MUGISHA", tx.counterparty)
+            assertEquals("IMBANK", tx.counterpartyBank)
+            assertEquals(OffsetDateTime.parse("2026-12-14T08:46:32.415+02:00"), tx.timestamp)
+            assertEquals(0, bd("20").compareTo(tx.fee))
+            assertEquals(0, bd("10585").compareTo(tx.balanceAfter))
+        }
+
+        @Test
+        fun `owner name match ignores case and extra spaces`() {
+            val tx = parsed(sample, ParserContext(ownerName = "  jean   mugisha "))
+            assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
+        }
+
+        @Test
+        fun `someone else at IMBANK is an expense`() {
+            val tx = parsed(sample.replace("JEAN MUGISHA", "ALICE UWASE"))
+            assertEquals(TxKind.EXPENSE, tx.kind)
+            assertNull(tx.transferTo)
+        }
+
+        @Test
+        fun `no owner name configured is an expense`() {
+            assertEquals(TxKind.EXPENSE, parsed(sample, ParserContext(ownerName = null)).kind)
+        }
+
+        @Test
+        fun `own name at another bank is an expense`() {
+            assertEquals(TxKind.EXPENSE, parsed(sample.replace("IMBANK", "BKRW")).kind)
+        }
+    }
+
+    @Nested
+    inner class Skipped {
+        @Test
+        fun `failed transaction is ignored`() {
+            val failed = "*143*R*Y'ello, the transaction with amount 10000 RWF for FIDOTECH RWANDA Ltd with message:  " +
+                "failed at 2026-12-13 15:44:20 .Please Contact MobileMoney HelpLine for Assistance." +
+                "Thank you for using MTN MobileMoney.*EN#"
+            assertEquals(ParseResult.Ignored(IgnoreReason.FAILED), engine.parse(sms(failed), ctx))
+        }
+
+        @Test
+        fun `pending transaction is ignored`() {
+            val pending = "Your payment of 5,000 RWF to Shop 1 is pending approval. Dial *182*7*1# to approve the transaction."
+            assertEquals(ParseResult.Ignored(IgnoreReason.PENDING), engine.parse(sms(pending), ctx))
+        }
+
+        @ParameterizedTest
+        @ValueSource(
+            strings = [
+                "Your MoMo OTP is 123456. Do not share it with anyone.",
+                "Your one-time code is 4821. It expires in 5 minutes.",
+            ],
+        )
+        fun `OTP is ignored`(body: String) {
+            assertEquals(ParseResult.Ignored(IgnoreReason.OTP), engine.parse(sms(body), ctx))
+        }
+
+        @Test
+        fun `promo is ignored`() {
+            val promo = "Y'ello! Get 2GB for 1,000 RWF. Dial *345# now *EN#"
+            assertEquals(ParseResult.Ignored(IgnoreReason.PROMO_OR_INFO), engine.parse(sms(promo), ctx))
+        }
+
+        @Test
+        fun `unknown transaction format goes to review`() {
+            val unknown = "TxId:999 Cash out of 10,000 RWF at Agent 4455 done. Balance 3,000 RWF."
+            assertInstanceOf(ParseResult.Unrecognized::class.java, engine.parse(sms(unknown), ctx))
+        }
+    }
+
+    @Test
+    fun `notification text parses the same as SMS`() {
+        val body = "You have received 150000 RWF from Kwizera P. (*********996) at 2026-12-14 08:18:17 . " +
+            "Balance:290605 RWF. FT Id: 32601756225."
+        val viaSms = parsed(body)
+        val viaNotification = engine.parse(
+            RawMessage(SourceChannel.NOTIFICATION, body, sender = "com.google.android.apps.messaging"),
+            ctx,
+        )
+        assertEquals(viaSms, (viaNotification as ParseResult.Parsed).transaction)
+    }
+}
