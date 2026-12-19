@@ -33,7 +33,10 @@ enum class TxKind {
     INCOME,
     INTERNAL_TRANSFER,
 
-    /** Money given back for an earlier debit (e.g. a reversed transfer). Lowers spending; is not income. */
+    /**
+     * Money given back for an earlier debit: a reversed transfer, or what was left on MoMo's virtual
+     * card coming back ("Card offload"). Lowers spending; is not income.
+     */
     REFUND,
 }
 

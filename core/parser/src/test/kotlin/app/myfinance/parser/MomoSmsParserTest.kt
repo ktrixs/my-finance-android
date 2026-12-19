@@ -101,6 +101,19 @@ class MomoSmsParserTest {
             assertTrue(tx.dedupKey.startsWith("MOMO:h:"))
             assertEquals(0, bd("22446").compareTo(tx.balanceAfter))
         }
+
+        @Test
+        fun `topping up MoMo's virtual card counts as spending`() {
+            val tx = parsed(
+                "*164*S*Y'ello, A transaction of 20000 RWF by MOBILE MONEY RWANDA Limited was completed at " +
+                    "2026-04-21 09:33:10. Balance:25000 RWF. Fee 0 RWF. FT Id: 27400000000. " +
+                    "ET Id: 1a2b3c4d-0000-4e5f-a6b7-c8d9e0f1a2b3.*EN#",
+            )
+            assertEquals(TxKind.EXPENSE, tx.kind)
+            assertEquals("MOBILE MONEY RWANDA Limited", tx.counterparty)
+            assertEquals(0, bd("20000").compareTo(tx.amount))
+            assertEquals("27400000000", tx.externalId)
+        }
     }
 
     @Nested
@@ -145,6 +158,22 @@ class MomoSmsParserTest {
             )
             assertEquals(0, bd("1000").compareTo(tx.amount))
             assertEquals(0, bd("-1020").compareTo(tx.balanceAfter))
+        }
+
+        @Test
+        fun `older layout with a space before the colon and the full phone number`() {
+            val tx = parsed(
+                "*165*S*2500 RWF transferred to ALICE UWASE (250780000001) at 2026-03-02 10:15:20 .Fee : 100 RWF. " +
+                    "Balance: 7400 RWF. *EN#",
+            )
+            assertEquals(Template.MOMO_P2P_SENT, tx.template)
+            assertEquals(TxKind.EXPENSE, tx.kind)
+            assertEquals(0, bd("2500").compareTo(tx.amount))
+            assertEquals("ALICE UWASE", tx.counterparty)
+            assertEquals("250780000001", tx.counterpartyPhone)
+            assertEquals(kigali("2026-03-02T10:15:20"), tx.timestamp)
+            assertEquals(0, bd("100").compareTo(tx.fee))
+            assertEquals(0, bd("7400").compareTo(tx.balanceAfter))
         }
     }
 
@@ -215,6 +244,21 @@ class MomoSmsParserTest {
             assertEquals("SOME GAMES Ltd", tx.counterparty)
             assertEquals(0, BigDecimal.ZERO.compareTo(tx.balanceAfter))
             assertEquals("30948650726", tx.externalId)
+        }
+
+        @Test
+        fun `card offload is money back from MoMo's virtual card, not income`() {
+            val tx = parsed(
+                "You have received 20000 RWF from MOBILE MONEY RWANDA Limited (*********999) at 2026-04-21 09:41:35. " +
+                    "Message from sender: Card offload. Balance:45000 RWF. FT Id: 27400000001.",
+            )
+            assertEquals(Direction.CREDIT, tx.direction)
+            assertEquals(TxKind.REFUND, tx.kind)
+            assertEquals("Card offload", tx.description)
+            assertEquals("MOBILE MONEY RWANDA Limited", tx.counterparty)
+            assertEquals(0, bd("20000").compareTo(tx.amount))
+            assertEquals(0, bd("45000").compareTo(tx.balanceAfter))
+            assertEquals("MOMO:id:27400000001", tx.dedupKey)
         }
     }
 

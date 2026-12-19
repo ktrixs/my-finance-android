@@ -73,6 +73,8 @@ class MomoSmsParser : MessageParser {
 
     // 2. *165*S*200 RWF transferred to Silas S. (2507XXXXXXXX) at 2026-12-14 17:40:44 .Fee: 20RWF.
     //    Balance: 4865RWF.Dial *182*1*3# and send money abroad *EN#
+    //    Until May 2026 it read ".Fee : 100 RWF. Balance: 5000 RWF. *EN#", with a space before the colon
+    //    and the full phone number.
     private fun p2pSent(body: String, ctx: ParserContext): ParsedTransaction? {
         val m = P2P_SENT.find(body) ?: return null
         val (amountText, name, phone, time, fee, balanceText) = m.destructured
@@ -100,7 +102,8 @@ class MomoSmsParser : MessageParser {
     // 3. You have received 150000 RWF from Kwizera P. (*********996) at 2026-12-14 08:18:17 .
     //    Balance:290605 RWF. FT Id: 32601756225.
     //    Until Dec 2026 money from a bank, a card or a payout also came in this layout, with a
-    //    "Message from sender: Sender:JEAN MUGISHA,AcctId:...,FSPId:010,FSP:IM Bank." before the balance.
+    //    "Message from sender: Sender:JEAN MUGISHA,AcctId:...,FSPId:010,FSP:IM Bank." (or "Card offload.",
+    //    or "Withdrawal.") before the balance.
     private fun received(body: String, ctx: ParserContext): ParsedTransaction? =
         RECEIVED.find(body)?.let { credit(Template.MOMO_RECEIVED, it, ctx) }
 
@@ -154,12 +157,20 @@ class MomoSmsParser : MessageParser {
         // "FSP" is the financial service provider the money came from, e.g. "IM Bank".
         val bank = senderInfo?.let { FSP.find(it)?.groupValues?.get(1) }?.let(::bankCode)
         val fromSelf = ParseUtils.isOwnerName(counterparty, ctx.ownerName)
+        // "Message from sender: Card offload." is what was left on MoMo's virtual Visa card coming back.
+        // Purchases made with the card never reach the SMS inbox, so its top-ups (a "*164*" request by
+        // MOBILE MONEY RWANDA Limited) count as spending and an offload gives part of that back.
+        val cardOffload = senderInfo?.let { CARD_OFFLOAD.containsMatchIn(it) } == true
         return ParsedTransaction(
             wallet = Wallet.MOMO,
             template = template,
             direction = Direction.CREDIT,
             // Your own money arriving from your own account is a transfer, never income.
-            kind = if (fromSelf) TxKind.INTERNAL_TRANSFER else TxKind.INCOME,
+            kind = when {
+                fromSelf -> TxKind.INTERNAL_TRANSFER
+                cardOffload -> TxKind.REFUND
+                else -> TxKind.INCOME
+            },
             amount = amount,
             currency = RWF,
             fee = BigDecimal.ZERO,
@@ -369,17 +380,17 @@ class MomoSmsParser : MessageParser {
 
         val MERCHANT = Regex(
             """TxId:\s*(\d+)\s*\*S\*\s*Your payment of ($AMOUNT)\s*RWF to (.+?) was completed at $DATETIME\s*\.?""" +
-                """\s*Balance:?\s*$BALANCE\.?\s*Fee:?\s*($AMOUNT)\s*RWF""",
+                """\s*Balance\s*:?\s*$BALANCE\.?\s*Fee\s*:?\s*($AMOUNT)\s*RWF""",
             OPT,
         )
         val REQUEST_TO_PAY = Regex(
             """A transaction of ($AMOUNT)\s*RWF by (.+?) was completed at $DATETIME\s*\.?""" +
-                """\s*Balance:?\s*$BALANCE\.?\s*Fee:?\s*($AMOUNT)\s*RWF\.?(?:\s*FT Id:?\s*(\d+))?""",
+                """\s*Balance\s*:?\s*$BALANCE\.?\s*Fee\s*:?\s*($AMOUNT)\s*RWF\.?(?:\s*FT Id:?\s*(\d+))?""",
             OPT,
         )
         val P2P_SENT = Regex(
             """($AMOUNT)\s*RWF transferred to (.+?)\s*\(([^)]*)\)\s*at $DATETIME\s*\.?""" +
-                """\s*Fee:?\s*($AMOUNT)\s*RWF\.?\s*Balance:?\s*$BALANCE""",
+                """\s*Fee\s*:?\s*($AMOUNT)\s*RWF\.?\s*Balance\s*:?\s*$BALANCE""",
             OPT,
         )
         val RECEIVED = Regex(
@@ -395,17 +406,18 @@ class MomoSmsParser : MessageParser {
             OPT,
         )
         val FSP = Regex("""FSP:\s*([^,.]+)""", OPT)
+        val CARD_OFFLOAD = Regex("""\bcard offload\b""", OPT)
         val BILL = Regex(
             """TxId:\s*(\d+)\s*\*S\*\s*Your payment of ($AMOUNT)\s*RWF to (.+?) with token\s*(.*?)\s*and ET Id:\s*(.*?)""" +
                 """\s*was completed at $DATETIME(.*)""",
             OPT,
         )
-        val FEE_IN = Regex("""Fee:?\s*($AMOUNT)\s*RWF""", OPT)
-        val BALANCE_IN = Regex("""Balance:?\s*$BALANCE""", OPT)
+        val FEE_IN = Regex("""Fee\s*:?\s*($AMOUNT)\s*RWF""", OPT)
+        val BALANCE_IN = Regex("""Balance\s*:?\s*$BALANCE""", OPT)
         val MESSAGE_IN = Regex("""Message:\s*(.*?)\s*(?:\*EN#|$)""", OPT)
         val CASH_OUT = Regex(
             """You have via agent:?\s*(.+?)\s*-?\s*\(([^)]*)\)\s*,?\s*withdrawn ($AMOUNT)\s*RWF at $DATETIME\s*\.?""" +
-                """\s*Balance:?\s*$BALANCE\.?\s*Fee:?\s*($AMOUNT)\s*RWF\.?(?:\s*FT Id:?\s*(\d+))?""",
+                """\s*Balance\s*:?\s*$BALANCE\.?\s*Fee\s*:?\s*($AMOUNT)\s*RWF\.?(?:\s*FT Id:?\s*(\d+))?""",
             OPT,
         )
         val ADVANCE_USED = Regex(
@@ -421,8 +433,8 @@ class MomoSmsParser : MessageParser {
         )
         val BANK_TRANSFER = Regex(
             """Transaction\s*Id:?\s*(\d+)\s*Your payment of ($AMOUNT)\s*RWF to (.+?)(?: at ([A-Z][A-Z0-9 &.'-]*?))? with token""" +
-                """.*?SUCCESSFUL at $ISO\.?\s*Fee:?\s*($AMOUNT)\s*RWF\s*,?\s*(?:Additional Fee:?\s*($AMOUNT)\s*RWF[^.]*)?""" +
-                """\.?\s*Balance:?\s*$BALANCE""",
+                """.*?SUCCESSFUL at $ISO\.?\s*Fee\s*:?\s*($AMOUNT)\s*RWF\s*,?\s*(?:Additional Fee\s*:?\s*($AMOUNT)\s*RWF[^.]*)?""" +
+                """\.?\s*Balance\s*:?\s*$BALANCE""",
             OPT,
         )
         val BANK_DEPOSIT = Regex(
