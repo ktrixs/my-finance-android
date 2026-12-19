@@ -30,6 +30,8 @@ class MomoSmsParser : MessageParser {
             OTP.containsMatchIn(body) -> return ParseResult.Ignored(IgnoreReason.OTP)
         }
 
+        // Bill payments first: they share "Your payment of ... to ..." with merchant payments.
+        billPayment(body, context)?.let { return ParseResult.Parsed(it) }
         merchantPayment(body, context)?.let { return ParseResult.Parsed(it) }
         p2pSent(body, context)?.let { return ParseResult.Parsed(it) }
         received(body, context)?.let { return ParseResult.Parsed(it) }
@@ -213,6 +215,36 @@ class MomoSmsParser : MessageParser {
         )
     }
 
+    // 7. *162*TxId:29081636204*S*Your payment of 600 RWF to MTN Cash Power with token 12345-67890-...
+    //    and ET Id: ... was completed at 2026-07-09 14:00:46. Fee 0 RWF. Balance: 0 RWF .
+    //    Message: - Electricity units: 1.4kwH.. *EN#
+    //    Same layout for Airtime and Canalplus, with an empty token.
+    private fun billPayment(body: String, ctx: ParserContext): ParsedTransaction? {
+        val m = BILL.find(body) ?: return null
+        val txId = m.groupValues[1]
+        val tail = m.groupValues[7]
+        val fee = FEE_IN.find(tail)?.groupValues?.get(1)?.let(ParseUtils::amount) ?: BigDecimal.ZERO
+        val balance = BALANCE_IN.find(tail)?.groupValues?.get(1)?.let(ParseUtils::amount)
+        // "- Electricity units: 1.4kwH.." -> "Electricity units: 1.4kwH"; "- -." -> nothing.
+        val details = MESSAGE_IN.find(tail)?.groupValues?.get(1)?.trim('-', ' ', '.')?.ifEmpty { null }
+        return ParsedTransaction(
+            wallet = Wallet.MOMO,
+            template = Template.MOMO_BILL_PAYMENT,
+            direction = Direction.DEBIT,
+            kind = TxKind.EXPENSE,
+            amount = ParseUtils.amount(m.groupValues[2]),
+            currency = RWF,
+            fee = fee,
+            balanceAfter = balance,
+            timestamp = ParseUtils.localDateTime(m.groupValues[6], ctx.zone),
+            externalId = txId,
+            dedupKey = ParseUtils.idKey(Wallet.MOMO, txId),
+            counterparty = m.groupValues[3].trim(),
+            description = details,
+            token = m.groupValues[4].trim().ifEmpty { null },
+        )
+    }
+
     /** "IM Bank", "I&M Bank" -> "IMBANK", the code MoMo uses in its own bank-transfer messages. */
     private fun bankCode(name: String): String = name.uppercase().filter { it.isLetterOrDigit() }
 
@@ -253,6 +285,14 @@ class MomoSmsParser : MessageParser {
             OPT,
         )
         val FSP = Regex("""FSP:\s*([^,.]+)""", OPT)
+        val BILL = Regex(
+            """TxId:\s*(\d+)\s*\*S\*\s*Your payment of ($AMOUNT)\s*RWF to (.+?) with token\s*(.*?)\s*and ET Id:\s*(.*?)""" +
+                """\s*was completed at $DATETIME(.*)""",
+            OPT,
+        )
+        val FEE_IN = Regex("""Fee:?\s*($AMOUNT)\s*RWF""", OPT)
+        val BALANCE_IN = Regex("""Balance:?\s*($AMOUNT)\s*RWF""", OPT)
+        val MESSAGE_IN = Regex("""Message:\s*(.*?)\s*(?:\*EN#|$)""", OPT)
         val CASH_OUT = Regex(
             """You have via agent:?\s*(.+?)\s*-\s*\(([^)]*)\)\s*,?\s*withdrawn ($AMOUNT)\s*RWF at $DATETIME\s*\.?""" +
                 """\s*Balance:?\s*($AMOUNT)\s*RWF\.?\s*Fee:?\s*($AMOUNT)\s*RWF\.?(?:\s*FT Id:?\s*(\d+))?""",

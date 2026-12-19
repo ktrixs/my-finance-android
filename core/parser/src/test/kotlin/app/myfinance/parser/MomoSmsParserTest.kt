@@ -251,6 +251,57 @@ class MomoSmsParserTest {
     }
 
     @Nested
+    inner class BillPayment {
+        // Real layouts from 2026-07 to 2026-12; the electricity token is changed.
+        private val cashPower =
+            "*162*TxId:29081636204*S*Your payment of 600 RWF to MTN Cash Power with token 12345-67890-11111-22222 " +
+                "and ET Id: 12345-67890-11111-22222 5dae4cbb-d245-3a85-b00b-46ec3ae09400 was completed at " +
+                "2026-07-09 14:00:46. Fee 0 RWF. Balance: 0 RWF . Message: - Electricity units: 1.4kwH.. *EN#"
+
+        @Test
+        fun `electricity keeps its token and units`() {
+            val tx = parsed(cashPower)
+            assertEquals(Template.MOMO_BILL_PAYMENT, tx.template)
+            assertEquals(TxKind.EXPENSE, tx.kind)
+            assertEquals("MTN Cash Power", tx.counterparty)
+            assertEquals("12345-67890-11111-22222", tx.token)
+            assertEquals("Electricity units: 1.4kwH", tx.description)
+            assertEquals(0, bd("600").compareTo(tx.amount))
+            assertEquals(0, BigDecimal.ZERO.compareTo(tx.fee))
+            assertEquals(0, BigDecimal.ZERO.compareTo(tx.balanceAfter))
+            assertEquals(kigali("2026-07-09T14:00:46"), tx.timestamp)
+            assertEquals("29081636204", tx.externalId)
+            assertEquals("MOMO:id:29081636204", tx.dedupKey)
+        }
+
+        @Test
+        fun `airtime has no token and no message`() {
+            val tx = parsed(
+                "*162*TxId:30536056827*S*Your payment of 200 RWF to Airtime with token  and ET Id: 30536056827 " +
+                    "was completed at 2026-09-13 10:47:24. Fee 0 RWF. Balance: 0 RWF . Message: - -. *EN#",
+            )
+            assertEquals("Airtime", tx.counterparty)
+            assertNull(tx.token)
+            assertNull(tx.description)
+            assertEquals(0, bd("200").compareTo(tx.amount))
+        }
+
+        @Test
+        fun `TV subscription`() {
+            val tx = parsed(
+                "*162*TxId:32480578788*S*Your payment of 22000 RWF to Canalplus with token  and ET Id: 4120918935 " +
+                    "was completed at 2026-12-08 18:27:32. Fee 0 RWF. Balance: 23229 RWF . Message: - -. *EN#",
+            )
+            assertEquals(Template.MOMO_BILL_PAYMENT, tx.template)
+            assertEquals("Canalplus", tx.counterparty)
+            assertEquals(0, bd("22000").compareTo(tx.amount))
+            assertEquals(0, bd("23229").compareTo(tx.balanceAfter))
+            assertEquals(kigali("2026-12-08T18:27:32"), tx.timestamp)
+            assertEquals("32480578788", tx.externalId)
+        }
+    }
+
+    @Nested
     inner class Skipped {
         @Test
         fun `failed transaction is ignored`() {

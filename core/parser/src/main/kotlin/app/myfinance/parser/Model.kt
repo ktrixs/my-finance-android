@@ -39,6 +39,9 @@ enum class Template {
 
     /** "You have via agent: ..., withdrawn ..." */
     MOMO_CASH_OUT,
+
+    /** "*162*TxId:...*S*Your payment of ... to Airtime / MTN Cash Power / Canalplus with token ..." */
+    MOMO_BILL_PAYMENT,
     IMBANK_EMAIL_ALERT,
 }
 
@@ -95,6 +98,8 @@ data class ParsedTransaction(
     val branch: String? = null,
     /** Bank value date. Can fall days after [timestamp] (weekends, holidays). */
     val valueDate: LocalDate? = null,
+    /** Prepaid token from a bill payment, e.g. the Cash Power electricity code, so it can be found again. */
+    val token: String? = null,
 )
 
 sealed interface ParseResult {
