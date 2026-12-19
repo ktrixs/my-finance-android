@@ -38,6 +38,8 @@ class MomoSmsParser : MessageParser {
         receivedWithSenderInfo(body, context)?.let { return ParseResult.Parsed(it) }
         bankTransfer(body, context)?.let { return ParseResult.Parsed(it) }
         cashOut(body, context)?.let { return ParseResult.Parsed(it) }
+        overdraftUsed(body, context)?.let { return ParseResult.Parsed(it) }
+        overdraftRepaid(body, context)?.let { return ParseResult.Parsed(it) }
 
         return if (LOOKS_LIKE_TRANSACTION.containsMatchIn(body)) {
             ParseResult.Unrecognized(Wallet.MOMO, body.take(80))
@@ -245,6 +247,65 @@ class MomoSmsParser : MessageParser {
         )
     }
 
+    // 8. You have used 1600 RWF on FRI:1234567/MM with access fee 52 RWF on 2026-12-19 02:02:52 from MoMoAdvance.
+    //    Your available overdraft balance is 13090 RWF. Financial transaction id: 32714854448.
+    //    Arrives in the same second as a payment bigger than the wallet balance (that payment's SMS shows
+    //    "Balance: 0RWF"); the amount used is the payment plus its fee.
+    private fun overdraftUsed(body: String, ctx: ParserContext): ParsedTransaction? {
+        val m = ADVANCE_USED.find(body) ?: return null
+        val amount = ParseUtils.amount(m.groupValues[1])
+        val accessFee = ParseUtils.amount(m.groupValues[2])
+        val timestamp = ParseUtils.localDateTime(m.groupValues[3], ctx.zone)
+        val available = ParseUtils.amount(m.groupValues[4])
+        val ftId = m.groupValues[5].ifEmpty { null }
+        return ParsedTransaction(
+            wallet = Wallet.MOMO_ADVANCE,
+            template = Template.MOMO_ADVANCE_USED,
+            // Money leaves the overdraft for the MoMo wallet, and the access fee adds to what you owe.
+            direction = Direction.DEBIT,
+            kind = TxKind.INTERNAL_TRANSFER,
+            amount = amount,
+            currency = RWF,
+            fee = accessFee,
+            // The message states what is still available, not what you owe.
+            balanceAfter = null,
+            timestamp = timestamp,
+            externalId = ftId,
+            dedupKey = ftId?.let { ParseUtils.idKey(Wallet.MOMO_ADVANCE, it) }
+                ?: ParseUtils.hashKey(Wallet.MOMO_ADVANCE, timestamp, amount, accessFee, available),
+            counterpartyWallet = Wallet.MOMO,
+            overdraftAvailable = available,
+        )
+    }
+
+    // 9. The amount 17554 RWF has been repaid from your account FRI:1234567/MM on 2026-12-19 11:07:34.
+    //    Financial transaction id: 32720526251.
+    //    MoMoAdvance takes its money back out of the next money you receive. This message comes in the
+    //    same second as that credit's own SMS and carries the same transaction id.
+    private fun overdraftRepaid(body: String, ctx: ParserContext): ParsedTransaction? {
+        val m = ADVANCE_REPAID.find(body) ?: return null
+        val amount = ParseUtils.amount(m.groupValues[1])
+        val timestamp = ParseUtils.localDateTime(m.groupValues[2], ctx.zone)
+        val ftId = m.groupValues[3].ifEmpty { null }
+        return ParsedTransaction(
+            wallet = Wallet.MOMO_ADVANCE,
+            template = Template.MOMO_ADVANCE_REPAID,
+            direction = Direction.CREDIT,
+            kind = TxKind.INTERNAL_TRANSFER,
+            amount = amount,
+            currency = RWF,
+            fee = BigDecimal.ZERO,
+            balanceAfter = null,
+            timestamp = timestamp,
+            externalId = ftId,
+            // The MOMO_ADVANCE prefix keeps this apart from the credit's "MOMO:id:" key with the same id.
+            dedupKey = ftId?.let { ParseUtils.idKey(Wallet.MOMO_ADVANCE, it) }
+                ?: ParseUtils.hashKey(Wallet.MOMO_ADVANCE, timestamp, amount),
+            counterpartyWallet = Wallet.MOMO,
+            linkedExternalId = ftId,
+        )
+    }
+
     /** "IM Bank", "I&M Bank" -> "IMBANK", the code MoMo uses in its own bank-transfer messages. */
     private fun bankCode(name: String): String = name.uppercase().filter { it.isLetterOrDigit() }
 
@@ -296,6 +357,17 @@ class MomoSmsParser : MessageParser {
         val CASH_OUT = Regex(
             """You have via agent:?\s*(.+?)\s*-\s*\(([^)]*)\)\s*,?\s*withdrawn ($AMOUNT)\s*RWF at $DATETIME\s*\.?""" +
                 """\s*Balance:?\s*($AMOUNT)\s*RWF\.?\s*Fee:?\s*($AMOUNT)\s*RWF\.?(?:\s*FT Id:?\s*(\d+))?""",
+            OPT,
+        )
+        val ADVANCE_USED = Regex(
+            """You have used ($AMOUNT)\s*RWF on \S+\s+with (?:an )?access fee:?\s*($AMOUNT)\s*RWF on $DATETIME\s*""" +
+                """from MoMo\s*Advance\.?\s*Your available overdraft balance is:?\s*($AMOUNT)\s*RWF\.?""" +
+                """(?:.*?(?:Financial transaction id|FT Id):?\s*(\d+))?""",
+            OPT,
+        )
+        val ADVANCE_REPAID = Regex(
+            """The amount (?:of )?($AMOUNT)\s*RWF has been repaid from your account\s*\S*\s*on $DATETIME\s*\.?""" +
+                """(?:.*?(?:Financial transaction id|FT Id):?\s*(\d+))?""",
             OPT,
         )
         val BANK_TRANSFER = Regex(

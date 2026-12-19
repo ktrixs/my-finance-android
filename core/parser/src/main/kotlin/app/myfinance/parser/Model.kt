@@ -6,7 +6,17 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 
 /** The wallets the app tracks. */
-enum class Wallet { MOMO, IM_BANK, BINANCE }
+enum class Wallet {
+    MOMO,
+    IM_BANK,
+    BINANCE,
+
+    /**
+     * MoMo's overdraft (MoMoAdvance), kept as its own account whose balance is minus what you owe.
+     * Using it moves money into [MOMO]; repaying it moves money back.
+     */
+    MOMO_ADVANCE,
+}
 
 /** Where a raw message came from. */
 enum class SourceChannel { SMS, NOTIFICATION, EMAIL, MANUAL }
@@ -42,6 +52,12 @@ enum class Template {
 
     /** "*162*TxId:...*S*Your payment of ... to Airtime / MTN Cash Power / Canalplus with token ..." */
     MOMO_BILL_PAYMENT,
+
+    /** "You have used ... with access fee ... from MoMoAdvance. Your available overdraft balance is ..." */
+    MOMO_ADVANCE_USED,
+
+    /** "The amount ... RWF has been repaid from your account ...": MoMoAdvance taking its money back. */
+    MOMO_ADVANCE_REPAID,
     IMBANK_EMAIL_ALERT,
 }
 
@@ -100,6 +116,8 @@ data class ParsedTransaction(
     val valueDate: LocalDate? = null,
     /** Prepaid token from a bill payment, e.g. the Cash Power electricity code, so it can be found again. */
     val token: String? = null,
+    /** Overdraft still available after this transaction, as a MoMoAdvance message states it. */
+    val overdraftAvailable: BigDecimal? = null,
 )
 
 sealed interface ParseResult {

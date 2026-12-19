@@ -302,6 +302,76 @@ class MomoSmsParserTest {
     }
 
     @Nested
+    inner class Overdraft {
+        // Real MoMoAdvance layouts from 2026-12-19; names, phone number and account changed.
+        private val payment =
+            "*165*S*1500 RWF transferred to ALICE UWASE (250780000001) at 2026-12-19 02:02:52 .Fee: 100RWF." +
+                "Balance: 0RWF.Dial *182*1*3# and send money abroad *EN#"
+        private val used =
+            "You have used 1600 RWF on FRI:1234567/MM with access fee 52 RWF on 2026-12-19 02:02:52 from MoMoAdvance. " +
+                "Your available overdraft balance is 13090 RWF. Financial transaction id: 32714854448."
+        private val repaid =
+            "The amount 17554 RWF has been repaid from your account FRI:1234567/MM on 2026-12-19 11:07:34. " +
+                "Financial transaction id: 32720526251."
+        private val credit =
+            "You have received 50000 RWF from JEAN MUGISHA (*********915) on your mobile money account at " +
+                "2026-12-19 11:07:34. Message from Sender:JEAN MUGISHA,AcctId:XXXXXXXX002,FSP:IM Bank. " +
+                "Your new balance:32446 RWF. Financial Transaction Id: 32720526251."
+
+        @Test
+        fun `using the overdraft is a transfer into MoMo with an access fee`() {
+            val tx = parsed(used)
+            assertEquals(Wallet.MOMO_ADVANCE, tx.wallet)
+            assertEquals(Template.MOMO_ADVANCE_USED, tx.template)
+            assertEquals(Direction.DEBIT, tx.direction)
+            assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
+            assertEquals(Wallet.MOMO, tx.counterpartyWallet)
+            assertEquals(0, bd("1600").compareTo(tx.amount))
+            assertEquals(0, bd("52").compareTo(tx.fee))
+            assertEquals(0, bd("13090").compareTo(tx.overdraftAvailable))
+            assertNull(tx.balanceAfter)
+            assertEquals(kigali("2026-12-19T02:02:52"), tx.timestamp)
+            assertEquals("32714854448", tx.externalId)
+            assertEquals("MOMO_ADVANCE:id:32714854448", tx.dedupKey)
+        }
+
+        @Test
+        fun `a payment that empties the wallet is covered by the overdraft message in the same second`() {
+            val pay = parsed(payment)
+            val use = parsed(used)
+            assertEquals(Template.MOMO_P2P_SENT, pay.template)
+            assertEquals("ALICE UWASE", pay.counterparty)
+            assertEquals(0, BigDecimal.ZERO.compareTo(pay.balanceAfter))
+            assertEquals(pay.timestamp, use.timestamp)
+            // The overdraft paid the transfer and its fee: 1500 + 100.
+            assertEquals(0, (pay.amount + pay.fee).compareTo(use.amount))
+        }
+
+        @Test
+        fun `repayment is a transfer back, linked to the money that paid it`() {
+            val repay = parsed(repaid)
+            val incoming = parsed(credit)
+            assertEquals(Wallet.MOMO_ADVANCE, repay.wallet)
+            assertEquals(Template.MOMO_ADVANCE_REPAID, repay.template)
+            assertEquals(Direction.CREDIT, repay.direction)
+            assertEquals(TxKind.INTERNAL_TRANSFER, repay.kind)
+            assertEquals(Wallet.MOMO, repay.counterpartyWallet)
+            assertEquals(0, bd("17554").compareTo(repay.amount))
+            assertEquals(0, BigDecimal.ZERO.compareTo(repay.fee))
+            assertEquals(incoming.externalId, repay.linkedExternalId)
+            assertEquals(incoming.timestamp, repay.timestamp)
+            // The wallet was at 0: 50000 received - 17554 repaid = the 32446 balance MoMo reports.
+            assertEquals(0, (incoming.amount - repay.amount).compareTo(incoming.balanceAfter))
+        }
+
+        @Test
+        fun `repayment and the credit share an id but are not duplicates`() {
+            assertEquals(parsed(repaid).externalId, parsed(credit).externalId)
+            assertNotEquals(parsed(repaid).dedupKey, parsed(credit).dedupKey)
+        }
+    }
+
+    @Nested
     inner class Skipped {
         @Test
         fun `failed transaction is ignored`() {
