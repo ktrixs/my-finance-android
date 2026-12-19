@@ -86,6 +86,33 @@ class ImBankRealAlertTest {
     }
 
     @Test
+    fun `eKash to own MoMo and the MoMo credit describe the same transfer`() {
+        // Real pair from 2026-12-19 (names changed): I&M debit at 11:07, MoMo credit at 11:07:34.
+        // No id is shared, so the app links them by amount and time.
+        val bank = parse(
+            Alert("Debit", "MB EKASH TO JEAN MUGISHA PFZ", "50,000", "21-12-2026", "11:07", "954,955"),
+            receivedAt = "2026-12-19T09:08:19Z",
+        )
+        val momo = (
+            engine.parse(
+                RawMessage(
+                    SourceChannel.SMS,
+                    "You have received 50000 RWF from JEAN MUGISHA (*********915) on your mobile money account at " +
+                        "2026-12-19 11:07:34. Message from Sender:JEAN MUGISHA,AcctId:XXXXXXXX002,FSP:IM Bank. " +
+                        "Your new balance:32446 RWF. Financial Transaction Id: 32720526251.",
+                ),
+                ctx,
+            ) as ParseResult.Parsed
+            ).transaction
+        assertEquals(TxKind.INTERNAL_TRANSFER, bank.kind)
+        assertEquals(TxKind.INTERNAL_TRANSFER, momo.kind)
+        assertEquals(Wallet.MOMO, bank.counterpartyWallet)
+        assertEquals(Wallet.IM_BANK, momo.counterpartyWallet)
+        assertEquals(0, bank.amount.compareTo(momo.amount))
+        assertEquals(true, java.time.Duration.between(bank.timestamp, momo.timestamp).abs().toMinutes() < 30)
+    }
+
+    @Test
     fun `eKash to someone else is an expense with the code stripped from the name`() {
         val tx = parse(
             Alert("Debit", "MB EKASH TO ANGEL RUSARO PAY", "30,000", "14-12-2026", "16:18", "196,015"),

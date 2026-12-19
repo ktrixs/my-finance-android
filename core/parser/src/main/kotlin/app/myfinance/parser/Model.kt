@@ -32,7 +32,13 @@ enum class Template {
     MOMO_MERCHANT_PAYMENT,
     MOMO_P2P_SENT,
     MOMO_RECEIVED,
+
+    /** "You have received ... on your mobile money account ... Message from Sender:...,FSP:IM Bank." */
+    MOMO_RECEIVED_WITH_SENDER_INFO,
     MOMO_BANK_TRANSFER,
+
+    /** "You have via agent: ..., withdrawn ..." */
+    MOMO_CASH_OUT,
     IMBANK_EMAIL_ALERT,
 }
 

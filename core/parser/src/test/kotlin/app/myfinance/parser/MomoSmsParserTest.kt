@@ -174,6 +174,83 @@ class MomoSmsParserTest {
     }
 
     @Nested
+    inner class ReceivedWithSenderInfo {
+        // Real layout from 2026-12-19; names changed.
+        private val sample =
+            "You have received 50000 RWF from JEAN MUGISHA (*********915) on your mobile money account at " +
+                "2026-12-19 11:07:34. Message from Sender:JEAN MUGISHA,AcctId:XXXXXXXX002,FSP:IM Bank. " +
+                "Your new balance:32446 RWF. Financial Transaction Id: 32720526251."
+
+        @Test
+        fun `money from your own I&M account is a transfer from I&M`() {
+            val tx = parsed(sample)
+            assertEquals(Template.MOMO_RECEIVED_WITH_SENDER_INFO, tx.template)
+            assertEquals(Direction.CREDIT, tx.direction)
+            assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
+            assertEquals(Wallet.IM_BANK, tx.counterpartyWallet)
+            assertEquals("IMBANK", tx.counterpartyBank)
+            assertEquals(0, bd("50000").compareTo(tx.amount))
+            assertEquals("JEAN MUGISHA", tx.counterparty)
+            assertEquals("*********915", tx.counterpartyPhone)
+            assertEquals(kigali("2026-12-19T11:07:34"), tx.timestamp)
+            assertEquals(0, bd("32446").compareTo(tx.balanceAfter))
+            assertEquals("32720526251", tx.externalId)
+            assertEquals("MOMO:id:32720526251", tx.dedupKey)
+        }
+
+        @Test
+        fun `money from someone else's bank account is income`() {
+            val tx = parsed(sample.replace("JEAN MUGISHA", "ALICE UWASE"))
+            assertEquals(TxKind.INCOME, tx.kind)
+            assertEquals("IMBANK", tx.counterpartyBank)
+            assertNull(tx.counterpartyWallet)
+        }
+
+        @Test
+        fun `your own money from another bank is a transfer from an untracked account`() {
+            val tx = parsed(sample.replace("FSP:IM Bank", "FSP:Bank of Kigali"))
+            assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
+            assertEquals("BANKOFKIGALI", tx.counterpartyBank)
+            assertNull(tx.counterpartyWallet)
+        }
+    }
+
+    @Nested
+    inner class CashOut {
+        // Real layouts from 2026-10-16 and 2026-04-14; agent names changed.
+        private val sample =
+            "You have via agent: PAUL HABIMANA KEZA - (*********160), withdrawn 30000 RWF at 2026-10-16 14:25:24 " +
+                "Balance: 7733 RWF. Fee: 600 RWF. FT Id: 31272312594."
+
+        @Test
+        fun `extracts all fields`() {
+            val tx = parsed(sample)
+            assertEquals(Template.MOMO_CASH_OUT, tx.template)
+            assertEquals(Direction.DEBIT, tx.direction)
+            assertEquals(TxKind.EXPENSE, tx.kind)
+            assertEquals("PAUL HABIMANA KEZA", tx.counterparty)
+            assertEquals("*********160", tx.counterpartyPhone)
+            assertEquals(0, bd("30000").compareTo(tx.amount))
+            assertEquals(0, bd("600").compareTo(tx.fee))
+            assertEquals(0, bd("7733").compareTo(tx.balanceAfter))
+            assertEquals(kigali("2026-10-16T14:25:24"), tx.timestamp)
+            assertEquals("31272312594", tx.externalId)
+        }
+
+        @Test
+        fun `mixed-case agent name`() {
+            val tx = parsed(
+                "You have via agent: Eric NDOLI - (*********486), withdrawn 14790 RWF at 2026-04-14 09:15:33 " +
+                    "Balance: 542 RWF. Fee: 350 RWF. FT Id: 27304569282.",
+            )
+            assertEquals("Eric NDOLI", tx.counterparty)
+            assertEquals(0, bd("14790").compareTo(tx.amount))
+            assertEquals(0, bd("350").compareTo(tx.fee))
+            assertEquals(0, bd("542").compareTo(tx.balanceAfter))
+        }
+    }
+
+    @Nested
     inner class Skipped {
         @Test
         fun `failed transaction is ignored`() {

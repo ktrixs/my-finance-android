@@ -33,7 +33,9 @@ class MomoSmsParser : MessageParser {
         merchantPayment(body, context)?.let { return ParseResult.Parsed(it) }
         p2pSent(body, context)?.let { return ParseResult.Parsed(it) }
         received(body, context)?.let { return ParseResult.Parsed(it) }
+        receivedWithSenderInfo(body, context)?.let { return ParseResult.Parsed(it) }
         bankTransfer(body, context)?.let { return ParseResult.Parsed(it) }
+        cashOut(body, context)?.let { return ParseResult.Parsed(it) }
 
         return if (LOOKS_LIKE_TRANSACTION.containsMatchIn(body)) {
             ParseResult.Unrecognized(Wallet.MOMO, body.take(80))
@@ -145,8 +147,78 @@ class MomoSmsParser : MessageParser {
         )
     }
 
+    // 5. You have received 50000 RWF from JEAN MUGISHA (*********915) on your mobile money account at
+    //    2026-12-19 11:07:34. Message from Sender:JEAN MUGISHA,AcctId:XXXXXXXX002,FSP:IM Bank.
+    //    Your new balance:32446 RWF. Financial Transaction Id: 32720526251.
+    private fun receivedWithSenderInfo(body: String, ctx: ParserContext): ParsedTransaction? {
+        val m = RECEIVED_WITH_SENDER_INFO.find(body) ?: return null
+        val amount = ParseUtils.amount(m.groupValues[1])
+        val counterparty = m.groupValues[2].trim()
+        val phone = m.groupValues[3].trim().ifEmpty { null }
+        val timestamp = ParseUtils.localDateTime(m.groupValues[4], ctx.zone)
+        val senderInfo = m.groupValues[5].trim().ifEmpty { null }
+        val balance = ParseUtils.amount(m.groupValues[6])
+        val ftId = m.groupValues[7].ifEmpty { null }
+        // "FSP" is the financial service provider the money came from, e.g. "IM Bank".
+        val bank = senderInfo?.let { FSP.find(it)?.groupValues?.get(1) }?.let(::bankCode)
+        val fromSelf = ParseUtils.isOwnerName(counterparty, ctx.ownerName)
+        return ParsedTransaction(
+            wallet = Wallet.MOMO,
+            template = Template.MOMO_RECEIVED_WITH_SENDER_INFO,
+            direction = Direction.CREDIT,
+            // Your own money arriving from your own bank account is a transfer, never income.
+            kind = if (fromSelf) TxKind.INTERNAL_TRANSFER else TxKind.INCOME,
+            amount = amount,
+            currency = RWF,
+            fee = BigDecimal.ZERO,
+            balanceAfter = balance,
+            timestamp = timestamp,
+            externalId = ftId,
+            dedupKey = ftId?.let { ParseUtils.idKey(Wallet.MOMO, it) }
+                ?: ParseUtils.hashKey(Wallet.MOMO, timestamp, amount, counterparty, balance),
+            counterparty = counterparty,
+            counterpartyPhone = phone,
+            counterpartyBank = bank,
+            counterpartyWallet = if (fromSelf && bank == IMBANK) Wallet.IM_BANK else null,
+            description = senderInfo,
+        )
+    }
+
+    // 6. You have via agent: JOHN DOE - (*********160), withdrawn 30000 RWF at 2026-10-16 14:25:24
+    //    Balance: 7733 RWF. Fee: 600 RWF. FT Id: 31272312594.
+    private fun cashOut(body: String, ctx: ParserContext): ParsedTransaction? {
+        val m = CASH_OUT.find(body) ?: return null
+        val agent = m.groupValues[1].trim()
+        val amount = ParseUtils.amount(m.groupValues[3])
+        val timestamp = ParseUtils.localDateTime(m.groupValues[4], ctx.zone)
+        val balance = ParseUtils.amount(m.groupValues[5])
+        val ftId = m.groupValues[7].ifEmpty { null }
+        return ParsedTransaction(
+            wallet = Wallet.MOMO,
+            template = Template.MOMO_CASH_OUT,
+            direction = Direction.DEBIT,
+            // Cash leaves the tracked wallets. The app may later turn it into a Binance P2P deposit
+            // when the agent is one the user marked as their Binance P2P agent.
+            kind = TxKind.EXPENSE,
+            amount = amount,
+            currency = RWF,
+            fee = ParseUtils.amount(m.groupValues[6]),
+            balanceAfter = balance,
+            timestamp = timestamp,
+            externalId = ftId,
+            dedupKey = ftId?.let { ParseUtils.idKey(Wallet.MOMO, it) }
+                ?: ParseUtils.hashKey(Wallet.MOMO, timestamp, amount, agent, balance),
+            counterparty = agent,
+            counterpartyPhone = m.groupValues[2].trim().ifEmpty { null },
+        )
+    }
+
+    /** "IM Bank", "I&M Bank" -> "IMBANK", the code MoMo uses in its own bank-transfer messages. */
+    private fun bankCode(name: String): String = name.uppercase().filter { it.isLetterOrDigit() }
+
     private companion object {
         const val RWF = "RWF"
+        const val IMBANK = "IMBANK"
         const val DATETIME = """(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})"""
         const val ISO = """(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)"""
         val OPT = RegexOption.IGNORE_CASE
@@ -172,6 +244,18 @@ class MomoSmsParser : MessageParser {
         val RECEIVED = Regex(
             """You have received ($AMOUNT)\s*RWF from (.+?)\s*\(([^)]*)\)\s*at $DATETIME\s*\.?""" +
                 """\s*(?:New )?Balance:?\s*($AMOUNT)\s*RWF\.?(?:.*?FT Id:?\s*(\d+))?""",
+            OPT,
+        )
+        val RECEIVED_WITH_SENDER_INFO = Regex(
+            """You have received ($AMOUNT)\s*RWF from (.+?)\s*\(([^)]*)\)\s*on your mobile money account at $DATETIME\s*\.?""" +
+                """\s*(?:Message from Sender:?\s*(.*?)\.\s*)?(?:Your )?(?:new )?balance:?\s*($AMOUNT)\s*RWF\.?""" +
+                """(?:.*?(?:Financial Transaction Id|FT Id):?\s*(\d+))?""",
+            OPT,
+        )
+        val FSP = Regex("""FSP:\s*([^,.]+)""", OPT)
+        val CASH_OUT = Regex(
+            """You have via agent:?\s*(.+?)\s*-\s*\(([^)]*)\)\s*,?\s*withdrawn ($AMOUNT)\s*RWF at $DATETIME\s*\.?""" +
+                """\s*Balance:?\s*($AMOUNT)\s*RWF\.?\s*Fee:?\s*($AMOUNT)\s*RWF\.?(?:\s*FT Id:?\s*(\d+))?""",
             OPT,
         )
         val BANK_TRANSFER = Regex(
