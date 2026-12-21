@@ -19,7 +19,12 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import app.myfinance.insights.Categories
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import app.myfinance.ui.components.CategoryPickerContent
 import app.myfinance.ui.settings.BackupPreview
 import app.myfinance.ui.settings.DataStatus
@@ -46,6 +51,9 @@ import app.myfinance.ui.insights.InsightsStateBuilder
 import app.myfinance.ui.loans.LoansContent
 import app.myfinance.ui.loans.LoansStateBuilder
 import app.myfinance.ui.loans.LoansUiState
+import app.myfinance.ui.plan.PlanBasis
+import app.myfinance.ui.plan.PlanContent
+import app.myfinance.ui.plan.PlanStateBuilder
 import app.myfinance.ui.rules.RulesContent
 import app.myfinance.ui.rules.RulesStateBuilder
 import app.myfinance.ui.sort.SortContent
@@ -54,6 +62,7 @@ import app.myfinance.ui.theme.MyFinanceTheme
 import java.io.File
 import java.time.LocalTime
 import java.time.YearMonth
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -139,6 +148,49 @@ class ScreenshotTest {
 
     @Test fun budgetsEmpty() = shoot("04-budgets-empty") {
         BudgetsContent(BudgetsStateBuilder.build(data.ledger, emptyList(), true, data.today))
+    }
+
+    @Test fun budgetsWithPlan() = shoot("04-budgets-with-plan") {
+        BudgetsContent(budgetsState().copy(salaryMinor = 865_000, savePercent = 20))
+    }
+
+    /** The plan from the salary the sample alerts show, 20% saved. */
+    private fun planState(salary: String, savePercent: Int = 20, hasBudgets: Boolean = true) =
+        PlanStateBuilder.build(PlanBasis.from(data.ledger, data.today), salary, savePercent, hasBudgets)
+
+    @Test @Config(qualifiers = TALLEST)
+    fun plan() = shoot("12-plan") { PlanContent(planState("865000")) }
+
+    @Test @Config(qualifiers = TALLEST)
+    fun planDark() = shoot("12-plan-dark", dark = true) { PlanContent(planState("865000")) }
+
+    /** A salary well under what the sample usually spends: flexible spending is halved, essentials come down too. */
+    @Test @Config(qualifiers = TALLEST)
+    fun planTight() = shoot("12-plan-tight") { PlanContent(planState("420000", savePercent = 10)) }
+
+    /** Nothing in the alerts yet and nothing typed. */
+    @Test fun planStart() = shoot("12-plan-start") {
+        PlanContent(PlanStateBuilder.build(PlanBasis(emptyMap(), 0, null), "", 20, hasBudgets = false))
+    }
+
+    /** Using the plan over budgets you set asks first; the dialog is its own window, so its text is checked. */
+    @Test fun planAsksBeforeReplacingBudgets() {
+        var used = 0
+        compose.setContent { MyFinanceTheme { PlanContent(planState("865000"), onUse = { used++ }) } }
+        compose.onNodeWithText("Use this plan").performScrollTo().performClick()
+        compose.onNodeWithText("Replace your budgets?").assertExists()
+        assertEquals(0, used)
+        compose.onNode(hasText("Use this plan") and hasAnyAncestor(isDialog())).performClick()
+        assertEquals(1, used)
+        compose.onNodeWithText("Replace your budgets?").assertDoesNotExist()
+    }
+
+    @Test fun planWithoutBudgetsAppliesAtOnce() {
+        var used = 0
+        compose.setContent { MyFinanceTheme { PlanContent(planState("865000", hasBudgets = false), onUse = { used++ }) } }
+        compose.onNodeWithText("Use this plan").performScrollTo().performClick()
+        assertEquals(1, used)
+        compose.onNodeWithText("Replace your budgets?").assertDoesNotExist()
     }
 
     private fun categoryState(key: String) = CategoryStateBuilder.build(data.ledger, data.budgets, key, december, "RWF", data.today)

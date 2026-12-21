@@ -57,6 +57,7 @@ import app.myfinance.insights.BudgetState
 import app.myfinance.insights.BudgetStatus
 import app.myfinance.insights.Category
 import app.myfinance.insights.Hue
+import app.myfinance.insights.SalaryPlanner
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
@@ -97,8 +98,10 @@ class BudgetsViewModel @Inject constructor(
     val state: StateFlow<BudgetsUiState> = combine(
         analytics.ledger.filterNotNull(),
         analytics.budgets,
-        settings.settings.map { it.budgetAlerts }.distinctUntilChanged(),
-    ) { book, budgets, alerts -> BudgetsStateBuilder.build(book, budgets, alerts, LocalDate.now()) }
+        settings.settings.map { Triple(it.budgetAlerts, it.salaryMinor, it.savePercent) }.distinctUntilChanged(),
+    ) { book, budgets, (alerts, salary, savePercent) ->
+        BudgetsStateBuilder.build(book, budgets, alerts, LocalDate.now(), salary, savePercent)
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetsUiState())
 
@@ -122,7 +125,7 @@ class BudgetsViewModel @Inject constructor(
 }
 
 @Composable
-fun BudgetsScreen(viewModel: BudgetsViewModel = hiltViewModel()) {
+fun BudgetsScreen(onOpenPlan: () -> Unit = {}, viewModel: BudgetsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -130,6 +133,7 @@ fun BudgetsScreen(viewModel: BudgetsViewModel = hiltViewModel()) {
     }
     BudgetsContent(
         state = state,
+        onOpenPlan = onOpenPlan,
         onSetBudget = viewModel::setBudget,
         onRemoveBudget = viewModel::removeBudget,
         onAlerts = { on ->
@@ -147,6 +151,7 @@ private data class Editing(val category: Category?, val current: Long?, val sugg
 @Composable
 fun BudgetsContent(
     state: BudgetsUiState,
+    onOpenPlan: () -> Unit = {},
     onSetBudget: (String?, Long) -> Unit = { _, _ -> },
     onRemoveBudget: (String?) -> Unit = {},
     onAlerts: (Boolean) -> Unit = {},
@@ -172,6 +177,7 @@ fun BudgetsContent(
             verticalArrangement = Arrangement.spacedBy(CardGap),
         ) {
             if (summary == null) return@LazyColumn
+            item("plan") { PlanCard(state.salaryMinor, state.savePercent, onOpenPlan, Modifier.padding(horizontal = ScreenPadding)) }
             item("overall") {
                 val overall = state.overall
                 if (overall != null) {
@@ -268,6 +274,47 @@ fun BudgetsContent(
             }) else null,
             onDismiss = { editing = null },
         )
+    }
+}
+
+/** Your salary plan in one line, or an invitation to make one. */
+@Composable
+private fun PlanCard(salaryMinor: Long?, savePercent: Int, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    if (salaryMinor == null) {
+        AppCard(modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HueAvatar(AppIcons.Work, Hue.GREEN, size = 44.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Plan from your salary", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Tell the app what you earn. It works out what to save and what each category can take, from how you usually spend.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Button(onClick = onOpen) { Text("Make a plan") }
+        }
+    } else {
+        val save = SalaryPlanner.plan(salaryMinor, savePercent, emptyMap(), 0)
+        AppCard(modifier.fillMaxWidth(), onClick = onOpen) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HueAvatar(AppIcons.Work, Hue.GREEN, size = 40.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Your plan", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Salary ${moneyText(salaryMinor, "RWF")}", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Save ${moneyText(save.saveMinor, "RWF")} ($savePercent%), spend up to ${moneyText(save.spendMinor, "RWF")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(AppIcons.ChevronRight, contentDescription = "Change the plan", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 

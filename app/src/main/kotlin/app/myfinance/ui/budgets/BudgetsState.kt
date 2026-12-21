@@ -9,6 +9,7 @@ import app.myfinance.insights.Categories
 import app.myfinance.insights.Category
 import app.myfinance.insights.CategoryType
 import app.myfinance.insights.MonthSummary
+import app.myfinance.insights.SalaryPlanner
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -25,12 +26,22 @@ data class BudgetsUiState(
     val categories: List<BudgetStatus> = emptyList(),
     val candidates: List<BudgetCandidate> = emptyList(),
     val alertsOn: Boolean = true,
+    /** The salary your plan uses, and the share it saves; null salary until you make a plan. */
+    val salaryMinor: Long? = null,
+    val savePercent: Int = SalaryPlanner.DEFAULT_SAVE_PERCENT,
 )
 
 object BudgetsStateBuilder {
     private const val CURRENCY = "RWF"
 
-    fun build(ledger: Ledger, budgets: List<Budget>, alertsOn: Boolean, today: LocalDate): BudgetsUiState {
+    fun build(
+        ledger: Ledger,
+        budgets: List<Budget>,
+        alertsOn: Boolean,
+        today: LocalDate,
+        salaryMinor: Long? = null,
+        savePercent: Int = SalaryPlanner.DEFAULT_SAVE_PERCENT,
+    ): BudgetsUiState {
         val all = ledger.categorized
         val month = YearMonth.from(today)
         val summary = Analytics.month(all, month, CURRENCY, today)
@@ -56,6 +67,8 @@ object BudgetsStateBuilder {
             categories = statuses.filter { it.budget.categoryKey != null }.sortedByDescending { it.used },
             candidates = candidates,
             alertsOn = alertsOn,
+            salaryMinor = salaryMinor,
+            savePercent = savePercent,
         )
     }
 }

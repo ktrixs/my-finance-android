@@ -25,6 +25,7 @@ import app.myfinance.insights.Names
 import app.myfinance.insights.OverdraftState
 import app.myfinance.insights.OverdraftTracker
 import app.myfinance.insights.PersonNames
+import app.myfinance.insights.SalaryPlan
 import app.myfinance.insights.Txn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -160,6 +161,15 @@ class AnalyticsRepository @Inject constructor(
         budgetDao.upsert(BudgetEntity(categoryKey ?: BudgetEntity.ALL, "RWF", limitMinor, nowMs))
 
     suspend fun removeBudget(categoryKey: String?) = budgetDao.delete(categoryKey ?: BudgetEntity.ALL)
+
+    /**
+     * Makes [plan] your budgets: the monthly budget is what the salary leaves after saving, and each
+     * category in the plan gets its amount. Budgets for other categories stay as they are.
+     */
+    suspend fun applyPlan(plan: SalaryPlan, nowMs: Long = System.currentTimeMillis()) {
+        setBudget(null, plan.spendMinor, nowMs)
+        plan.lines.filter { it.planMinor > 0 }.forEach { setBudget(it.category.key, it.planMinor, nowMs) }
+    }
 
     private fun toBudget(entity: BudgetEntity) = Budget(
         categoryKey = entity.categoryKey.takeIf { it != BudgetEntity.ALL },

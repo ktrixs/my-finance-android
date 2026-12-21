@@ -49,6 +49,8 @@ class BackupRepository @Inject constructor(
                 fareGuess = s.fareGuess,
                 fareMinMinor = s.fareMinMinor,
                 fareMaxMinor = s.fareMaxMinor,
+                salaryMinor = s.salaryMinor,
+                savePercent = s.salaryMinor?.let { s.savePercent },
             ),
             nowMs,
         )

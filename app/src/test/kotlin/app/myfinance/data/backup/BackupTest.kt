@@ -256,7 +256,10 @@ class BackupTest {
         budgets = listOf(BudgetEntity("transport", "RWF", 40_000, 2)),
         settlements = listOf(LoanSettlementEntity(id = 3, personKey = "n:SAMPLE FRIEND", personName = "Sample Friend", currency = "RWF", amountMinor = 5_000, settledAt = 4, utcOffsetSeconds = 7_200, createdAt = 4)),
         reviewItems = listOf(ReviewItemEntity(id = 5, rawText = "Some new layout", channel = SourceChannel.NOTIFICATION, sender = null, receivedAt = 6, reason = "unknown", fingerprint = "f")),
-        settings = BackupSettings(ownerName = "Sample Owner", learnedNames = setOf("OWNER SAMPLE"), hideAmounts = true, fareGuess = false, fareMinMinor = 600, fareMaxMinor = 2_500),
+        settings = BackupSettings(
+            ownerName = "Sample Owner", learnedNames = setOf("OWNER SAMPLE"), hideAmounts = true, fareGuess = false,
+            fareMinMinor = 600, fareMaxMinor = 2_500, salaryMinor = 850_000, savePercent = 15,
+        ),
     )
 
     private fun ByteArray.gunzip(): String = java.util.zip.GZIPInputStream(inputStream()).readBytes().toString(Charsets.UTF_8)
@@ -267,7 +270,10 @@ class BackupTest {
     fun `the settings a backup carries leave out the PIN and passwords`() {
         val json = JSONObject(BackupJson.encode(sample()).gunzip())
         val settings = json.getJSONObject("settings")
-        assertEquals(setOf("owner_name", "learned_names", "budget_alerts", "hide_amounts", "fare_guess", "fare_min_minor", "fare_max_minor"), settings.keys().asSequence().toSet())
+        assertEquals(
+            setOf("owner_name", "learned_names", "budget_alerts", "hide_amounts", "fare_guess", "fare_min_minor", "fare_max_minor", "salary_minor", "save_percent"),
+            settings.keys().asSequence().toSet(),
+        )
         assertNull(json.optJSONObject("secrets"))
     }
 }

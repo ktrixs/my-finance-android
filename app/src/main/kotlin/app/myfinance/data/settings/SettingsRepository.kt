@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -11,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import app.myfinance.data.backup.BackupSettings
 import app.myfinance.insights.CategorizerSettings
 import app.myfinance.insights.Names
+import app.myfinance.insights.SalaryPlanner
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -41,6 +43,10 @@ data class AppSettings(
     val fareMaxMinor: Long = CategorizerSettings.DEFAULT_FARES.last,
     /** When you last saved a backup; null if never. */
     val lastBackupMs: Long? = null,
+    /** Your monthly take-home pay as you set it for your plan; null until you make one. */
+    val salaryMinor: Long? = null,
+    /** The share of the salary your plan saves, in percent. */
+    val savePercent: Int = SalaryPlanner.DEFAULT_SAVE_PERCENT,
 ) {
     /** What sorting transactions needs from your settings. */
     fun categorizerSettings() = CategorizerSettings(
@@ -67,6 +73,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val FARE_MIN = longPreferencesKey("fare_min_minor")
         val FARE_MAX = longPreferencesKey("fare_max_minor")
         val LAST_BACKUP = longPreferencesKey("last_backup_ms")
+        val SALARY = longPreferencesKey("salary_minor")
+        val SAVE_PERCENT = intPreferencesKey("save_percent")
     }
 
     val settings: Flow<AppSettings> = context.settingsStore.data.map { it.toSettings() }
@@ -93,6 +101,11 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
 
     suspend fun recordBackup(atMs: Long) = edit { it[Keys.LAST_BACKUP] = atMs }
 
+    suspend fun setSalaryPlan(salaryMinor: Long, savePercent: Int) = edit {
+        it[Keys.SALARY] = salaryMinor
+        it[Keys.SAVE_PERCENT] = savePercent.coerceIn(0, SalaryPlanner.MAX_SAVE_PERCENT)
+    }
+
     /**
      * Takes the settings a backup carries. Your name on this phone stays if you already typed one;
      * names learned from I&M are added to. The PIN, fingerprint and Gmail stay as they are here.
@@ -108,6 +121,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         if (min != null && max != null && min in 1..max) {
             prefs[Keys.FARE_MIN] = min
             prefs[Keys.FARE_MAX] = max
+        }
+        if (backup.salaryMinor != null && prefs[Keys.SALARY] == null) {
+            prefs[Keys.SALARY] = backup.salaryMinor
+            backup.savePercent?.let { prefs[Keys.SAVE_PERCENT] = it.coerceIn(0, SalaryPlanner.MAX_SAVE_PERCENT) }
         }
     }
 
@@ -162,5 +179,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         fareMinMinor = this[Keys.FARE_MIN] ?: CategorizerSettings.DEFAULT_FARES.first,
         fareMaxMinor = this[Keys.FARE_MAX] ?: CategorizerSettings.DEFAULT_FARES.last,
         lastBackupMs = this[Keys.LAST_BACKUP],
+        salaryMinor = this[Keys.SALARY],
+        savePercent = this[Keys.SAVE_PERCENT] ?: SalaryPlanner.DEFAULT_SAVE_PERCENT,
     )
 }

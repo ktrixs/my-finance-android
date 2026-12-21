@@ -45,6 +45,7 @@ import app.myfinance.ui.home.HomeScreen
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.insights.InsightsScreen
 import app.myfinance.ui.loans.LoansScreen
+import app.myfinance.ui.plan.PlanScreen
 import app.myfinance.ui.review.ReviewScreen
 import app.myfinance.ui.rules.RulesScreen
 import app.myfinance.ui.settings.SettingsScreen
@@ -72,6 +73,7 @@ object Routes {
     const val SORT = "sort"
     const val RULES = "rules"
     const val LOANS = "loans"
+    const val PLAN = "plan"
 
     fun transaction(id: Long) = "tx/$id"
 
@@ -186,7 +188,7 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                     )
                 }
                 composable(Routes.BUDGETS) {
-                    BudgetsScreen()
+                    BudgetsScreen(onOpenPlan = { nav.navigate(Routes.PLAN) })
                 }
                 composable(Routes.TRANSACTION, arguments = listOf(navArgument("id") { type = NavType.LongType })) {
                     TransactionScreen(onBack = { nav.popBackStack() }, onOpenLoans = { nav.navigate(Routes.LOANS) })
@@ -228,6 +230,9 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                 }
                 composable(Routes.RULES) {
                     RulesScreen(onBack = { nav.popBackStack() })
+                }
+                composable(Routes.PLAN) {
+                    PlanScreen(onBack = { nav.popBackStack() })
                 }
                 composable(Routes.LOANS) {
                     LoansScreen(onBack = { nav.popBackStack() }, onOpenTransaction = { nav.navigate(Routes.transaction(it)) })

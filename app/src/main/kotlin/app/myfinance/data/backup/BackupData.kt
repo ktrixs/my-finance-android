@@ -29,6 +29,8 @@ data class BackupSettings(
     val fareGuess: Boolean = true,
     val fareMinMinor: Long? = null,
     val fareMaxMinor: Long? = null,
+    val salaryMinor: Long? = null,
+    val savePercent: Int? = null,
 )
 
 /** Everything you would lose with the phone: what the app read, and everything you sorted, named and set. */
@@ -288,6 +290,8 @@ object BackupJson {
         .put("fare_guess", s.fareGuess)
         .putNullable("fare_min_minor", s.fareMinMinor)
         .putNullable("fare_max_minor", s.fareMaxMinor)
+        .putNullable("salary_minor", s.salaryMinor)
+        .putNullable("save_percent", s.savePercent)
 
     private fun settings(o: JSONObject) = BackupSettings(
         ownerName = o.optString("owner_name", ""),
@@ -297,6 +301,8 @@ object BackupJson {
         fareGuess = o.optBoolean("fare_guess", true),
         fareMinMinor = o.long("fare_min_minor"),
         fareMaxMinor = o.long("fare_max_minor"),
+        salaryMinor = o.long("salary_minor"),
+        savePercent = if (o.isNull("save_percent")) null else o.getInt("save_percent"),
     )
 
     private fun JSONObject.putNullable(name: String, value: Any?): JSONObject = put(name, value ?: JSONObject.NULL)
