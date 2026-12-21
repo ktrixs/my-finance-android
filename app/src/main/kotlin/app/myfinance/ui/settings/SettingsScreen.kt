@@ -161,6 +161,8 @@ fun SettingsScreen(
                 )
             }
 
+            YourDataSection()
+
             SectionCard("Accounts shown") {
                 val shown = { type: Wallet -> wallets.any { it.type == type && it.enabled } }
                 SwitchRow("MTN MoMo", null, shown(Wallet.MOMO)) { viewModel.setWalletShown(Wallet.MOMO, it) }
@@ -229,7 +231,7 @@ fun SettingsScreen(
             SectionCard("About") {
                 Text(
                     "My Finance ${BuildConfig.VERSION_NAME}. Your data stays on this phone in an encrypted database. " +
-                        "It is not backed up, so it is lost if you uninstall the app.",
+                        "Only the backups you make under Your data keep a copy anywhere else.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(

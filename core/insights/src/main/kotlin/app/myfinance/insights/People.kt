@@ -15,9 +15,10 @@ object PersonNames {
      * one whole word must match, and a one-word name matches only that same word, so "SANDRINE" alone is
      * never taken for "SANDRINE UWERA".
      */
-    fun same(a: String?, b: String?): Boolean {
-        val wa = words(a)
-        val wb = words(b)
+    fun same(a: String?, b: String?): Boolean = sameWords(words(a), words(b))
+
+    /** [same], for names already split into [words]. */
+    fun sameWords(wa: List<String>, wb: List<String>): Boolean {
         if (wa.isEmpty() || wb.isEmpty()) return false
         val (short, long) = if (wa.size <= wb.size) wa to wb else wb to wa
         if (long.size - short.size > 1) return false
@@ -45,4 +46,31 @@ object PersonNames {
     fun nameOfRule(key: String): String? = key.takeIf { it.startsWith(PERSON_PREFIX) }?.removePrefix(PERSON_PREFIX)
 
     const val PERSON_PREFIX = "p:"
+}
+
+/**
+ * Names to look a person up in, however their name is spelled. Two names of the same person always
+ * share at least one word (see [PersonNames.same]), so only names with a word in common are compared:
+ * looking up one name stays quick with thousands of people.
+ */
+class PersonIndex(names: Collection<String>) {
+    private val people: List<List<String>> = names.map(PersonNames::words).filter { it.isNotEmpty() }
+    private val byWord: Map<String, List<Int>> = HashMap<String, MutableList<Int>>().also { index ->
+        people.forEachIndexed { i, words -> words.distinct().forEach { index.getOrPut(it) { ArrayList(2) }.add(i) } }
+    }
+
+    val size: Int get() = people.size
+
+    /** True when one of the names is the same person as [name]. */
+    fun contains(name: String?): Boolean = containsWords(PersonNames.words(name))
+
+    /** [contains], for a name already split into [PersonNames.words]. */
+    fun containsWords(words: List<String>): Boolean {
+        if (words.isEmpty()) return false
+        for (word in words.distinct()) {
+            val candidates = byWord[word] ?: continue
+            if (candidates.any { PersonNames.sameWords(words, people[it]) }) return true
+        }
+        return false
+    }
 }

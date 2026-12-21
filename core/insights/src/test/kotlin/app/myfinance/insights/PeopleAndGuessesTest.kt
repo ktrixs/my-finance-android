@@ -181,4 +181,20 @@ class PeopleAndGuessesTest {
         assertEquals(3_700, month.spentMinor)
         assertTrue(c.all { it.txn.kind == TxKind.EXPENSE })
     }
+
+    @Test
+    fun `the quick lookup finds exactly the people a name-by-name comparison finds`() {
+        val names = listOf(
+            "SANDRINE UWERA", "UWERA S.", "Uwera Sandrine", "OLIVIER MANZI", "Manzi O.", "JEAN MUGISHA",
+            "JEAN BOSCO NIYONZIMA", "NIYONZIMA J. BOSCO", "PATRICK NSHUTIYIMANA", "P NSHUTIYIMANA", "SANDRINE",
+            "UWERA", "JEAN", "A", "B C", "Éric Habimana", "ERIC HABIMANA", "CLAUDE 0788123456 MUHIRE",
+        )
+        for (i in names.indices) {
+            val others = names.filterIndexed { j, _ -> j != i }
+            val index = PersonIndex(others)
+            for (query in names + listOf("NOBODY HERE", "", "MUHIRE CLAUDE", "S UWERA")) {
+                assertEquals(others.any { PersonNames.same(it, query) }, index.contains(query), "\"$query\" among names without \"${names[i]}\"")
+            }
+        }
+    }
 }

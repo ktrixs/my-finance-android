@@ -329,6 +329,7 @@ fun TransactionContent(
                 current = category,
                 direction = tx.direction,
                 payee = row.categorized.matchKey?.let { TxText.payee(tx) },
+                canAlwaysLoan = current.alwaysLoan != null && tx.loanWith == null,
                 onPick = { picked, everyTime ->
                     picking = false
                     onCategory(picked, everyTime)

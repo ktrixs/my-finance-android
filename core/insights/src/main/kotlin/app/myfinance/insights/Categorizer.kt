@@ -62,9 +62,14 @@ class Categorizer(
     history: List<Txn> = emptyList(),
 ) {
     private val payeeRules = rules.filterKeys { PersonNames.nameOfRule(it) == null }
-    private val personRules = rules.mapNotNull { (key, category) -> PersonNames.nameOfRule(key)?.let { it to category } }
-    private val notRiders: List<String> by lazy { peopleNotRiders(history, settings.fareRangeMinor) }
+    private val personRules = rules.mapNotNull { (key, category) -> PersonNames.nameOfRule(key)?.let { PersonNames.words(it) to category } }
+    private val ownerWords = settings.ownerNames.map(PersonNames::words).filter { it.isNotEmpty() }
+    private val notRiders: PersonIndex by lazy { PersonIndex(peopleNotRiders(history, settings.fareRangeMinor)) }
     private val riderCheck = HashMap<String, Boolean>()
+
+    /** Each name split into words once: the same few people come up again and again. */
+    private val wordsOf = HashMap<String, List<String>>()
+    private fun words(name: String): List<String> = wordsOf.getOrPut(name) { PersonNames.words(name) }
 
     fun categorize(txn: Txn): Categorized {
         val key = MatchKeys.of(txn)
@@ -92,7 +97,7 @@ class Categorizer(
      * it did.
      */
     private fun isOwnMoneyMoving(t: Txn): Boolean {
-        if (settings.ownerNames.isEmpty()) return false
+        if (ownerWords.isEmpty()) return false
         val name = t.counterparty?.takeIf { it.isNotBlank() } ?: return false
         val between = when (t.template) {
             Template.IMBANK_EMAIL_ALERT, Template.MOMO_P2P_SENT -> true
@@ -100,14 +105,14 @@ class Categorizer(
             Template.MOMO_BANK_TRANSFER -> t.counterpartyBank == null || t.counterpartyBank == IMBANK
             else -> false
         }
-        return between && settings.ownerNames.any { PersonNames.same(it, name) }
+        return between && ownerWords.any { PersonNames.sameWords(it, words(name)) }
     }
 
     /** Your rule for a person (someone you lend to), whichever way the message spells their name. */
     private fun personRule(t: Txn): Category? {
         if (personRules.isEmpty() || t.template !in PERSON_TEMPLATES) return null
         val name = t.counterparty?.takeIf { it.isNotBlank() } ?: return null
-        val categoryKey = personRules.firstOrNull { (person, _) -> PersonNames.same(person, name) }?.second ?: return null
+        val categoryKey = personRules.firstOrNull { (person, _) -> PersonNames.sameWords(person, words(name)) }?.second ?: return null
         return Categories.byKey(categoryKey)?.takeIf { fits(it, t) }
     }
 
@@ -119,7 +124,7 @@ class Categorizer(
         val range = settings.fareRangeMinor ?: return false
         if (t.template != Template.MOMO_P2P_SENT || t.currency != "RWF" || t.amountMinor !in range) return false
         val name = t.counterparty?.takeIf { it.isNotBlank() } ?: return true
-        val known = riderCheck.getOrPut(MatchKeys.normalize(name)) { notRiders.any { PersonNames.same(it, name) } }
+        val known = riderCheck.getOrPut(name) { notRiders.containsWords(words(name)) }
         return !known
     }
 

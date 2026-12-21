@@ -1,0 +1,183 @@
+package app.myfinance.data.backup
+
+import android.content.Context
+import android.net.Uri
+import androidx.room.withTransaction
+import app.myfinance.BuildConfig
+import app.myfinance.data.AnalyticsRepository
+import app.myfinance.data.db.AppDatabase
+import app.myfinance.data.db.TxStatus
+import app.myfinance.data.settings.SettingsRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStreamWriter
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** What a restore changed on this phone. */
+data class RestoreResult(
+    /** Transactions the phone didn't have (ones you had removed are added too, but not counted). */
+    val added: Int,
+    /** Transactions it had, given back your category, note or loan details, or removed as you had. */
+    val updated: Int,
+)
+
+/**
+ * Backups you keep wherever you like (Google Drive, your computer), locked with your password, and
+ * a spreadsheet of every transaction. A restore adds what the backup has and keeps everything already
+ * on the phone, so restoring twice, or onto a phone that has read new messages since, loses nothing.
+ */
+@Singleton
+class BackupRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val db: AppDatabase,
+    private val settings: SettingsRepository,
+) {
+    suspend fun collect(nowMs: Long = System.currentTimeMillis()): BackupData = withContext(Dispatchers.IO) {
+        val s = settings.current()
+        collectFrom(
+            db,
+            BackupSettings(
+                ownerName = s.ownerName,
+                learnedNames = s.learnedNames,
+                budgetAlerts = s.budgetAlerts,
+                hideAmounts = s.hideAmounts,
+                fareGuess = s.fareGuess,
+                fareMinMinor = s.fareMinMinor,
+                fareMaxMinor = s.fareMaxMinor,
+            ),
+            nowMs,
+        )
+    }
+
+    /** Writes a backup locked with [password] to [uri] (a file you picked), and returns what it holds. */
+    suspend fun writeBackup(uri: Uri, password: CharArray): BackupData {
+        val data = collect()
+        val sealed = withContext(Dispatchers.Default) { BackupCipher.seal(BackupJson.encode(data), password) }
+        withContext(Dispatchers.IO) {
+            val out = context.contentResolver.openOutputStream(uri, "w") ?: throw IOException("Couldn't open the file to save the backup.")
+            out.use { it.write(sealed) }
+        }
+        settings.recordBackup(data.createdAt)
+        return data
+    }
+
+    /** Opens the backup at [uri] with [password]. Nothing on the phone changes until [restore]. */
+    suspend fun readBackup(uri: Uri, password: CharArray): BackupData {
+        val bytes = withContext(Dispatchers.IO) {
+            val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Couldn't open that file.")
+            input.use { readLimited(it) }
+        }
+        return withContext(Dispatchers.Default) { BackupJson.decode(BackupCipher.open(bytes, password)) }
+    }
+
+    suspend fun restore(data: BackupData): RestoreResult {
+        val result = restoreInto(db, data)
+        settings.restoreFrom(data.settings)
+        return result
+    }
+
+    /** Writes every transaction, from every account, to [uri] as a spreadsheet. Returns how many. */
+    suspend fun exportCsv(uri: Uri): Int {
+        val rows = withContext(Dispatchers.IO) {
+            AnalyticsRepository.build(
+                txs = db.transactions().allActive(),
+                // Hidden accounts too: the export is everything.
+                wallets = db.wallets().all().map { it.copy(enabled = true) },
+                rules = db.categoryRules().all(),
+                settlements = db.loanSettlements().all(),
+                settings = settings.current().categorizerSettings(),
+            ).rows
+        }
+        withContext(Dispatchers.IO) {
+            val out = context.contentResolver.openOutputStream(uri, "w") ?: throw IOException("Couldn't open the file to save the spreadsheet.")
+            OutputStreamWriter(out, Charsets.UTF_8).buffered().use { CsvExport.write(rows.asReversed(), it) }
+        }
+        return rows.size
+    }
+
+    private fun readLimited(input: InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            if (out.size() + n > MAX_FILE_BYTES) throw NotABackupException()
+            out.write(buffer, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    companion object {
+        /** Far bigger than any real backup (they are a few hundred KB). */
+        private const val MAX_FILE_BYTES = 64 * 1024 * 1024
+
+        suspend fun collectFrom(db: AppDatabase, settings: BackupSettings, nowMs: Long): BackupData = BackupData(
+            createdAt = nowMs,
+            appVersion = BuildConfig.VERSION_NAME,
+            wallets = db.wallets().all(),
+            transactions = db.transactions().everything(),
+            rules = db.categoryRules().all(),
+            budgets = db.budgets().all(),
+            settlements = db.loanSettlements().all(),
+            reviewItems = db.reviewItems().all(),
+            settings = settings,
+        )
+
+        /**
+         * Adds the backup to [db] in one go (all or nothing). Accounts are matched by type and currency,
+         * transactions by the key that stops one alert being saved twice. A transaction already here
+         * takes your category, note and loan details from the backup, and is removed if you had removed
+         * it. Rules and budgets from the backup replace the same ones here.
+         */
+        suspend fun restoreInto(db: AppDatabase, data: BackupData): RestoreResult = db.withTransaction {
+            val walletIds = HashMap<Long, Long>()
+            for (wallet in data.wallets) {
+                val here = db.wallets().find(wallet.type, wallet.currency)
+                walletIds[wallet.id] = if (here == null) {
+                    db.wallets().insert(wallet.copy(id = 0))
+                } else {
+                    if (here.enabled != wallet.enabled) db.wallets().update(here.copy(enabled = wallet.enabled))
+                    here.id
+                }
+            }
+
+            var added = 0
+            var updated = 0
+            for (tx in data.transactions) {
+                val walletId = walletIds[tx.walletId] ?: continue
+                val here = db.transactions().findByDedupKey(tx.dedupKey)
+                if (here == null) {
+                    val inserted = db.transactions().insert(tx.copy(id = 0, walletId = walletId)) > 0
+                    if (inserted && tx.status != TxStatus.VOID) added++
+                    continue
+                }
+                val merged = here.copy(
+                    categoryKey = tx.categoryKey ?: here.categoryKey,
+                    note = tx.note ?: here.note,
+                    loanWith = tx.loanWith ?: here.loanWith,
+                    status = if (tx.status == TxStatus.VOID) TxStatus.VOID else here.status,
+                )
+                if (merged != here) {
+                    db.transactions().update(merged)
+                    updated++
+                }
+            }
+
+            data.rules.forEach { db.categoryRules().upsert(it) }
+            data.budgets.forEach { db.budgets().upsert(it) }
+
+            val settled = db.loanSettlements().all().map { Triple(it.personKey, it.amountMinor, it.settledAt) }.toHashSet()
+            data.settlements
+                .filter { Triple(it.personKey, it.amountMinor, it.settledAt) !in settled }
+                .forEach { db.loanSettlements().insert(it.copy(id = 0)) }
+
+            data.reviewItems.forEach { db.reviewItems().insert(it.copy(id = 0)) }
+            RestoreResult(added, updated)
+        }
+    }
+}

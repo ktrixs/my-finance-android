@@ -58,9 +58,12 @@ object MatchKeys {
         return description?.takeIf { it.length >= 3 }?.let { "d:$it" }
     }
 
+    private val MARKS = Regex("""\p{M}+""")
+
     /** "Café  Neza Ltd." -> "CAFE NEZA LTD". */
     fun normalize(text: String): String {
-        val plain = Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("""\p{M}+"""), "")
+        // Most names in MoMo and I&M messages are plain ASCII: those skip taking accents off.
+        val plain = if (text.all { it.code < 128 }) text else Normalizer.normalize(text, Normalizer.Form.NFD).replace(MARKS, "")
         return plain.uppercase(Locale.ROOT).replace(NON_WORD, " ").replace(SPACES, " ").trim()
     }
 }

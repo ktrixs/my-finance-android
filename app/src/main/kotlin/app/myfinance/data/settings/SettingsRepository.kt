@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.myfinance.data.backup.BackupSettings
 import app.myfinance.insights.CategorizerSettings
 import app.myfinance.insights.Names
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -38,6 +39,8 @@ data class AppSettings(
     val fareGuess: Boolean = true,
     val fareMinMinor: Long = CategorizerSettings.DEFAULT_FARES.first,
     val fareMaxMinor: Long = CategorizerSettings.DEFAULT_FARES.last,
+    /** When you last saved a backup; null if never. */
+    val lastBackupMs: Long? = null,
 ) {
     /** What sorting transactions needs from your settings. */
     fun categorizerSettings() = CategorizerSettings(
@@ -63,6 +66,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val FARE_GUESS = booleanPreferencesKey("fare_guess")
         val FARE_MIN = longPreferencesKey("fare_min_minor")
         val FARE_MAX = longPreferencesKey("fare_max_minor")
+        val LAST_BACKUP = longPreferencesKey("last_backup_ms")
     }
 
     val settings: Flow<AppSettings> = context.settingsStore.data.map { it.toSettings() }
@@ -85,6 +89,26 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setFareRange(minMinor: Long, maxMinor: Long) = edit {
         it[Keys.FARE_MIN] = minOf(minMinor, maxMinor)
         it[Keys.FARE_MAX] = maxOf(minMinor, maxMinor)
+    }
+
+    suspend fun recordBackup(atMs: Long) = edit { it[Keys.LAST_BACKUP] = atMs }
+
+    /**
+     * Takes the settings a backup carries. Your name on this phone stays if you already typed one;
+     * names learned from I&M are added to. The PIN, fingerprint and Gmail stay as they are here.
+     */
+    suspend fun restoreFrom(backup: BackupSettings) = edit { prefs ->
+        if (prefs[Keys.OWNER_NAME].isNullOrBlank() && backup.ownerName.isNotBlank()) prefs[Keys.OWNER_NAME] = backup.ownerName
+        if (backup.learnedNames.isNotEmpty()) prefs[Keys.LEARNED_NAMES] = prefs[Keys.LEARNED_NAMES].orEmpty() + backup.learnedNames
+        prefs[Keys.BUDGET_ALERTS] = backup.budgetAlerts
+        prefs[Keys.HIDE_AMOUNTS] = backup.hideAmounts
+        prefs[Keys.FARE_GUESS] = backup.fareGuess
+        val min = backup.fareMinMinor
+        val max = backup.fareMaxMinor
+        if (min != null && max != null && min in 1..max) {
+            prefs[Keys.FARE_MIN] = min
+            prefs[Keys.FARE_MAX] = max
+        }
     }
 
     suspend fun setOnboarded() = edit { it[Keys.ONBOARDED] = true }
@@ -137,5 +161,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         fareGuess = this[Keys.FARE_GUESS] ?: true,
         fareMinMinor = this[Keys.FARE_MIN] ?: CategorizerSettings.DEFAULT_FARES.first,
         fareMaxMinor = this[Keys.FARE_MAX] ?: CategorizerSettings.DEFAULT_FARES.last,
+        lastBackupMs = this[Keys.LAST_BACKUP],
     )
 }

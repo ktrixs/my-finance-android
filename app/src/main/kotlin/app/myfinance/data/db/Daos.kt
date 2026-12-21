@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import androidx.room.Upsert
 import app.myfinance.parser.Wallet
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +22,9 @@ interface WalletDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(wallet: WalletEntity): Long
+
+    @Update
+    suspend fun update(wallet: WalletEntity)
 
     @Query("UPDATE wallets SET enabled = :enabled WHERE type = :type")
     suspend fun setEnabled(type: Wallet, enabled: Boolean)
@@ -103,6 +107,16 @@ interface TransactionDao {
 
     @Query("SELECT COUNT(*) FROM transactions")
     suspend fun count(): Int
+
+    /** Every saved transaction, removed ones too, oldest first: what a backup holds. */
+    @Query("SELECT * FROM transactions ORDER BY id")
+    suspend fun everything(): List<TransactionEntity>
+
+    @Query("SELECT * FROM transactions WHERE dedup_key = :dedupKey LIMIT 1")
+    suspend fun findByDedupKey(dedupKey: String): TransactionEntity?
+
+    @Update
+    suspend fun update(tx: TransactionEntity)
 }
 
 @Dao
@@ -115,6 +129,9 @@ interface ReviewItemDao {
 
     @Query("SELECT COUNT(*) FROM review_items")
     fun observeCount(): Flow<Int>
+
+    @Query("SELECT * FROM review_items ORDER BY id")
+    suspend fun all(): List<ReviewItemEntity>
 
     @Query("DELETE FROM review_items WHERE id = :id")
     suspend fun delete(id: Long)

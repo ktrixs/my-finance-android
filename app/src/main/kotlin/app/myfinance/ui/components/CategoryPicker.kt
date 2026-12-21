@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -56,7 +57,8 @@ fun pickerSections(direction: Direction): List<Pair<String, List<Category>>> =
 
 /**
  * A sheet of category tiles. When [payee] is given, a switch (on by default) makes the choice a rule
- * for every payment to or from that payee.
+ * for every payment to or from that payee. Loans are always one payment; with [canAlwaysLoan] (a
+ * payment between people) the sheet says how to make every payment with that person a loan.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,65 +70,98 @@ fun CategoryPickerSheet(
     onDismiss: () -> Unit,
     title: String = "Choose a category",
     forceEveryTime: Boolean = false,
+    canAlwaysLoan: Boolean = false,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var everyTime by remember { mutableStateOf(true) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        CategoryPickerContent(
+            current, direction, payee, onPick,
             modifier = Modifier.navigationBarsPadding(),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.padding(horizontal = 4.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleLarge)
-                    if (payee != null && !forceEveryTime) {
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                                .clickable { everyTime = !everyTime }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    if (direction == Direction.DEBIT) "Every payment to $payee" else "Everything from $payee",
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                                Text(
-                                    "Past and future ones too. Turn off to change only this one.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Switch(checked = everyTime, onCheckedChange = { everyTime = it })
+            title = title,
+            forceEveryTime = forceEveryTime,
+            canAlwaysLoan = canAlwaysLoan,
+        )
+    }
+}
+
+/** What the sheet shows: the payee switch and the category tiles. */
+@Composable
+fun CategoryPickerContent(
+    current: Category?,
+    direction: Direction,
+    payee: String?,
+    onPick: (Category, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    title: String = "Choose a category",
+    forceEveryTime: Boolean = false,
+    canAlwaysLoan: Boolean = false,
+) {
+    var everyTime by remember { mutableStateOf(true) }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier,
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column(Modifier.padding(horizontal = 4.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge)
+                if (payee != null && !forceEveryTime) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .clickable { everyTime = !everyTime }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (direction == Direction.DEBIT) "Every payment to $payee" else "Everything from $payee",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                "Past and future ones too. Turn off to change only this one.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                    } else if (payee != null) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Everything ${if (direction == Direction.DEBIT) "paid to" else "from"} $payee goes there, past and future.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Spacer(Modifier.width(12.dp))
+                        Switch(checked = everyTime, onCheckedChange = { everyTime = it })
                     }
+                } else if (payee != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Everything ${if (direction == Direction.DEBIT) "paid to" else "from"} $payee goes there, past and future.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
-            pickerSections(direction).forEach { (heading, categories) ->
-                item(span = { GridItemSpan(maxLineSpan) }) {
+        }
+        pickerSections(direction).forEach { (heading, categories) ->
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.padding(start = 4.dp, top = 12.dp)) {
                     Text(
                         heading,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 4.dp, top = 12.dp),
                     )
+                    // The switch above doesn't apply to loans: say so where it matters.
+                    if (canAlwaysLoan && payee != null && !forceEveryTime && everyTime && categories.any { it.type == CategoryType.LOAN }) {
+                        Text(
+                            "Only this payment. To make everything with $payee a loan, turn on Always a loan after you pick.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
                 }
-                items(categories, key = { it.key }) { category ->
-                    // A loan is one payment: what comes back is matched to it, so no rule for the person.
-                    val asRule = forceEveryTime || (everyTime && category.type != CategoryType.LOAN)
-                    CategoryTile(category, selected = category == current) { onPick(category, asRule) }
-                }
+            }
+            items(categories, key = { it.key }) { category ->
+                // A loan is one payment: what comes back is matched to it, so no rule for the person.
+                val asRule = forceEveryTime || (everyTime && category.type != CategoryType.LOAN)
+                CategoryTile(category, selected = category == current) { onPick(category, asRule) }
             }
         }
     }

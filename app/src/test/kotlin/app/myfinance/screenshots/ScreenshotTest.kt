@@ -10,9 +10,21 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import app.myfinance.insights.Categories
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.test.onNodeWithText
+import app.myfinance.ui.components.CategoryPickerContent
+import app.myfinance.ui.settings.BackupPreview
+import app.myfinance.ui.settings.DataStatus
+import app.myfinance.ui.settings.RestoreConfirmDialog
+import app.myfinance.ui.settings.YourDataCard
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.activity.ActivityContent
@@ -189,6 +201,52 @@ class ScreenshotTest {
     @Test fun sort() = shoot("07-sort") { SortContent(SortStateBuilder.build(data.ledger)) }
 
     @Test fun rules() = shoot("08-rules") { RulesContent(RulesStateBuilder.build(data.rules, data.ledger)) }
+
+    private val backupAt = 1_797_854_700_000L
+
+    @Test fun yourData() = shoot("10-your-data") {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            YourDataCard(lastBackupMs = null, status = DataStatus.Idle, onBackUp = {}, onRestore = {}, onExport = {})
+            YourDataCard(
+                lastBackupMs = backupAt,
+                status = DataStatus.Done("Backup saved, with 2,712 transactions, 14 rules and 3 budgets. Keep the file and its password somewhere safe."),
+                onBackUp = {}, onRestore = {}, onExport = {},
+            )
+        }
+    }
+
+    @Test fun yourDataDark() = shoot("10-your-data-dark", dark = true) {
+        Column(Modifier.padding(16.dp)) {
+            YourDataCard(lastBackupMs = backupAt, status = DataStatus.Working("Locking and saving your backup…"), onBackUp = {}, onRestore = {}, onExport = {}, enabled = false)
+        }
+    }
+
+    /** Dialogs open in their own window, which these screenshots can't capture: the text is checked instead. */
+    @Test fun restoreConfirm() {
+        compose.setContent {
+            MyFinanceTheme {
+                RestoreConfirmDialog(BackupPreview(backupAt, "0.3.3", transactions = 2_712, rules = 14, budgets = 3, settlements = 2), onRestore = {}, onDismiss = {})
+            }
+        }
+        compose.onNodeWithText("Restore this backup?").assertExists()
+        compose.onNodeWithText("It has 2,712 transactions, 14 rules, 3 budgets and 2 loans marked paid back.", substring = true).assertExists()
+        compose.onNodeWithText("Nothing on this phone is deleted.", substring = true).assertExists()
+    }
+
+    /** The category sheet's content, drawn on the sheet's colour (the sheet itself is a separate window). */
+    @Test @Config(qualifiers = TALL)
+    fun pickerLoanCaption() = shoot("11-picker-loan") {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), modifier = Modifier.padding(top = 24.dp)) {
+            CategoryPickerContent(
+                current = Categories.SENT_PEOPLE,
+                direction = Direction.DEBIT,
+                payee = "Sandrine Uwera",
+                canAlwaysLoan = true,
+                onPick = { _, _ -> },
+                modifier = Modifier.padding(top = 24.dp),
+            )
+        }
+    }
 }
 
 private const val PHONE = "w400dp-h880dp-xhdpi"
