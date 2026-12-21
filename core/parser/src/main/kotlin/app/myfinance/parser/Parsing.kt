@@ -46,8 +46,8 @@ internal object ParseUtils {
 
     /**
      * True when [candidate] names the owner. Word order and case are ignored, because banks
-     * write "KAYITARE THIERRY" in one place and "THIERRY KAYITARE" in another. One extra word
-     * is allowed for the short code I&M appends to eKash descriptions ("... THIERRY KAYITARE PFZ").
+     * write "MUGISHA JEAN" in one place and "JEAN MUGISHA" in another. One extra word
+     * is allowed for the short code I&M appends to eKash descriptions ("... JEAN MUGISHA PFZ").
      */
     fun isOwnerName(candidate: String?, ownerName: String?): Boolean {
         if (candidate.isNullOrBlank() || ownerName.isNullOrBlank()) return false
