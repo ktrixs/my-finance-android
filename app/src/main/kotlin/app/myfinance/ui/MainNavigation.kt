@@ -36,6 +36,9 @@ import androidx.navigation.navArgument
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ui.activity.ActivityScreen
 import app.myfinance.ui.binance.AddBinanceScreen
+import app.myfinance.ui.binance.BinanceActions
+import app.myfinance.ui.binance.BinanceScreen
+import app.myfinance.ui.binance.BuyUsdtScreen
 import app.myfinance.ui.budgets.BudgetsScreen
 import app.myfinance.ui.category.CategoryScreen
 import app.myfinance.ui.components.LocalHideAmounts
@@ -67,7 +70,9 @@ object Routes {
     const val BUDGETS = "budgets"
     const val TRANSACTION = "tx/{id}"
     const val CATEGORY = "category/{key}?month={month}&currency={currency}"
-    const val ADD_BINANCE = "add-binance"
+    const val BINANCE = "binance"
+    const val ADD_BINANCE = "add-binance?type={type}"
+    const val BUY_USDT = "buy-usdt?payment={payment}"
     const val SETTINGS = "settings"
     const val REVIEW = "review"
     const val SORT = "sort"
@@ -76,6 +81,10 @@ object Routes {
     const val PLAN = "plan"
 
     fun transaction(id: Long) = "tx/$id"
+
+    fun addBinance(type: String? = null) = if (type == null) "add-binance" else "add-binance?type=$type"
+
+    fun buyUsdt(paymentId: Long? = null) = if (paymentId == null) "buy-usdt" else "buy-usdt?payment=$paymentId"
 
     fun category(key: String, month: YearMonth? = null, currency: String = "RWF") =
         "category/$key?month=${month ?: YearMonth.now()}&currency=$currency"
@@ -170,13 +179,14 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                             onOpenBudgets = { nav.openTab(Routes.BUDGETS) },
                             onOpenSort = { nav.navigate(Routes.SORT) },
                             onOpenLoans = { nav.navigate(Routes.LOANS) },
+                            onOpenBinance = { nav.navigate(Routes.BINANCE) },
                         ),
                     )
                 }
                 composable(Routes.ACTIVITY) {
                     ActivityScreen(
                         onOpenTransaction = { nav.navigate(Routes.transaction(it)) },
-                        onAddBinance = { nav.navigate(Routes.ADD_BINANCE) },
+                        onAddBinance = { nav.navigate(Routes.BINANCE) },
                     )
                 }
                 composable(Routes.INSIGHTS) {
@@ -191,7 +201,13 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                     BudgetsScreen(onOpenPlan = { nav.navigate(Routes.PLAN) })
                 }
                 composable(Routes.TRANSACTION, arguments = listOf(navArgument("id") { type = NavType.LongType })) {
-                    TransactionScreen(onBack = { nav.popBackStack() }, onOpenLoans = { nav.navigate(Routes.LOANS) })
+                    TransactionScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpenLoans = { nav.navigate(Routes.LOANS) },
+                        onBoughtUsdt = { nav.navigate(Routes.buyUsdt(it)) },
+                        onOpenBinance = { nav.navigate(Routes.BINANCE) },
+                        onOpenTransaction = { nav.navigate(Routes.transaction(it)) },
+                    )
                 }
                 composable(
                     Routes.CATEGORY,
@@ -210,8 +226,38 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                 ) {
                     CategoryScreen(onBack = { nav.popBackStack() }, onOpenTransaction = { nav.navigate(Routes.transaction(it)) })
                 }
-                composable(Routes.ADD_BINANCE) {
+                composable(Routes.BINANCE) {
+                    BinanceScreen(
+                        BinanceActions(
+                            onBack = { nav.popBackStack() },
+                            onBuy = { nav.navigate(Routes.buyUsdt(it)) },
+                            onAdd = { nav.navigate(Routes.addBinance(it?.name)) },
+                            onOpenTransaction = { nav.navigate(Routes.transaction(it)) },
+                        ),
+                    )
+                }
+                composable(
+                    Routes.ADD_BINANCE,
+                    arguments = listOf(
+                        navArgument("type") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                    ),
+                ) {
                     AddBinanceScreen(onDone = { nav.popBackStack() })
+                }
+                composable(
+                    Routes.BUY_USDT,
+                    arguments = listOf(
+                        navArgument("payment") {
+                            type = NavType.LongType
+                            defaultValue = -1L
+                        },
+                    ),
+                ) {
+                    BuyUsdtScreen(onDone = { nav.popBackStack() })
                 }
                 composable(Routes.SETTINGS) {
                     SettingsScreen(

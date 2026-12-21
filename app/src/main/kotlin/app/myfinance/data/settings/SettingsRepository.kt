@@ -17,6 +17,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.math.BigDecimal
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -31,6 +32,15 @@ data class AppSettings(
     val imapEmail: String? = null,
     val imapLastSyncMs: Long? = null,
     val imapLastError: String? = null,
+    /** What the last Gmail check found: alert emails read, new transactions, and earlier ones given their details. */
+    val imapLastFound: Int? = null,
+    val imapLastSaved: Int? = null,
+    val imapLastCompleted: Int? = null,
+    /**
+     * Whether Gmail has been read again for alerts saved without their details (before v0.3.7).
+     * False makes the next check go back to the oldest of them.
+     */
+    val imapDetailsReread: Boolean = false,
     /** Notify when a budget reaches 80% and 100%. */
     val budgetAlerts: Boolean = true,
     /** Hide balances on the home screen, for when someone is looking over your shoulder. */
@@ -47,6 +57,9 @@ data class AppSettings(
     val salaryMinor: Long? = null,
     /** The share of the salary your plan saves, in percent. */
     val savePercent: Int = SalaryPlanner.DEFAULT_SAVE_PERCENT,
+    /** RWF per USDT as you typed it, and when; your latest buy wins when it is newer. */
+    val usdtRate: BigDecimal? = null,
+    val usdtRateAtMs: Long? = null,
 ) {
     /** What sorting transactions needs from your settings. */
     fun categorizerSettings() = CategorizerSettings(
@@ -65,6 +78,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val IMAP_EMAIL = stringPreferencesKey("imap_email")
         val IMAP_LAST_SYNC = longPreferencesKey("imap_last_sync_ms")
         val IMAP_LAST_ERROR = stringPreferencesKey("imap_last_error")
+        val IMAP_LAST_FOUND = intPreferencesKey("imap_last_found")
+        val IMAP_LAST_SAVED = intPreferencesKey("imap_last_saved")
+        val IMAP_LAST_COMPLETED = intPreferencesKey("imap_last_completed")
+        val IMAP_DETAILS_REREAD = booleanPreferencesKey("imap_details_reread")
         val BUDGET_ALERTS = booleanPreferencesKey("budget_alerts")
         val BUDGET_ALERTS_SENT = stringSetPreferencesKey("budget_alerts_sent")
         val HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts")
@@ -75,6 +92,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val LAST_BACKUP = longPreferencesKey("last_backup_ms")
         val SALARY = longPreferencesKey("salary_minor")
         val SAVE_PERCENT = intPreferencesKey("save_percent")
+        val USDT_RATE = stringPreferencesKey("usdt_rate")
+        val USDT_RATE_AT = longPreferencesKey("usdt_rate_at_ms")
     }
 
     val settings: Flow<AppSettings> = context.settingsStore.data.map { it.toSettings() }
@@ -122,9 +141,26 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             prefs[Keys.FARE_MIN] = min
             prefs[Keys.FARE_MAX] = max
         }
+        val backupRate = backup.usdtRate?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }
+        val backupRateAt = backup.usdtRateAtMs
+        if (backupRate != null && backupRateAt != null && backupRateAt > (prefs[Keys.USDT_RATE_AT] ?: Long.MIN_VALUE)) {
+            prefs[Keys.USDT_RATE] = backupRate.toPlainString()
+            prefs[Keys.USDT_RATE_AT] = backupRateAt
+        }
         if (backup.salaryMinor != null && prefs[Keys.SALARY] == null) {
             prefs[Keys.SALARY] = backup.salaryMinor
             backup.savePercent?.let { prefs[Keys.SAVE_PERCENT] = it.coerceIn(0, SalaryPlanner.MAX_SAVE_PERCENT) }
+        }
+    }
+
+    /** The USDT rate you typed (RWF per USDT); null forgets it, so your buys set it. */
+    suspend fun setUsdtRate(rwfPerUsdt: BigDecimal?, atMs: Long = System.currentTimeMillis()) = edit {
+        if (rwfPerUsdt == null || rwfPerUsdt.signum() <= 0) {
+            it.remove(Keys.USDT_RATE)
+            it.remove(Keys.USDT_RATE_AT)
+        } else {
+            it[Keys.USDT_RATE] = rwfPerUsdt.stripTrailingZeros().toPlainString()
+            it[Keys.USDT_RATE_AT] = atMs
         }
     }
 
@@ -138,6 +174,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         if (email.isNullOrBlank()) it.remove(Keys.IMAP_EMAIL) else it[Keys.IMAP_EMAIL] = email.trim()
     }
 
+    /** A Gmail check that failed: the error shows until a check works. */
     suspend fun recordImapSync(atMs: Long, error: String?) = edit {
         if (error == null) {
             it[Keys.IMAP_LAST_SYNC] = atMs
@@ -145,6 +182,22 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         } else {
             it[Keys.IMAP_LAST_ERROR] = error
         }
+    }
+
+    /** A Gmail check that worked, with what it found. */
+    suspend fun recordImapSync(atMs: Long, found: Int, saved: Int, completed: Int, detailsReread: Boolean) = edit {
+        it[Keys.IMAP_LAST_SYNC] = atMs
+        it.remove(Keys.IMAP_LAST_ERROR)
+        it[Keys.IMAP_LAST_FOUND] = found
+        it[Keys.IMAP_LAST_SAVED] = saved
+        it[Keys.IMAP_LAST_COMPLETED] = completed
+        if (detailsReread) it[Keys.IMAP_DETAILS_REREAD] = true
+    }
+
+    /** Makes the next Gmail check read every alert of the last 120 days again. */
+    suspend fun rereadAllAlerts() = edit {
+        it.remove(Keys.IMAP_LAST_SYNC)
+        it[Keys.IMAP_DETAILS_REREAD] = false
     }
 
     suspend fun setBudgetAlerts(enabled: Boolean) = edit { it[Keys.BUDGET_ALERTS] = enabled }
@@ -172,6 +225,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         imapEmail = this[Keys.IMAP_EMAIL],
         imapLastSyncMs = this[Keys.IMAP_LAST_SYNC],
         imapLastError = this[Keys.IMAP_LAST_ERROR],
+        imapLastFound = this[Keys.IMAP_LAST_FOUND],
+        imapLastSaved = this[Keys.IMAP_LAST_SAVED],
+        imapLastCompleted = this[Keys.IMAP_LAST_COMPLETED],
+        imapDetailsReread = this[Keys.IMAP_DETAILS_REREAD] ?: false,
         budgetAlerts = this[Keys.BUDGET_ALERTS] ?: true,
         hideAmounts = this[Keys.HIDE_AMOUNTS] ?: false,
         learnedNames = this[Keys.LEARNED_NAMES].orEmpty(),
@@ -181,5 +238,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         lastBackupMs = this[Keys.LAST_BACKUP],
         salaryMinor = this[Keys.SALARY],
         savePercent = this[Keys.SAVE_PERCENT] ?: SalaryPlanner.DEFAULT_SAVE_PERCENT,
+        usdtRate = this[Keys.USDT_RATE]?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 },
+        usdtRateAtMs = this[Keys.USDT_RATE_AT],
     )
 }

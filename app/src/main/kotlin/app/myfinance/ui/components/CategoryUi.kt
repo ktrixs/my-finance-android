@@ -69,8 +69,9 @@ fun HueAvatar(icon: ImageVector, hue: Hue, modifier: Modifier = Modifier, size: 
     }
 }
 
+/** Each account's colour family; the same hues as the share bar on Home, so a row and its slice match. */
 fun walletHue(type: Wallet): Hue = when (type) {
-    Wallet.MOMO -> Hue.YELLOW
+    Wallet.MOMO -> Hue.AQUA
     Wallet.MOMO_ADVANCE -> Hue.RED
     Wallet.IM_BANK -> Hue.BLUE
     Wallet.BINANCE -> Hue.ORANGE

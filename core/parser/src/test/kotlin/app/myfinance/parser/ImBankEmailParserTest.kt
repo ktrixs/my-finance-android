@@ -78,6 +78,63 @@ class ImBankEmailParserTest {
         assertEquals(received, tx.timestamp)
     }
 
+    /** The same alert written out as text: what an email's plain-text copy can hold. */
+    private val plainLines = listOf(
+        "Account Credit Notification",
+        "Dear MUGISHA JEAN, this alert was generated to notify you of a recent activity on your account.",
+        "Detailed information on this transaction is shown below:",
+        "Account" to "1234*****56",
+        "Transaction reference" to "2010 / 0220521",
+        "Branch" to "KIGALI HQ",
+        "Description" to "EKASH 32602282630 FROM ALICE UWASE",
+        "Amount" to "50,000",
+        "Currency" to "RWF",
+        "Value Date" to "21-12-2026",
+        "The balances on this account as at 11:07 are as follows:",
+        "Current Balance" to "954,955 RWF",
+    )
+
+    private fun plainText(separator: String) = plainLines.joinToString("\n") { line ->
+        when (line) {
+            is Pair<*, *> -> "${line.first}$separator${line.second}"
+            else -> line.toString()
+        }
+    }
+
+    @Test
+    fun `an alert that comes as plain text is read line by line`() {
+        // A table written out with tabs, with colons, or with each value under its label.
+        for (separator in listOf("\t", ": ", " :  ", "\n")) {
+            val received = OffsetDateTime.parse("2026-12-19T09:08:19Z")
+            val tx = parsed(email("IMBank RW Transaction Alert [Credit: 50,000 RWF]", plainText(separator), received))
+            assertEquals(Direction.CREDIT, tx.direction, separator)
+            assertEquals(0, BigDecimal("50000").compareTo(tx.amount), separator)
+            assertEquals("2010 / 0220521", tx.externalId, separator)
+            assertEquals("IM_BANK:id:2010/0220521", tx.dedupKey, separator)
+            assertEquals("1234*****56", tx.accountMasked, separator)
+            assertEquals("KIGALI HQ", tx.branch, separator)
+            assertEquals("EKASH 32602282630 FROM ALICE UWASE", tx.description, separator)
+            assertEquals("ALICE UWASE", tx.counterparty, separator)
+            assertEquals("32602282630", tx.linkedExternalId, separator)
+            assertEquals(0, BigDecimal("954955").compareTo(tx.balanceAfter), separator)
+            assertEquals(java.time.LocalDate.of(2026, 12, 21), tx.valueDate, separator)
+            assertEquals(OffsetDateTime.parse("2026-12-19T11:07+02:00"), tx.timestamp, separator)
+            assertEquals("MUGISHA JEAN", tx.accountHolder, separator)
+        }
+    }
+
+    @Test
+    fun `an alert with an empty body keeps what its subject says and nothing more`() {
+        val received = OffsetDateTime.parse("2026-12-21T21:03:00+02:00")
+        val tx = parsed(email("IMBank RW Transaction Alert [Debit: 2,000 RWF]", "", received))
+        assertEquals(Direction.DEBIT, tx.direction)
+        assertEquals(0, BigDecimal("2000").compareTo(tx.amount))
+        assertEquals(received, tx.timestamp)
+        assertEquals(null, tx.externalId)
+        assertEquals(null, tx.description)
+        assertEquals(null, tx.balanceAfter)
+    }
+
     @Test
     fun `non-transaction email from the bank is ignored`() {
         val result = engine.parse(email("I&M Bank: Happy holidays", "<p>Season's greetings from I&M Bank</p>"), ctx)

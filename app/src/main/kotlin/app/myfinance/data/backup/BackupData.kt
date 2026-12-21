@@ -1,5 +1,6 @@
 package app.myfinance.data.backup
 
+import app.myfinance.data.db.BalanceCheckEntity
 import app.myfinance.data.db.BudgetEntity
 import app.myfinance.data.db.CategoryRuleEntity
 import app.myfinance.data.db.LoanSettlementEntity
@@ -32,6 +33,9 @@ data class BackupSettings(
     val fareMaxMinor: Long? = null,
     val salaryMinor: Long? = null,
     val savePercent: Int? = null,
+    /** RWF per USDT as typed, and when. */
+    val usdtRate: String? = null,
+    val usdtRateAtMs: Long? = null,
 )
 
 /** Everything you would lose with the phone: what the app read, and everything you sorted, named and set. */
@@ -47,6 +51,8 @@ data class BackupData(
     val settings: BackupSettings,
     /** Payments to make (school fees, a loan); transactions name theirs by these ids. */
     val plannedPayments: List<PlannedPaymentEntity> = emptyList(),
+    /** Balances you read in the Binance app. */
+    val balanceChecks: List<BalanceCheckEntity> = emptyList(),
 ) {
     /** Transactions still shown (not removed). */
     val activeTransactions: Int get() = transactions.count { it.status != TxStatus.VOID }
@@ -76,6 +82,7 @@ object BackupJson {
             .put("loan_settlements", JSONArray(data.settlements.map(::settlement)))
             .put("review_items", JSONArray(data.reviewItems.map(::reviewItem)))
             .put("planned_payments", JSONArray(data.plannedPayments.map(::planned)))
+            .put("balance_checks", JSONArray(data.balanceChecks.map(::balanceCheck)))
             .put("settings", settings(data.settings))
         val out = ByteArrayOutputStream()
         GZIPOutputStream(out).use { it.write(root.toString().toByteArray(Charsets.UTF_8)) }
@@ -103,6 +110,7 @@ object BackupJson {
                 reviewItems = root.rows("review_items", ::reviewItem),
                 settings = root.optJSONObject("settings")?.let(::settings) ?: BackupSettings(),
                 plannedPayments = root.rows("planned_payments", ::planned),
+                balanceChecks = root.rows("balance_checks", ::balanceCheck),
             )
         } catch (e: JSONException) {
             throw NotABackupException()
@@ -289,6 +297,25 @@ object BackupJson {
         utcOffsetSeconds = o.getInt("utc_offset_seconds"),
     )
 
+    private fun balanceCheck(c: BalanceCheckEntity) = JSONObject()
+        .put("id", c.id)
+        .put("wallet", c.wallet.name)
+        .put("currency", c.currency)
+        .put("balance_minor", c.balanceMinor)
+        .put("checked_at", c.checkedAt)
+        .put("utc_offset_seconds", c.utcOffsetSeconds)
+        .put("created_at", c.createdAt)
+
+    private fun balanceCheck(o: JSONObject) = BalanceCheckEntity(
+        id = o.getLong("id"),
+        wallet = Wallet.valueOf(o.getString("wallet")),
+        currency = o.getString("currency"),
+        balanceMinor = o.getLong("balance_minor"),
+        checkedAt = o.getLong("checked_at"),
+        utcOffsetSeconds = o.getInt("utc_offset_seconds"),
+        createdAt = o.getLong("created_at"),
+    )
+
     private fun reviewItem(r: ReviewItemEntity) = JSONObject()
         .put("id", r.id)
         .put("raw_text", r.rawText)
@@ -318,6 +345,8 @@ object BackupJson {
         .putNullable("fare_max_minor", s.fareMaxMinor)
         .putNullable("salary_minor", s.salaryMinor)
         .putNullable("save_percent", s.savePercent)
+        .putNullable("usdt_rate", s.usdtRate)
+        .putNullable("usdt_rate_at_ms", s.usdtRateAtMs)
 
     private fun settings(o: JSONObject) = BackupSettings(
         ownerName = o.optString("owner_name", ""),
@@ -329,6 +358,8 @@ object BackupJson {
         fareMaxMinor = o.long("fare_max_minor"),
         salaryMinor = o.long("salary_minor"),
         savePercent = if (o.isNull("save_percent")) null else o.getInt("save_percent"),
+        usdtRate = if (o.has("usdt_rate")) o.str("usdt_rate") else null,
+        usdtRateAtMs = if (o.has("usdt_rate_at_ms")) o.long("usdt_rate_at_ms") else null,
     )
 
     private fun JSONObject.putNullable(name: String, value: Any?): JSONObject = put(name, value ?: JSONObject.NULL)

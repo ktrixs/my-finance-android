@@ -54,6 +54,18 @@ import app.myfinance.ui.budgets.BudgetsContent
 import app.myfinance.ui.budgets.BudgetsStateBuilder
 import app.myfinance.ui.category.CategoryContent
 import app.myfinance.ui.category.CategoryStateBuilder
+import app.myfinance.data.BinanceStateBuilder
+import app.myfinance.ui.binance.AddBinanceContent
+import app.myfinance.ui.binance.AddBinanceUiState
+import app.myfinance.ui.binance.BalanceFields
+import app.myfinance.ui.binance.BinanceActions
+import app.myfinance.ui.binance.BinanceContent
+import app.myfinance.ui.binance.BinanceUi
+import app.myfinance.ui.binance.BuyForm
+import app.myfinance.ui.binance.BuyUi
+import app.myfinance.ui.binance.BuyUiState
+import app.myfinance.ui.binance.BuyUsdtContent
+import app.myfinance.ui.binance.EntryType
 import app.myfinance.ui.detail.TransactionContent
 import app.myfinance.ui.detail.TransactionDetail
 import app.myfinance.ui.home.BankLink
@@ -117,7 +129,9 @@ class ScreenshotTest {
 
     private val bankConnected = BankLink("sample.owner@example.com", lastSyncMs = 0, error = null)
 
-    private fun homeState() = HomeStateBuilder.build(data.summaries, data.ledger, data.budgets, 0, data.today, zone = data.offset, bank = bankConnected)
+    private fun homeState() = HomeStateBuilder.build(
+        data.summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset, bank = bankConnected, binance = data.binanceState,
+    )
 
     @Test fun home() = shoot("01-home") { HomeContent(homeState(), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30)) }
 
@@ -127,6 +141,16 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = TALL)
     fun homeFull() = shoot("01-home-full") { HomeContent(homeState(), momoAlertsOff = true, actions = HomeActions(), now = LocalTime.of(18, 30)) }
+
+    /** I&M alerts saved without their details (before v0.3.7), while Gmail is read again to fill them in. */
+    @Test fun homeBankBeingReread() = shoot("01-home-bank-reread") {
+        val summaries = data.summaries.map { if (it.wallet.type == Wallet.IM_BANK) it.copy(balanceMinor = null, balanceAt = null) else it }
+        val state = HomeStateBuilder.build(
+            summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset,
+            bank = bankConnected.copy(missingDetails = 197), binance = data.binanceState,
+        )
+        HomeContent(state, momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(23, 6))
+    }
 
     /** Before the Gmail that gets I&M's alerts is connected. */
     @Test fun homeBankNotConnected() = shoot("01-home-bank-not-connected") {
@@ -392,6 +416,106 @@ class ScreenshotTest {
     }
 
     @Test fun sort() = shoot("07-sort") { SortContent(SortStateBuilder.build(data.ledger)) }
+
+    // --- Binance ------------------------------------------------------------------------------------
+
+    private fun binanceUi() = BinanceUi.build(data.binanceState, data.today)
+
+    @Test @Config(qualifiers = TALL)
+    fun binance() = shoot("13-binance") { BinanceContent(binanceUi(), BinanceActions()) }
+
+    @Test fun binanceDark() = shoot("13-binance-dark", dark = true) { BinanceContent(binanceUi(), BinanceActions()) }
+
+    @Test fun binanceEmpty() = shoot("13-binance-empty") {
+        val state = BinanceStateBuilder.build(data.ledger.copy(rows = data.ledger.rows.filter { it.wallet.type != Wallet.BINANCE }), emptyList(), null, null, data.today, shown = true)
+        BinanceContent(BinanceUi.build(state, data.today), BinanceActions())
+    }
+
+    /** The money taken out at an agent on 12 December, filed under Savings & crypto, being recorded as a buy. */
+    @Test @Config(qualifiers = TALL)
+    fun buyUsdt() = shoot("13-binance-buy") {
+        val state = data.binanceState
+        val saved = data.binanceLedger.rows.first { it.entity.dedupKey == "sample:savings" }
+        val ui = BuyUiState(
+            payments = BuyUi.choices(state, saved, data.today),
+            form = BuyForm(selected = saved.id, usdt = BuyUi.suggestion(saved.entity.amountMinor, state.rate?.rwfPerUsdt)),
+            rate = state.rate?.rwfPerUsdt,
+        )
+        BuyUsdtContent(ui, onBack = {}, onSelect = {}, onUsdt = {}, onAlways = {}, onSave = {})
+    }
+
+    @Test @Config(qualifiers = TALL)
+    fun binanceEntry() = shoot("13-binance-entry") {
+        AddBinanceContent(
+            AddBinanceUiState(type = EntryType.SPENT, amount = "12.50", note = "Sunset Books", categoryKey = "shopping", date = data.today, rate = java.math.BigDecimal("1460")),
+        )
+    }
+
+    /** The "Update balance" dialog's content, drawn over the screen (a dialog window can't be captured here). */
+    @Test fun binanceBalanceDialog() = shoot("13-binance-balance") {
+        Box {
+            BinanceContent(binanceUi(), BinanceActions())
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)), contentAlignment = Alignment.Center) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                ) {
+                    Column(Modifier.padding(24.dp)) {
+                        Text("Your Binance balance", style = MaterialTheme.typography.headlineSmall)
+                        Spacer(Modifier.height(16.dp))
+                        BalanceFields("301.42", onValue = {}, error = null)
+                        Spacer(Modifier.height(24.dp))
+                        Row(Modifier.align(Alignment.End)) {
+                            TextButton(onClick = {}) { Text("Cancel") }
+                            TextButton(onClick = {}) { Text("Save") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** The MoMo payment that bought December's USDT: savings, not spending, and linked to the USDT. */
+    @Test fun transactionUsdtBuy() = shoot("06-transaction-usdt-buy") {
+        val row = data.binanceLedger.rows.first { it.entity.dedupKey == "sample:usdt-buy" }
+        val buy = data.binanceState.buys.first { it.paymentId == row.id }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, buy = buy), today = data.today)
+    }
+
+    /** A cash-out filed under Savings & crypto with no USDT recorded yet. */
+    @Test fun transactionRecordBuy() = shoot("06-transaction-record-buy") {
+        val row = data.binanceLedger.rows.first { it.entity.dedupKey == "sample:savings" }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, canRecordBuy = true), today = data.today)
+    }
+
+    @Test fun recordingABuyFromAPayment() {
+        var opened: Long? = null
+        val row = data.binanceLedger.rows.first { it.entity.dedupKey == "sample:savings" }
+        compose.setContent {
+            MyFinanceTheme {
+                TransactionContent(TransactionDetail(row.entity, row.wallet, row, canRecordBuy = true), onBoughtUsdt = { opened = it }, today = data.today)
+            }
+        }
+        compose.onNodeWithText("Did this buy USDT?").performScrollTo().performClick()
+        assertEquals(row.id, opened)
+    }
+
+    @Test fun undoingABuyAsksFirst() {
+        var undone = 0
+        val row = data.binanceLedger.rows.first { it.entity.dedupKey == "sample:usdt-buy" }
+        val buy = data.binanceState.buys.first { it.paymentId == row.id }
+        compose.setContent {
+            MyFinanceTheme {
+                TransactionContent(TransactionDetail(row.entity, row.wallet, row, buy = buy), onUndoBuy = { undone++ }, today = data.today)
+            }
+        }
+        compose.onNodeWithText("Undo").performScrollTo().performClick()
+        compose.onNodeWithText("Undo this buy?").assertExists()
+        assertEquals(0, undone)
+        compose.onNodeWithText("Undo the buy").performClick()
+        assertEquals(1, undone)
+    }
 
     @Test fun rules() = shoot("08-rules") { RulesContent(RulesStateBuilder.build(data.rules, data.ledger)) }
 

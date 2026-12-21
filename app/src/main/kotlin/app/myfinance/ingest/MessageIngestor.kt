@@ -26,6 +26,9 @@ import javax.inject.Singleton
 sealed interface IngestOutcome {
     data class Saved(val transactionId: Long) : IngestOutcome
 
+    /** An alert saved earlier without its details, now read in full: the saved row got them. */
+    data class Completed(val transactionId: Long) : IngestOutcome
+
     /** The same transaction was already saved (for example from both the SMS and its notification). */
     data object Duplicate : IngestOutcome
 
@@ -36,9 +39,16 @@ sealed interface IngestOutcome {
 }
 
 /** Counts for a batch, such as an SMS inbox import or a Gmail sync. */
-data class IngestSummary(val saved: Int = 0, val duplicates: Int = 0, val skipped: Int = 0, val review: Int = 0) {
+data class IngestSummary(
+    val saved: Int = 0,
+    val duplicates: Int = 0,
+    val skipped: Int = 0,
+    val review: Int = 0,
+    val completed: Int = 0,
+) {
     operator fun plus(outcome: IngestOutcome) = when (outcome) {
         is IngestOutcome.Saved -> copy(saved = saved + 1)
+        is IngestOutcome.Completed -> copy(completed = completed + 1)
         IngestOutcome.Duplicate -> copy(duplicates = duplicates + 1)
         is IngestOutcome.Skipped -> copy(skipped = skipped + 1)
         IngestOutcome.NeedsReview -> copy(review = review + 1)
@@ -81,7 +91,10 @@ class MessageIngestor @Inject constructor(
                 // I&M's greeting names the account holder: you. Remembered so your own transfers are known.
                 tx.accountHolder?.let { if (it !in current.learnedNames) settings.learnAccountHolder(it) }
                 val walletId = walletId(tx.wallet, tx.currency)
-                val id = transactions.insert(TransactionMapper.toEntity(tx, walletId, message.channel, nowMs))
+                val entity = TransactionMapper.toEntity(tx, walletId, message.channel, nowMs)
+                EarlierAlerts.complete(transactions, entity, message.receivedAt?.toInstant()?.toEpochMilli())
+                    ?.let { return IngestOutcome.Completed(it) }
+                val id = transactions.insert(entity)
                 if (id == -1L) {
                     IngestOutcome.Duplicate
                 } else {

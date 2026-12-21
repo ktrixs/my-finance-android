@@ -52,6 +52,8 @@ class BackupRepository @Inject constructor(
                 fareMaxMinor = s.fareMaxMinor,
                 salaryMinor = s.salaryMinor,
                 savePercent = s.salaryMinor?.let { s.savePercent },
+                usdtRate = s.usdtRate?.toPlainString(),
+                usdtRateAtMs = s.usdtRate?.let { s.usdtRateAtMs },
             ),
             nowMs,
         )
@@ -130,6 +132,7 @@ class BackupRepository @Inject constructor(
             reviewItems = db.reviewItems().all(),
             settings = settings,
             plannedPayments = db.plannedPayments().all(),
+            balanceChecks = db.balanceChecks().all(),
         )
 
         /**
@@ -169,14 +172,20 @@ class BackupRepository @Inject constructor(
 
             var added = 0
             var updated = 0
+            // Row ids differ between phones too: USDT buys name their other side by id, so remember the mapping.
+            val txIds = HashMap<Long, Long>()
             for (tx in data.transactions) {
                 val walletId = walletIds[tx.walletId] ?: continue
                 val here = db.transactions().findByDedupKey(tx.dedupKey)
                 if (here == null) {
-                    val inserted = db.transactions().insert(tx.copy(id = 0, walletId = walletId, plannedPaymentId = plannedChoice(tx.plannedPaymentId))) > 0
-                    if (inserted && tx.status != TxStatus.VOID) added++
+                    val newId = db.transactions().insert(
+                        tx.copy(id = 0, walletId = walletId, plannedPaymentId = plannedChoice(tx.plannedPaymentId), conversionId = null),
+                    )
+                    if (newId > 0) txIds[tx.id] = newId
+                    if (newId > 0 && tx.status != TxStatus.VOID) added++
                     continue
                 }
+                txIds[tx.id] = here.id
                 val merged = here.copy(
                     categoryKey = tx.categoryKey ?: here.categoryKey,
                     note = tx.note ?: here.note,
@@ -189,6 +198,17 @@ class BackupRepository @Inject constructor(
                     updated++
                 }
             }
+
+            for (tx in data.transactions) {
+                val other = tx.conversionId?.let(txIds::get) ?: continue
+                val mine = txIds[tx.id] ?: continue
+                db.transactions().setConversionIfNone(mine, other)
+            }
+
+            val checked = db.balanceChecks().all().map { Triple(it.wallet, it.checkedAt, it.balanceMinor) }.toHashSet()
+            data.balanceChecks
+                .filter { Triple(it.wallet, it.checkedAt, it.balanceMinor) !in checked }
+                .forEach { db.balanceChecks().insert(it.copy(id = 0)) }
 
             data.rules.forEach { db.categoryRules().upsert(it) }
             data.budgets.forEach { db.budgets().upsert(it) }

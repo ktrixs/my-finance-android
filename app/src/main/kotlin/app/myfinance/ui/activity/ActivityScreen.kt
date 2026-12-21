@@ -122,8 +122,8 @@ fun ActivityContent(
             if (state.binanceShown) {
                 ExtendedFloatingActionButton(
                     onClick = onAddBinance,
-                    icon = { Icon(AppIcons.Add, contentDescription = null) },
-                    text = { Text("Binance entry") },
+                    icon = { Icon(AppIcons.CurrencyExchange, contentDescription = null) },
+                    text = { Text("Binance") },
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 )

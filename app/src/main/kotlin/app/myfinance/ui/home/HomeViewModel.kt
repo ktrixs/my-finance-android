@@ -3,6 +3,7 @@ package app.myfinance.ui.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
+import app.myfinance.data.BinanceRepository
 import app.myfinance.data.LedgerRepository
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.settings.SettingsRepository
@@ -24,6 +25,7 @@ import javax.inject.Inject
 class HomeViewModel @Inject constructor(
     ledger: LedgerRepository,
     analytics: AnalyticsRepository,
+    binance: BinanceRepository,
     reviewItems: ReviewItemDao,
     settings: SettingsRepository,
     val sms: SmsFeature,
@@ -31,11 +33,13 @@ class HomeViewModel @Inject constructor(
     val state: StateFlow<HomeUiState> = combine(
         ledger.walletSummaries,
         analytics.ledger.filterNotNull(),
-        analytics.budgets,
-        reviewItems.observeCount(),
-        settings.settings.map { it.hideAmounts to BankLink(it.imapEmail, it.imapLastSyncMs, it.imapLastError) }.distinctUntilChanged(),
-    ) { summaries, book, budgets, reviewCount, (hide, bank) ->
-        HomeStateBuilder.build(summaries, book, budgets, reviewCount, LocalDate.now(), hideAmounts = hide, bank = bank)
+        combine(analytics.budgets, reviewItems.observeCount(), ::Pair),
+        binance.state,
+        combine(settings.settings, ledger.alertsMissingDetails) { s, missing ->
+            s.hideAmounts to BankLink(s.imapEmail, s.imapLastSyncMs, s.imapLastError, missing, s.imapDetailsReread)
+        }.distinctUntilChanged(),
+    ) { summaries, book, (budgets, reviewCount), binanceState, (hide, bank) ->
+        HomeStateBuilder.build(summaries, book, budgets, reviewCount, LocalDate.now(), hideAmounts = hide, bank = bank, binance = binanceState)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())

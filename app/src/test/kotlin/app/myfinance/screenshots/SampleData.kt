@@ -1,8 +1,11 @@
 package app.myfinance.screenshots
 
 import app.myfinance.data.AnalyticsRepository
+import app.myfinance.data.BinanceState
+import app.myfinance.data.BinanceStateBuilder
 import app.myfinance.data.Ledger
 import app.myfinance.data.WalletSummary
+import app.myfinance.data.db.BalanceCheckEntity
 import app.myfinance.data.db.CategoryRuleEntity
 import app.myfinance.data.db.PlannedPaymentEntity
 import app.myfinance.data.db.TransactionEntity
@@ -14,6 +17,7 @@ import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -302,6 +306,70 @@ object SampleData {
         val all = (transactions + schoolFees + savingsMove).sortedWith(compareByDescending<TransactionEntity> { it.occurredAt }.thenByDescending { it.id })
         AnalyticsRepository.build(all, wallets, rules, settings = settings, planned = plannedPayments)
     }
+
+    /** December's USDT, typed in on 10 December. */
+    private val decemberUsdt: TransactionEntity by lazy {
+        transactions.first {
+            it.walletId == 4L && it.direction == Direction.CREDIT &&
+                Instant.ofEpochMilli(it.occurredAt).atOffset(offset).toLocalDate() == LocalDate.of(2026, 12, 10)
+        }
+    }
+
+    /** What paid for it: 87,600 RWF sent by MoMo to a Binance P2P seller just before. 1 USDT = 1,460 RWF. */
+    val usdtPayment: TransactionEntity by lazy {
+        schoolFees.copy(
+            id = 100_002,
+            walletId = 1,
+            amountMinor = 87_600,
+            feeMinor = 100,
+            occurredAt = decemberUsdt.occurredAt - 10 * 60_000L,
+            counterparty = "OLIVIA MUHIRE",
+            description = null,
+            source = SourceChannel.SMS,
+            template = Template.MOMO_P2P_SENT,
+            externalId = "S100002",
+            dedupKey = "sample:usdt-buy",
+            conversionId = decemberUsdt.id,
+        )
+    }
+
+    /** A Binance card payment after the last balance check. */
+    val binanceCardSpend: TransactionEntity by lazy {
+        decemberUsdt.copy(
+            id = 100_003,
+            direction = Direction.DEBIT,
+            kind = TxKind.EXPENSE,
+            amountMinor = 12_500_000,
+            occurredAt = LocalDateTime.of(2026, 12, 20, 13, 10).toInstant(offset).toEpochMilli(),
+            description = "Sunset Books",
+            externalId = "S100003",
+            dedupKey = "sample:binance-card",
+            categoryKey = "shopping",
+        )
+    }
+
+    /** The half year with Binance filled in: December's buy linked to its MoMo payment, and a card payment. */
+    val binanceLedger: Ledger by lazy {
+        val linked = transactions.map { if (it.id == decemberUsdt.id) it.copy(conversionId = usdtPayment.id) else it }
+        val all = (linked + schoolFees + savingsMove + usdtPayment + binanceCardSpend)
+            .sortedWith(compareByDescending<TransactionEntity> { it.occurredAt }.thenByDescending { it.id })
+        AnalyticsRepository.build(all, wallets, rules, settings = settings, planned = plannedPayments)
+    }
+
+    /** The balance read in the Binance app on 18 December. */
+    val binanceChecks = listOf(
+        BalanceCheckEntity(
+            id = 1,
+            wallet = Wallet.BINANCE,
+            currency = "USDT",
+            balanceMinor = 301_420_000,
+            checkedAt = LocalDateTime.of(2026, 12, 18, 21, 30).toInstant(offset).toEpochMilli(),
+            utcOffsetSeconds = offset.totalSeconds,
+            createdAt = 0,
+        ),
+    )
+
+    val binanceState: BinanceState by lazy { BinanceStateBuilder.build(binanceLedger, binanceChecks, null, null, today, shown = true) }
 
     val summaries: List<WalletSummary> by lazy {
         wallets.map { wallet ->

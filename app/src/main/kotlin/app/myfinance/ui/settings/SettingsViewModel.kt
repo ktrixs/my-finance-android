@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.LedgerRepository
 import app.myfinance.data.db.ReviewItemDao
+import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.WalletEntity
 import app.myfinance.data.settings.AppSettings
 import app.myfinance.data.settings.SettingsRepository
@@ -44,6 +45,7 @@ class SettingsViewModel @Inject constructor(
     private val gmail: GmailConnection,
     private val appLock: AppLock,
     reviewItems: ReviewItemDao,
+    transactions: TransactionDao,
     analytics: AnalyticsRepository,
     val sms: SmsFeature,
 ) : ViewModel() {
@@ -52,6 +54,10 @@ class SettingsViewModel @Inject constructor(
 
     val wallets: StateFlow<List<WalletEntity>> =
         ledger.wallets.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** I&M alerts still saved without their details, waiting for Gmail to be read again. */
+    val alertsMissingDetails: StateFlow<Int> =
+        transactions.observeAlertsMissingDetails().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     val reviewCount: StateFlow<Int> = reviewItems.observeCount().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
@@ -107,6 +113,14 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun syncGmailNow() = gmail.syncNow()
+
+    /** Reads every alert of the last 120 days again: fills in any saved without their details. */
+    fun rereadGmail() {
+        viewModelScope.launch {
+            settingsRepository.rereadAllAlerts()
+            gmail.syncNow()
+        }
+    }
 
     fun importSms() {
         _form.update { it.copy(smsImport = SmsImportStatus.Running) }

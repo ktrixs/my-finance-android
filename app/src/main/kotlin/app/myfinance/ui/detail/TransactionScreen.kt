@@ -49,11 +49,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
+import app.myfinance.data.BinanceRepository
+import app.myfinance.data.BinanceStateBuilder
 import app.myfinance.data.LedgerRepository
 import app.myfinance.data.LedgerRow
 import app.myfinance.data.Money
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletEntity
+import app.myfinance.insights.BinanceBook
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Category
 import app.myfinance.insights.CategoryType
@@ -62,10 +65,13 @@ import app.myfinance.insights.LoanAccount
 import app.myfinance.insights.PersonNames
 import app.myfinance.insights.PlannedPayment
 import app.myfinance.insights.PlannedPayments
+import app.myfinance.insights.UsdtBuy
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Template
+import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
 import app.myfinance.ui.TxText
+import app.myfinance.ui.binance.BinanceUi
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
@@ -108,6 +114,10 @@ data class TransactionDetail(
     val plannedByYou: Boolean = false,
     /** Your payments to make, to link it to one. */
     val plannedOptions: List<PlannedPayment> = emptyList(),
+    /** The USDT buy this is part of: the MoMo or I&M payment, or the USDT that arrived on Binance. */
+    val buy: UsdtBuy? = null,
+    /** A MoMo or I&M payment that could have bought USDT on Binance and isn't linked to any yet. */
+    val canRecordBuy: Boolean = false,
 )
 
 @HiltViewModel
@@ -115,17 +125,20 @@ class TransactionViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val ledger: LedgerRepository,
     private val analytics: AnalyticsRepository,
+    private val binance: BinanceRepository,
 ) : ViewModel() {
     private val id: Long = checkNotNull(savedState.get<Long>("id"))
 
     val detail: StateFlow<TransactionDetail?> =
-        combine(ledger.transaction(id), ledger.wallets, analytics.ledger, analytics.rules) { tx, wallets, book, rules ->
+        combine(ledger.transaction(id), ledger.wallets, analytics.ledger, analytics.rules, binance.state) { tx, wallets, book, rules, usdt ->
             tx?.let {
                 val person = personName(it)
+                val wallet = wallets.firstOrNull { w -> w.id == it.walletId }
+                val row = book?.rows?.firstOrNull { r -> r.id == it.id }
                 TransactionDetail(
                     tx = it,
-                    wallet = wallets.firstOrNull { w -> w.id == it.walletId },
-                    row = book?.rows?.firstOrNull { r -> r.id == it.id },
+                    wallet = wallet,
+                    row = row,
                     loan = book?.loans?.accountFor(it.id),
                     loanPeople = book?.loans?.accounts.orEmpty().sortedByDescending { a -> a.lastAt }.map { a -> a.name }.distinct(),
                     alwaysLoan = person?.let { name ->
@@ -134,9 +147,17 @@ class TransactionViewModel @Inject constructor(
                     planned = book?.planned?.paymentFor(it.id),
                     plannedByYou = book?.planned?.linkedByYou(it.id) == true,
                     plannedOptions = book?.planned?.payments.orEmpty(),
+                    buy = usdt?.buys?.firstOrNull { b -> b.paymentId == it.id || b.usdtTxId == it.id },
+                    canRecordBuy = row != null && BinanceStateBuilder.couldPayForUsdt(it, wallet?.type, row.categorized.category),
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Takes back the link between this payment and the USDT it bought: the USDT entry goes too. */
+    fun undoBuy() {
+        val buy = detail.value?.buy ?: return
+        viewModelScope.launch { binance.undoBuy(buy) }
+    }
 
     /** Everything to and from this payment's person is a loan, or no longer is. */
     fun setAlwaysLoan(on: Boolean) {
@@ -182,7 +203,14 @@ class TransactionViewModel @Inject constructor(
 }
 
 @Composable
-fun TransactionScreen(onBack: () -> Unit, onOpenLoans: () -> Unit, viewModel: TransactionViewModel = hiltViewModel()) {
+fun TransactionScreen(
+    onBack: () -> Unit,
+    onOpenLoans: () -> Unit,
+    onBoughtUsdt: (Long) -> Unit = {},
+    onOpenBinance: () -> Unit = {},
+    onOpenTransaction: (Long) -> Unit = {},
+    viewModel: TransactionViewModel = hiltViewModel(),
+) {
     val detail by viewModel.detail.collectAsStateWithLifecycle()
     TransactionContent(
         detail,
@@ -194,6 +222,10 @@ fun TransactionScreen(onBack: () -> Unit, onOpenLoans: () -> Unit, viewModel: Tr
         onOpenLoans = onOpenLoans,
         onAlwaysLoan = viewModel::setAlwaysLoan,
         onPlanned = viewModel::setPlanned,
+        onBoughtUsdt = onBoughtUsdt,
+        onOpenBinance = onOpenBinance,
+        onOpenTransaction = onOpenTransaction,
+        onUndoBuy = viewModel::undoBuy,
     )
 }
 
@@ -209,9 +241,14 @@ fun TransactionContent(
     onOpenLoans: () -> Unit = {},
     onAlwaysLoan: (Boolean) -> Unit = {},
     onPlanned: (Long) -> Unit = {},
+    onBoughtUsdt: (Long) -> Unit = {},
+    onOpenBinance: () -> Unit = {},
+    onOpenTransaction: (Long) -> Unit = {},
+    onUndoBuy: () -> Unit = {},
     today: LocalDate = LocalDate.now(),
 ) {
     var confirmRemove by remember { mutableStateOf(false) }
+    var confirmUndoBuy by remember { mutableStateOf(false) }
     var pickingPlanned by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf(false) }
@@ -299,6 +336,20 @@ fun TransactionContent(
                     onRename = { namingLoan = true },
                     onAlwaysLoan = onAlwaysLoan,
                 )
+            }
+
+            current.buy?.let { buy ->
+                BuyCard(
+                    buy,
+                    isPayment = buy.paymentId == tx.id,
+                    today = today,
+                    onOpenOther = { onOpenTransaction(if (buy.paymentId == tx.id) buy.usdtTxId else buy.paymentId) },
+                    onOpenBinance = onOpenBinance,
+                    onUndo = { confirmUndoBuy = true },
+                )
+            }
+            if (current.buy == null && current.canRecordBuy) {
+                RecordBuyCard(saved = category?.key == Categories.SAVINGS.key, onClick = { onBoughtUsdt(tx.id) })
             }
 
             if (tx.direction == Direction.DEBIT && category?.type != CategoryType.TRANSFER && (current.planned != null || current.plannedOptions.isNotEmpty())) {
@@ -400,6 +451,21 @@ fun TransactionContent(
         }
     }
 
+    if (confirmUndoBuy) {
+        AlertDialog(
+            onDismissRequest = { confirmUndoBuy = false },
+            title = { Text("Undo this buy?") },
+            text = { Text("The USDT entry is removed from Binance, and the payment counts as it did before, under its own category.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmUndoBuy = false
+                    onUndoBuy()
+                }) { Text("Undo the buy") }
+            },
+            dismissButton = { TextButton(onClick = { confirmUndoBuy = false }) { Text("Keep it") } },
+        )
+    }
+
     if (confirmRemove) {
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
@@ -413,6 +479,71 @@ fun TransactionContent(
             },
             dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** A MoMo or I&M payment and the USDT it bought on Binance, seen from either side. */
+@Composable
+private fun BuyCard(
+    buy: UsdtBuy,
+    isPayment: Boolean,
+    today: LocalDate,
+    onOpenOther: () -> Unit,
+    onOpenBinance: () -> Unit,
+    onUndo: () -> Unit,
+) {
+    val usdt = moneyText(buy.usdtMinor, BinanceBook.CURRENCY)
+    val rwf = moneyText(buy.rwfMinor, "RWF")
+    val paidWith = if (buy.paidFrom == Wallet.IM_BANK) "I&M" else "MoMo"
+    AppCard(contentPadding = PaddingValues(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HueAvatar(AppIcons.CurrencyExchange, Hue.AQUA, size = 40.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (isPayment) "Bought USDT on Binance" else "Paid with $paidWith",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(if (isPayment) usdt else rwf, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "${BinanceUi.rateNumber(buy.rate)} RWF per USDT, ${BinanceUi.dayWords(buy.at.toLocalDate(), today)}. " +
+                        if (isPayment) "It counts as saved, not spent." else "That payment counts as saved, not spent.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(start = 40.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onUndo) { Text("Undo") }
+            TextButton(onClick = onOpenOther) { Text(if (isPayment) "The USDT entry" else "The payment") }
+            TextButton(onClick = onOpenBinance) { Text("Binance") }
+        }
+    }
+}
+
+/** Asks whether this payment bought USDT, for payments a Binance P2P seller could have been paid with. */
+@Composable
+private fun RecordBuyCard(saved: Boolean, onClick: () -> Unit) {
+    AppCard(onClick = onClick, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HueAvatar(AppIcons.CurrencyExchange, Hue.AQUA, size = 40.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Binance", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Did this buy USDT?", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                Text(
+                    if (saved) {
+                        "Say how much USDT it bought, and your Binance balance and rate follow."
+                    } else {
+                        "Say how much USDT it bought: it counts as saved instead of spent, and adds to Binance."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(AppIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

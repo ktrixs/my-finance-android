@@ -3,6 +3,7 @@ package app.myfinance.data.backup
 import android.app.Application
 import androidx.room.Room
 import app.myfinance.data.db.AppDatabase
+import app.myfinance.data.db.BalanceCheckEntity
 import app.myfinance.data.db.BudgetEntity
 import app.myfinance.data.db.CategoryRuleEntity
 import app.myfinance.data.db.LoanSettlementEntity
@@ -173,6 +174,40 @@ class BackupTest {
     }
 
     @Test
+    fun `a USDT buy comes back linked to its payment, and balance checks come back once`() = runBlocking {
+        val old = newDb()
+        val oldMomo = old.wallets().insert(WalletEntity(type = Wallet.MOMO, currency = "RWF", displayName = "MoMo"))
+        val oldBinance = old.wallets().insert(WalletEntity(type = Wallet.BINANCE, currency = "USDT", displayName = "Binance"))
+        val payment = old.transactions().insert(tx(oldMomo, "momo:p2p", 87_600, template = Template.MOMO_P2P_SENT))
+        val usdt = old.transactions().insert(
+            tx(oldBinance, "binance:manual:7", 60_000_000, template = null, source = SourceChannel.MANUAL, currency = "USDT", direction = Direction.CREDIT),
+        )
+        old.transactions().setConversion(payment, usdt)
+        old.transactions().setConversion(usdt, payment)
+        old.balanceChecks().insert(BalanceCheckEntity(wallet = Wallet.BINANCE, currency = "USDT", balanceMinor = 301_420_000, checkedAt = 1_766_088_600_000, utcOffsetSeconds = 7_200, createdAt = 1))
+        val data = BackupRepository.collectFrom(old, BackupSettings(usdtRate = "1460", usdtRateAtMs = 5), nowMs = 0)
+        assertEquals(data, BackupJson.decode(BackupJson.encode(data)))
+
+        // The new phone has other transactions first, so every id differs.
+        val phone = newDb()
+        val momo = phone.wallets().insert(WalletEntity(type = Wallet.MOMO, currency = "RWF", displayName = "MoMo"))
+        repeat(3) { phone.transactions().insert(tx(momo, "momo:earlier:$it", 1_000 + it.toLong())) }
+        BackupRepository.restoreInto(phone, data)
+        val txs = phone.transactions().everything().associateBy { it.dedupKey }
+        val paid = txs.getValue("momo:p2p")
+        val bought = txs.getValue("binance:manual:7")
+        assertEquals(bought.id, paid.conversionId)
+        assertEquals(paid.id, bought.conversionId)
+        assertNull(txs.getValue("momo:earlier:0").conversionId)
+        assertEquals(1, phone.balanceChecks().all().size)
+
+        // Again: still linked the same way, and the check isn't added twice.
+        BackupRepository.restoreInto(phone, data)
+        assertEquals(bought.id, phone.transactions().findByDedupKey("momo:p2p")!!.conversionId)
+        assertEquals(1, phone.balanceChecks().all().size)
+    }
+
+    @Test
     fun `restoring twice changes nothing the second time`() = runBlocking {
         val old = newDb()
         fill(old)
@@ -288,9 +323,13 @@ class BackupTest {
         settings = BackupSettings(
             ownerName = "Sample Owner", learnedNames = setOf("OWNER SAMPLE"), hideAmounts = true, fareGuess = false,
             fareMinMinor = 600, fareMaxMinor = 2_500, salaryMinor = 850_000, savePercent = 15,
+            usdtRate = "1459.85", usdtRateAtMs = 1_766_350_000_000,
         ),
         plannedPayments = listOf(
             PlannedPaymentEntity(id = 6, name = "School fees", amountMinor = 450_000, currency = "RWF", monthly = false, createdAt = 7, utcOffsetSeconds = 7_200),
+        ),
+        balanceChecks = listOf(
+            BalanceCheckEntity(id = 8, wallet = Wallet.BINANCE, currency = "USDT", balanceMinor = 301_420_000, checkedAt = 1_766_088_600_000, utcOffsetSeconds = 7_200, createdAt = 9),
         ),
     )
 
@@ -303,7 +342,10 @@ class BackupTest {
         val json = JSONObject(BackupJson.encode(sample()).gunzip())
         val settings = json.getJSONObject("settings")
         assertEquals(
-            setOf("owner_name", "learned_names", "budget_alerts", "hide_amounts", "fare_guess", "fare_min_minor", "fare_max_minor", "salary_minor", "save_percent"),
+            setOf(
+                "owner_name", "learned_names", "budget_alerts", "hide_amounts", "fare_guess", "fare_min_minor", "fare_max_minor",
+                "salary_minor", "save_percent", "usdt_rate", "usdt_rate_at_ms",
+            ),
             settings.keys().asSequence().toSet(),
         )
         assertNull(json.optJSONObject("secrets"))

@@ -26,6 +26,10 @@ class MyFinanceApp : Application(), Configuration.Provider {
     @Inject @ApplicationScope
     lateinit var scope: CoroutineScope
 
+    private companion object {
+        const val STALE_AFTER_MS = 10 * 60 * 1000L
+    }
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setWorkerFactory(workerFactory).build()
 
@@ -33,7 +37,13 @@ class MyFinanceApp : Application(), Configuration.Provider {
         super.onCreate()
         ProcessLifecycleOwner.get().lifecycle.addObserver(appLock)
         scope.launch {
-            if (settings.current().imapEmail != null) syncScheduler.schedulePeriodic()
+            val current = settings.current()
+            if (current.imapEmail != null) {
+                syncScheduler.schedulePeriodic()
+                // Opening the app checks Gmail if the last check is old, or after an update that reads alerts better.
+                val stale = current.imapLastSyncMs?.let { System.currentTimeMillis() - it > STALE_AFTER_MS } ?: true
+                if (stale || !current.imapDetailsReread) syncScheduler.syncNow()
+            }
         }
     }
 }

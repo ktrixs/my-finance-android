@@ -51,10 +51,11 @@ object TxText {
     /** What the transaction counts as, in words; a loan or your own money moving says so. */
     fun kind(row: LedgerRow): String = when (row.categorized.category.type) {
         CategoryType.LOAN -> "Loan"
-        CategoryType.TRANSFER -> if (row.entity.kind == TxKind.INTERNAL_TRANSFER || ownTransfer(row) != null) {
-            "Between your accounts"
-        } else {
-            "Not spending or income"
+        CategoryType.TRANSFER -> when {
+            row.entity.conversionId != null && row.entity.direction == Direction.DEBIT && row.wallet.type != Wallet.BINANCE ->
+                "Saved: bought USDT"
+            row.entity.kind == TxKind.INTERNAL_TRANSFER || ownTransfer(row) != null -> "Between your accounts"
+            else -> "Not spending or income"
         }
         else -> kind(row.entity.kind)
     }
@@ -64,7 +65,22 @@ object TxText {
         Template.MOMO_ADVANCE_USED -> "Overdraft used"
         Template.MOMO_ADVANCE_REPAID -> "Overdraft repaid"
         Template.MOMO_BANK_DEPOSIT -> "Deposit from a bank"
-        else -> payee(tx) ?: if (tx.direction == Direction.CREDIT) "Money in" else "Money out"
+        else -> payee(tx) ?: unnamed(tx)
+    }
+
+    /** A title for a transaction that names no one: what it did, from its kind and account. */
+    private fun unnamed(tx: TransactionEntity): String {
+        val credit = tx.direction == Direction.CREDIT
+        return when {
+            tx.source == SourceChannel.MANUAL -> when (tx.kind) {
+                TxKind.EXPENSE -> "Spent"
+                TxKind.INCOME -> "Received"
+                TxKind.INTERNAL_TRANSFER -> if (credit) "Moved in" else "Sold or moved out"
+                TxKind.REFUND -> "Money back"
+            }
+            tx.template == Template.IMBANK_EMAIL_ALERT -> if (credit) "Paid into I&M" else "Paid from I&M"
+            else -> if (credit) "Money in" else "Money out"
+        }
     }
 
     /** Who the money went to or came from, as a list shows it; null when the message names no one. */

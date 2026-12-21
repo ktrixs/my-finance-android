@@ -303,6 +303,7 @@ class AnalyticsRepository @Inject constructor(
             overdraftAvailableMinor = e.overdraftAvailableMinor,
             loanWith = e.loanWith,
             plannedChoice = e.plannedPaymentId,
+            conversionId = e.conversionId,
         )
     }
 }

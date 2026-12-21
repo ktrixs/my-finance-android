@@ -16,8 +16,18 @@ object AlertEmails {
     /** Later syncs look back a little before the last one, in case an email was delayed. */
     val OVERLAP: Duration = Duration.ofDays(2)
 
-    fun syncSince(lastSyncMs: Long?, now: Instant): Instant =
-        if (lastSyncMs == null) now.minus(FIRST_SYNC_WINDOW) else Instant.ofEpochMilli(lastSyncMs).minus(OVERLAP)
+    /** The furthest back a check ever reads. */
+    val LONGEST_WINDOW: Duration = Duration.ofDays(400)
+
+    /**
+     * Where a check starts reading. [rereadFrom] goes further back when alerts were saved without their
+     * details, so they can be read again in full.
+     */
+    fun syncSince(lastSyncMs: Long?, now: Instant, rereadFrom: Instant? = null): Instant {
+        val normal = if (lastSyncMs == null) now.minus(FIRST_SYNC_WINDOW) else Instant.ofEpochMilli(lastSyncMs).minus(OVERLAP)
+        val earliest = rereadFrom?.minus(OVERLAP)?.takeIf { it.isBefore(normal) } ?: normal
+        return maxOf(earliest, now.minus(LONGEST_WINDOW))
+    }
 
     /**
      * The message the parser reads. Its time is the email's Date header: I&M's value date can fall days

@@ -4,6 +4,7 @@ import app.myfinance.parser.Direction
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
+import app.myfinance.parser.Wallet
 
 /** Why a transaction has the category it has. */
 enum class CategorySource {
@@ -74,6 +75,10 @@ class Categorizer(
     fun categorize(txn: Txn): Categorized {
         val key = MatchKeys.of(txn)
         Categories.byKey(txn.categoryOverride)?.let { return Categorized(txn, it, CategorySource.YOU, key) }
+        // You said this payment bought USDT on Binance: the money is still yours, saved rather than spent.
+        if (txn.conversionId != null && txn.direction == Direction.DEBIT && txn.wallet != Wallet.BINANCE) {
+            return Categorized(txn, Categories.SAVINGS, CategorySource.AUTO, key)
+        }
         if (key != null) {
             Categories.byKey(payeeRules[key])?.takeIf { fits(it, txn) }?.let {
                 return Categorized(txn, it, CategorySource.RULE, key)

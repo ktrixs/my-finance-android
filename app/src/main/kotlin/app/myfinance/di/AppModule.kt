@@ -3,6 +3,7 @@ package app.myfinance.di
 import android.content.Context
 import androidx.room.Room
 import app.myfinance.data.db.AppDatabase
+import app.myfinance.data.db.BalanceCheckDao
 import app.myfinance.data.db.BudgetDao
 import app.myfinance.data.db.CategoryRuleDao
 import app.myfinance.data.db.LoanSettlementDao
@@ -57,6 +58,9 @@ object AppModule {
 
     @Provides
     fun plannedPayments(db: AppDatabase): PlannedPaymentDao = db.plannedPayments()
+
+    @Provides
+    fun balanceChecks(db: AppDatabase): BalanceCheckDao = db.balanceChecks()
 
     @Provides
     @Singleton

@@ -37,7 +37,9 @@ class ImBankEmailParser : MessageParser {
         val subject = ParseUtils.normalizeSpaces(message.subject.orEmpty())
         val doc = Jsoup.parse(message.body)
         val text = ParseUtils.normalizeSpaces(doc.body()?.text() ?: doc.text())
-        val fields = labelValues(doc)
+        val table = labelValues(doc)
+        // A plain-text copy of the alert has no table: its lines are read instead.
+        val fields = if (table.size >= MIN_TABLE_LABELS) table else textLabelValues(message.body) + table
 
         val subjectMatch = SUBJECT.find(subject)
         val direction = when {
@@ -223,6 +225,29 @@ class ImBankEmailParser : MessageParser {
         return out
     }
 
+    /**
+     * Label -> value from an alert that came as plain text: "Amount: 2,000", "Amount   2,000" (a table
+     * written out as text), or the label alone on a line with its value on the next one.
+     */
+    private fun textLabelValues(body: String): Map<String, String> {
+        if (HTML_TAG.containsMatchIn(body)) return emptyMap()
+        val lines = body.lines().map(ParseUtils::normalizeSpaces).filter { it.isNotEmpty() }
+        val out = linkedMapOf<String, String>()
+        for ((i, line) in lines.withIndex()) {
+            if (DEBIT_BANNER.containsMatchIn(line) || CREDIT_BANNER.containsMatchIn(line)) continue
+            val label = LABELS_LONGEST_FIRST.firstOrNull { startsWithLabel(line, it) } ?: continue
+            val rest = line.substring(label.length).trimStart(':', ' ', '-', '=').trim()
+            val value = rest.ifEmpty {
+                lines.getOrNull(i + 1)?.takeIf { next -> LABELS_LONGEST_FIRST.none { startsWithLabel(next, it) } }.orEmpty()
+            }
+            if (value.isNotEmpty()) out.putIfAbsent(label, value)
+        }
+        return out
+    }
+
+    private fun startsWithLabel(line: String, label: String): Boolean =
+        line.startsWith(label, ignoreCase = true) && (line.length == label.length || !line[label.length].isLetterOrDigit())
+
     private fun directionOf(word: String) =
         if (word.equals("credit", ignoreCase = true)) Direction.CREDIT else Direction.DEBIT
 
@@ -242,6 +267,11 @@ class ImBankEmailParser : MessageParser {
             "currency", "value date", "current balance", "available balance",
         )
         val INLINE_PAIR = Regex("""([A-Za-z ]+?)\s*:\s*(.+)""")
+        val LABELS_LONGEST_FIRST = KNOWN_LABELS.sortedByDescending { it.length }
+        val HTML_TAG = Regex("""<\s*(html|body|table|div|p|br|td|span)\b""", OPT)
+
+        /** A layout read as a table names at least this many of the labels; fewer means it wasn't one. */
+        const val MIN_TABLE_LABELS = 3
 
         /** "EKASH 32602282630 FROM JEAN MUGISHA" or "EKASH FTCM26335UP2FJ7QY FROM ACME LTD". */
         val EKASH_IN = Regex("""EKASH\s+(\S+)\s+FROM\s+(.+)""", OPT)

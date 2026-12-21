@@ -408,7 +408,7 @@ private fun SalaryCard(state: PlanUiState, onSalary: (String) -> Unit) {
             }
         } else {
             Text(
-                "No salary in your alerts yet, so type it in. If it is paid into I&M, the app finds it once Gmail is connected.",
+                "No salary found in your I&M alerts yet, so type it in. When it is paid into I&M, the app picks it up from the alert.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

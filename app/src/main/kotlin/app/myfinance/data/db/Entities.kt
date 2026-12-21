@@ -96,6 +96,21 @@ data class PlannedPaymentEntity(
     @ColumnInfo(name = "utc_offset_seconds") val utcOffsetSeconds: Int,
 )
 
+/**
+ * The balance you read in an app whose movements the app can't see (Binance), at a moment. The wallet's
+ * balance is the latest check plus what you recorded after it, so you never have to log every trade.
+ */
+@Entity(tableName = "balance_checks", indices = [Index(value = ["wallet", "checked_at"])])
+data class BalanceCheckEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val wallet: Wallet,
+    val currency: String,
+    @ColumnInfo(name = "balance_minor") val balanceMinor: Long,
+    @ColumnInfo(name = "checked_at") val checkedAt: Long,
+    @ColumnInfo(name = "utc_offset_seconds") val utcOffsetSeconds: Int,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
 /** "Every payment to this payee is <category>": made when you sort a transaction and keep the box ticked. */
 @Entity(tableName = "category_rules")
 data class CategoryRuleEntity(

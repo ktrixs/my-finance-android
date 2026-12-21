@@ -1,7 +1,9 @@
 package app.myfinance.ui.home
 
 import android.content.pm.PackageManager
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,10 +36,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -47,6 +55,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.myfinance.insights.Hue
 import app.myfinance.insights.InsightKind
+import app.myfinance.parser.Wallet
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
@@ -73,10 +82,12 @@ import app.myfinance.ui.components.walletHue
 import app.myfinance.ui.components.walletIcon
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.SystemSettings
+import app.myfinance.ui.theme.AppColors
 import app.myfinance.ui.theme.AppTheme
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** Where Home's cards lead. Every action defaults to doing nothing, for previews and screenshots. */
 data class HomeActions(
@@ -91,6 +102,7 @@ data class HomeActions(
     val onOpenBudgets: () -> Unit = {},
     val onOpenSort: () -> Unit = {},
     val onOpenLoans: () -> Unit = {},
+    val onOpenBinance: () -> Unit = {},
 )
 
 @Composable
@@ -142,20 +154,17 @@ fun HomeContent(state: HomeUiState, momoAlertsOff: Boolean, actions: HomeActions
             item("hero") { BalanceCard(state, actions.onToggleHide, Modifier.padding(horizontal = ScreenPadding)) }
             if (state.wallets.isNotEmpty()) {
                 item("wallets") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = ScreenPadding),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(state.wallets, key = { it.id }) { card ->
-                            WalletCard(
-                                card,
-                                onClick = when (card.action) {
-                                    CardAction.NONE -> null
-                                    CardAction.CONNECT_BANK -> actions.onOpenSettings
-                                },
-                            )
-                        }
-                    }
+                    MoneyCard(
+                        state,
+                        onOpen = { card ->
+                            when (card.action) {
+                                CardAction.NONE -> Unit
+                                CardAction.CONNECT_BANK -> actions.onOpenSettings()
+                                CardAction.OPEN_BINANCE -> actions.onOpenBinance()
+                            }
+                        },
+                        modifier = Modifier.padding(horizontal = ScreenPadding),
+                    )
                 }
             }
             if (momoAlertsOff) {
@@ -352,36 +361,125 @@ private fun FlowPill(label: String, minor: Long, icon: androidx.compose.ui.graph
     }
 }
 
+/** Every account in one card: a bar of each one's share of the total, then a row per account. */
 @Composable
-private fun WalletCard(card: WalletCardUi, onClick: (() -> Unit)?) {
-    AppCard(Modifier.width(172.dp), onClick = onClick, contentPadding = PaddingValues(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HueAvatar(walletIcon(card.type), walletHue(card.type), size = 32.dp)
-            Spacer(Modifier.width(10.dp))
-            Text(card.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.height(12.dp))
-        if (card.headline != null) {
-            Text(card.headline, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        } else if (card.amountMinor != null) {
-            AmountText(
-                card.amountMinor,
-                card.currency,
-                style = MaterialTheme.typography.titleLarge,
-                tabular = true,
-                currencyScale = 0.6f,
-                color = if (card.amountMinor < 0) AppTheme.colors.critical else Color.Unspecified,
-            )
-        } else {
-            Text("—", style = MaterialTheme.typography.titleLarge)
-        }
-        Text(
-            card.note,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+private fun MoneyCard(state: HomeUiState, onOpen: (WalletCardUi) -> Unit, modifier: Modifier = Modifier) {
+    AppCard(modifier, contentPadding = PaddingValues(vertical = 14.dp)) {
+        val inBar = state.shares.filter { it.rwfMinor > 0 }
+        SectionHeader(
+            "Your money",
+            Modifier.padding(horizontal = 20.dp),
+            subtitle = if (inBar.size >= 2) "Each account's share of your total" else null,
         )
+        if (inBar.size >= 2) {
+            ShareBar(inBar, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp))
+        }
+        Spacer(Modifier.height(4.dp))
+        state.wallets.forEach { card ->
+            WalletRow(card, onClick = if (card.action == CardAction.NONE) null else ({ onOpen(card) }))
+        }
+    }
+}
+
+/** The accounts side by side in one bar, each as wide as its share; a 2dp gap keeps them apart. */
+@Composable
+private fun ShareBar(shares: List<MoneyShare>, modifier: Modifier = Modifier) {
+    val colors = AppTheme.colors
+    val total = shares.sumOf { it.rwfMinor }.toFloat()
+    val description = shares.joinToString(", ") { "${walletName(it.type)} ${((it.rwfMinor / total) * 100).roundToInt()}%" }
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .height(12.dp)
+            .semantics { contentDescription = "Share of your total: $description" },
+    ) {
+        val gap = 2.dp.toPx()
+        val minWidth = 3.dp.toPx()
+        val usable = size.width - gap * (shares.size - 1)
+        val widths = shares.map { maxOf(minWidth, usable * it.rwfMinor / total) }
+        val scale = usable / widths.sum()
+        var x = 0f
+        val radius = CornerRadius(size.height / 2)
+        shares.forEachIndexed { i, share ->
+            val w = widths[i] * scale
+            val color = walletColor(share.type, colors)
+            val first = i == 0
+            val last = i == shares.lastIndex
+            val path = Path().apply {
+                addRoundRect(
+                    RoundRect(
+                        rect = Rect(x, 0f, x + w, size.height),
+                        topLeft = if (first) radius else CornerRadius.Zero,
+                        bottomLeft = if (first) radius else CornerRadius.Zero,
+                        topRight = if (last) radius else CornerRadius.Zero,
+                        bottomRight = if (last) radius else CornerRadius.Zero,
+                    ),
+                )
+            }
+            drawPath(path, color)
+            x += w + gap
+        }
+    }
+}
+
+private fun walletColor(type: Wallet, colors: AppColors): Color = when (type) {
+    Wallet.MOMO -> colors.walletMomo
+    Wallet.IM_BANK -> colors.walletBank
+    Wallet.BINANCE -> colors.walletBinance
+    Wallet.MOMO_ADVANCE -> colors.critical
+}
+
+private fun walletName(type: Wallet) = when (type) {
+    Wallet.MOMO -> "MoMo"
+    Wallet.IM_BANK -> "I&M Bank"
+    Wallet.BINANCE -> "Binance"
+    Wallet.MOMO_ADVANCE -> "Overdraft"
+}
+
+/** One account: its icon in the bar's colour, how fresh its figure is, the amount and its share. */
+@Composable
+private fun WalletRow(card: WalletCardUi, onClick: (() -> Unit)?) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HueAvatar(walletIcon(card.type), walletHue(card.type), size = 40.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(card.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                card.note,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            when {
+                card.headline != null -> Text(card.headline, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                card.amountMinor != null -> AmountText(
+                    card.amountMinor,
+                    card.currency,
+                    style = MaterialTheme.typography.titleSmall,
+                    tabular = true,
+                    currencyScale = 0.7f,
+                    color = if (card.amountMinor < 0) AppTheme.colors.critical else Color.Unspecified,
+                )
+                else -> Text("—", style = MaterialTheme.typography.titleSmall)
+            }
+            card.sharePercent?.let { percent ->
+                Text(
+                    if (percent < 1) "under 1%" else "$percent%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

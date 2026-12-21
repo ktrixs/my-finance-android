@@ -40,6 +40,11 @@ data class Txn(
      * [PlannedPayments.NONE] says it is none of them, anything else is that payment's id.
      */
     val plannedChoice: Long? = null,
+    /**
+     * For USDT bought with MoMo or I&M money: the other side of the buy (the Binance credit for the
+     * payment, the payment for the Binance credit).
+     */
+    val conversionId: Long? = null,
 ) {
     val date: LocalDate get() = at.toLocalDate()
 }

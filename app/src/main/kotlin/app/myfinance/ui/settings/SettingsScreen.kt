@@ -44,6 +44,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.myfinance.BuildConfig
 import app.myfinance.data.Money
+import app.myfinance.data.settings.AppSettings
 import app.myfinance.insights.Names
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
@@ -74,6 +75,7 @@ fun SettingsScreen(
     val wallets by viewModel.wallets.collectAsStateWithLifecycle()
     val reviewCount by viewModel.reviewCount.collectAsStateWithLifecycle()
     val ruleCount by viewModel.ruleCount.collectAsStateWithLifecycle()
+    val missingDetails by viewModel.alertsMissingDetails.collectAsStateWithLifecycle()
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         viewModel.setBudgetAlerts(granted)
     }
@@ -203,10 +205,22 @@ fun SettingsScreen(
                     current.imapLastSyncMs?.let { ms ->
                         val offset = zone.rules.getOffset(java.time.Instant.ofEpochMilli(ms)).totalSeconds
                         StatusLine(true, "Connected to $connectedEmail. Last checked ${Format.dateTime(ms, offset)}.")
+                    } ?: StatusLine(true, "Connected to $connectedEmail. Checking for I&M alerts…")
+                    gmailFoundText(current)?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (missingDetails > 0) {
+                        Text(
+                            "$missingDetails I&M ${if (missingDetails == 1) "alert was" else "alerts were"} saved without the payee " +
+                                "and balance. Reading Gmail again fills them in and keeps your categories.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     current.imapLastError?.let { StatusLine(false, it) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = viewModel::syncGmailNow) { Text("Check now") }
+                        TextButton(onClick = viewModel::rereadGmail) { Text("Read all again") }
                         TextButton(onClick = viewModel::disconnectGmail) { Text("Disconnect") }
                     }
                 }
@@ -254,6 +268,18 @@ fun SettingsScreen(
             onSave = { old, new, confirm -> viewModel.changePin(old, new, confirm) { changingPin = false } },
         )
     }
+}
+
+/** "The last check read 12 alert emails: 2 new, 197 filled in." Null before a check has counted anything. */
+internal fun gmailFoundText(settings: AppSettings): String? {
+    val found = settings.imapLastFound ?: return null
+    if (found == 0) return "The last check found no new I&M alert emails."
+    val parts = listOfNotNull(
+        settings.imapLastSaved?.takeIf { it > 0 }?.let { "$it new" },
+        settings.imapLastCompleted?.takeIf { it > 0 }?.let { "$it filled in" },
+    )
+    val emails = if (found == 1) "1 alert email" else "$found alert emails"
+    return "The last check read $emails" + (if (parts.isEmpty()) ", all saved before." else ": " + parts.joinToString(", ") + ".")
 }
 
 @Composable

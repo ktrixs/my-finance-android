@@ -150,6 +150,65 @@ class MigrationTest {
         }
     }
 
+    /** Phones on 0.3.5 and 0.3.6 have version 4: payments to make and what pays them stay, and Binance checks can be saved. */
+    @Test
+    fun `an update from version 4 keeps payments to make and adds Binance balance checks`() = runBlocking {
+        val name = "migration-test-4.db"
+        context.deleteDatabase(name)
+        val file = context.getDatabasePath(name).apply { parentFile?.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            createFromSchema(db, version = 4)
+            db.insertOrThrow("wallets", null, ContentValues().apply {
+                put("type", "IM_BANK")
+                put("currency", "RWF")
+                put("display_name", "I&M Bank")
+                put("enabled", 1)
+            })
+            db.insertOrThrow("planned_payments", null, ContentValues().apply {
+                put("name", "School fees")
+                put("amount_minor", 450_000)
+                put("currency", "RWF")
+                put("monthly", 0)
+                put("created_at", 1_766_300_000_000)
+                put("utc_offset_seconds", 7_200)
+            })
+            db.insertOrThrow("transactions", null, ContentValues().apply {
+                put("wallet_id", 1)
+                put("direction", "DEBIT")
+                put("kind", "EXPENSE")
+                put("amount_minor", 450_000)
+                put("currency", "RWF")
+                put("fee_minor", 0)
+                put("occurred_at", 1_766_300_000_000)
+                put("utc_offset_seconds", 7_200)
+                put("source", "EMAIL")
+                put("template", "IMBANK_EMAIL_ALERT")
+                put("dedup_key", "im:tx:4")
+                put("status", "ACTIVE")
+                put("created_at", 1_766_300_000_000)
+                put("planned_payment_id", 1)
+            })
+        }
+
+        val room = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
+        try {
+            val tx = room.transactions().allActive().single()
+            assertEquals(1L, tx.plannedPaymentId)
+            assertNull(tx.conversionId)
+            assertEquals("School fees", room.plannedPayments().all().single().name)
+            // Saved without its details: the next Gmail check fills it in.
+            assertEquals(1_766_300_000_000L, room.transactions().oldestAlertMissingDetails())
+            assertTrue(room.balanceChecks().all().isEmpty())
+            room.balanceChecks().insert(
+                BalanceCheckEntity(wallet = Wallet.BINANCE, currency = "USDT", balanceMinor = 301_420_000, checkedAt = 1, utcOffsetSeconds = 7_200, createdAt = 1),
+            )
+            assertEquals(301_420_000L, room.balanceChecks().all().single().balanceMinor)
+        } finally {
+            room.close()
+            context.deleteDatabase(name)
+        }
+    }
+
     /** Creates the tables exactly as the app at [version] did, from Room's exported schema. */
     private fun createFromSchema(db: SQLiteDatabase, version: Int) {
         val schema = JSONObject(File("schemas/${AppDatabase::class.java.name}/$version.json").readText())

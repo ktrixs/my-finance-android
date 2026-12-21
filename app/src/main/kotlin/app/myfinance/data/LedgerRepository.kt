@@ -57,6 +57,9 @@ class LedgerRepository @Inject constructor(
 
     val transactions: Flow<List<TransactionEntity>> = transactionDao.observeAll()
 
+    /** I&M alerts saved without their details, which the next Gmail check fills in. */
+    val alertsMissingDetails: Flow<Int> = transactionDao.observeAlertsMissingDetails()
+
     fun transaction(id: Long): Flow<TransactionEntity?> = transactionDao.observe(id)
 
     val walletSummaries: Flow<List<WalletSummary>> = combine(
@@ -94,6 +97,15 @@ class LedgerRepository @Inject constructor(
         walletDao.setEnabled(type, shown)
         if (type == Wallet.MOMO) walletDao.setEnabled(Wallet.MOMO_ADVANCE, shown)
     }
+
+    /** Makes sure the wallet row exists (and is shown), for a first Binance balance check. */
+    suspend fun ensureWallet(type: Wallet, currency: String) {
+        ingestor.walletId(type, currency)
+        walletDao.setEnabled(type, true)
+    }
+
+    /** Which kind of account a wallet row is. */
+    suspend fun walletOf(walletId: Long): Wallet? = walletDao.all().firstOrNull { it.id == walletId }?.type
 
     suspend fun addManual(entry: ManualEntry, nowMs: Long = System.currentTimeMillis()): Long {
         val walletId = ingestor.walletId(entry.wallet, entry.currency)
