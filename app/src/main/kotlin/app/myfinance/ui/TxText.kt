@@ -1,6 +1,10 @@
 package app.myfinance.ui
 
+import app.myfinance.data.LedgerRow
 import app.myfinance.data.db.TransactionEntity
+import app.myfinance.insights.Categories
+import app.myfinance.insights.CategorySource
+import app.myfinance.insights.CategoryType
 import app.myfinance.insights.Names
 import app.myfinance.parser.Direction
 import app.myfinance.parser.SourceChannel
@@ -10,6 +14,48 @@ import app.myfinance.parser.Wallet
 
 /** How a transaction is named on screen. */
 object TxText {
+    /** As [title], but your own money moving reads "To your MoMo", "From your I&M" and so on. */
+    fun title(row: LedgerRow): String = ownTransfer(row) ?: title(row.entity)
+
+    /**
+     * What your own money moving between your accounts did, or null when the row isn't that. Only
+     * transfers the app recognised by your name, never one you filed there yourself.
+     */
+    fun ownTransfer(row: LedgerRow): String? {
+        val c = row.categorized
+        if (c.category != Categories.TRANSFERS || c.source != CategorySource.AUTO) return null
+        val e = row.entity
+        if (e.counterparty.isNullOrBlank()) return null
+        val credit = e.direction == Direction.CREDIT
+        return when (e.template) {
+            Template.IMBANK_EMAIL_ALERT -> when {
+                e.kind == TxKind.REFUND -> "Transfer to your MoMo returned"
+                credit -> "From your MoMo"
+                else -> "To your MoMo"
+            }
+            Template.MOMO_RECEIVED, Template.MOMO_RECEIVED_WITH_SENDER_INFO ->
+                if (e.counterpartyBank == "IMBANK") "From your I&M" else "From your own account"
+            Template.MOMO_BANK_TRANSFER -> "To your I&M"
+            Template.MOMO_P2P_SENT -> "To your own number"
+            else -> null
+        }
+    }
+
+    /** The category as a list row shows it: "Transport (guess)" when the app guessed. */
+    fun categoryLabel(row: LedgerRow): String =
+        row.categorized.category.name + if (row.categorized.source == CategorySource.GUESS) " (guess)" else ""
+
+    /** What the transaction counts as, in words; a loan or your own money moving says so. */
+    fun kind(row: LedgerRow): String = when (row.categorized.category.type) {
+        CategoryType.LOAN -> "Loan"
+        CategoryType.TRANSFER -> if (row.entity.kind == TxKind.INTERNAL_TRANSFER || ownTransfer(row) != null) {
+            "Between your accounts"
+        } else {
+            "Not spending or income"
+        }
+        else -> kind(row.entity.kind)
+    }
+
     fun title(tx: TransactionEntity): String = when (tx.template) {
         Template.MOMO_CASH_OUT -> "Cash-out" + (tx.counterparty?.takeIf { it.isNotBlank() }?.let { " · " + Names.display(it) } ?: "")
         Template.MOMO_ADVANCE_USED -> "Overdraft used"

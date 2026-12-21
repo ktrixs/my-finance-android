@@ -89,7 +89,7 @@ object ActivityStateBuilder {
         if (words.isEmpty()) return true
         val e = row.entity
         val text = listOfNotNull(
-            TxText.title(e),
+            TxText.title(row),
             e.counterparty,
             e.description,
             e.note,

@@ -37,11 +37,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.myfinance.BuildConfig
+import app.myfinance.data.Money
+import app.myfinance.insights.Names
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.AppTopBar
@@ -102,6 +105,40 @@ fun SettingsScreen(
                 if (form.name != null && form.name != current.ownerName) {
                     Button(onClick = viewModel::saveName, enabled = !form.name.isNullOrBlank()) { Text("Save name") }
                 }
+                if (current.learnedNames.isNotEmpty()) {
+                    Text(
+                        "I&M's alerts call you " + current.learnedNames.joinToString(" or ") { Names.display(it) } +
+                            ", so money between I&M and your MoMo in that name is known too.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            var editingFares by remember { mutableStateOf(false) }
+            SectionCard("Guesses") {
+                SwitchRow(
+                    "Guess transport fares",
+                    "MoMo payments to people from ${Money.format(current.fareMinMinor, "RWF")} to " +
+                        "${Money.format(current.fareMaxMinor, "RWF")} go under Transport, marked as a guess. " +
+                        "Friends who also send you money are left out.",
+                    current.fareGuess,
+                    viewModel::setFareGuess,
+                )
+                if (current.fareGuess) {
+                    OutlinedButton(onClick = { editingFares = true }) { Text("Change the amounts") }
+                }
+            }
+            if (editingFares) {
+                FareRangeDialog(
+                    current.fareMinMinor,
+                    current.fareMaxMinor,
+                    onDismiss = { editingFares = false },
+                    onSave = { min, max ->
+                        editingFares = false
+                        viewModel.setFareRange(min, max)
+                    },
+                )
             }
 
             SectionCard("Categories and budgets") {
@@ -249,6 +286,48 @@ private fun ChangePinDialog(message: String?, onDismiss: () -> Unit, onSave: (St
         confirmButton = {
             TextButton(onClick = { onSave(old.text.toString(), new.text.toString(), confirm.text.toString()) }) { Text("Save") }
         },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** The smallest and largest payment the fare guess covers, in RWF. */
+@Composable
+private fun FareRangeDialog(minMinor: Long, maxMinor: Long, onDismiss: () -> Unit, onSave: (Long, Long) -> Unit) {
+    var from by remember { mutableStateOf(minMinor.toString()) }
+    var to by remember { mutableStateOf(maxMinor.toString()) }
+    val min = from.filter(Char::isDigit).toLongOrNull()
+    val max = to.filter(Char::isDigit).toLongOrNull()
+    val valid = min != null && max != null && min in 1..max && max <= 100_000
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Transport fares") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Payments to people between these amounts are guessed to be fares. You can change any guess.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = from,
+                    onValueChange = { from = it.take(7) },
+                    label = { Text("From, RWF") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = to,
+                    onValueChange = { to = it.take(7) },
+                    label = { Text("To, RWF") },
+                    singleLine = true,
+                    isError = !valid,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { if (min != null && max != null) onSave(min, max) }, enabled = valid) { Text("Save") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

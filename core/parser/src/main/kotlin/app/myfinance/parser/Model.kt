@@ -133,6 +133,8 @@ data class ParsedTransaction(
     val token: String? = null,
     /** Overdraft still available after this transaction, as a MoMoAdvance message states it. */
     val overdraftAvailable: BigDecimal? = null,
+    /** The account holder's name as the bank's greeting writes it (I&M alerts), so the app can learn yours. */
+    val accountHolder: String? = null,
 )
 
 sealed interface ParseResult {

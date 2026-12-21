@@ -78,10 +78,10 @@ fun LedgerRow.toItem(today: LocalDate? = null): TxItem {
     val e = entity
     val moneyIn = e.direction == Direction.CREDIT
     val whenText = if (today != null) Format.rowTime(e.occurredAt, e.utcOffsetSeconds, today) else Format.time(e.occurredAt, e.utcOffsetSeconds)
-    val subtitle = "${categorized.category.name} · ${wallet.displayName}"
+    val subtitle = "${TxText.categoryLabel(this)} · ${wallet.displayName}"
     return TxItem(
         id = e.id,
-        title = TxText.title(e),
+        title = TxText.title(this),
         subtitle = subtitle,
         category = categorized.category,
         signedMinor = if (moneyIn) e.amountMinor else -e.amountMinor,

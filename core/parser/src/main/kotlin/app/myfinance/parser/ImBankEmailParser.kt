@@ -67,7 +67,8 @@ class ImBankEmailParser : MessageParser {
         val reference = fields["transaction reference"]?.let(ParseUtils::normalizeSpaces)?.ifEmpty { null }
         val amount = ParseUtils.amount(amountText)
         val description = fields["description"]?.let(ParseUtils::normalizeSpaces)?.ifEmpty { null }
-        val meaning = describe(direction, description, context)
+        val holder = accountHolder(text)
+        val meaning = describe(direction, description, context, holder)
 
         return ParseResult.Parsed(
             ParsedTransaction(
@@ -90,8 +91,19 @@ class ImBankEmailParser : MessageParser {
                 accountMasked = fields["account"],
                 branch = fields["branch"],
                 valueDate = valueDate,
+                accountHolder = holder,
             ),
         )
+    }
+
+    /**
+     * The account holder's name from the greeting ("Dear MUGISHA JEAN, this alert was generated..."),
+     * written surname-first. Generic greetings ("Dear Customer") give null.
+     */
+    private fun accountHolder(text: String): String? {
+        val name = GREETING.find(text)?.groupValues?.get(1)?.let(ParseUtils::normalizeSpaces) ?: return null
+        val words = name.uppercase(Locale.ROOT).split(' ')
+        return name.takeIf { words.size >= 2 && words.none { it in GENERIC_GREETING_WORDS } }
     }
 
     /**
@@ -125,8 +137,13 @@ class ImBankEmailParser : MessageParser {
         val linkedExternalId: String? = null,
     )
 
-    /** Reads the Description line: eKash transfers to and from MoMo, reversals, payroll credits. */
-    private fun describe(direction: Direction, description: String?, context: ParserContext): Meaning {
+    /**
+     * Reads the Description line: eKash transfers to and from MoMo, reversals, payroll credits. An eKash
+     * transfer that names you (as you typed your name, or as the greeting writes it) is your own money
+     * moving between I&M and your MoMo.
+     */
+    private fun describe(direction: Direction, description: String?, context: ParserContext, holder: String?): Meaning {
+        fun isOwner(name: String) = ParseUtils.isOwnerName(name, context.ownerName) || ParseUtils.isOwnerName(name, holder)
         val default = Meaning(if (direction == Direction.DEBIT) TxKind.EXPENSE else TxKind.INCOME, description)
         if (description == null) return default
 
@@ -142,7 +159,7 @@ class ImBankEmailParser : MessageParser {
         if (direction == Direction.DEBIT) {
             EKASH_OUT.matchEntire(description)?.let { m ->
                 val raw = m.groupValues[1].trim()
-                val toSelf = ParseUtils.isOwnerName(raw, context.ownerName)
+                val toSelf = isOwner(raw)
                 return Meaning(
                     kind = if (toSelf) TxKind.INTERNAL_TRANSFER else TxKind.EXPENSE,
                     counterparty = stripTrailingCode(raw),
@@ -156,7 +173,7 @@ class ImBankEmailParser : MessageParser {
         EKASH_IN.matchEntire(description)?.let { m ->
             val ref = m.groupValues[1]
             val name = m.groupValues[2].trim()
-            val fromSelf = ParseUtils.isOwnerName(name, context.ownerName)
+            val fromSelf = isOwner(name)
             val momoTxId = MOMO_TX_ID.matches(ref)
             return Meaning(
                 kind = if (fromSelf) TxKind.INTERNAL_TRANSFER else TxKind.INCOME,
@@ -237,6 +254,12 @@ class ImBankEmailParser : MessageParser {
 
         /** Payroll credits such as "17 261218 December 2026 Pay/ACME LTD". */
         val PAYER_AFTER_SLASH = Regex(""".+/\s*([^/]*[A-Za-z][^/]*)""")
+
+        /** "Dear MUGISHA JEAN, this alert was generated to notify you..." */
+        val GREETING = Regex("""\bDear\s+([A-Za-z][A-Za-z .'&-]{1,80}?)\s*,""", OPT)
+
+        /** Words that make a greeting generic rather than a name. */
+        val GENERIC_GREETING_WORDS = setOf("CUSTOMER", "CLIENT", "VALUED", "ESTEEMED", "SIR", "MADAM", "SIR/MADAM", "ACCOUNT", "HOLDER")
 
         /** MoMo transaction ids are all digits (11 so far). */
         val MOMO_TX_ID = Regex("""\d{8,}""")

@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.myfinance.insights.CategorizerSettings
+import app.myfinance.insights.Names
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -30,7 +32,19 @@ data class AppSettings(
     val budgetAlerts: Boolean = true,
     /** Hide balances on the home screen, for when someone is looking over your shoulder. */
     val hideAmounts: Boolean = false,
-)
+    /** The names I&M's alerts greet you by, so your own transfers are known even if you didn't type your name. */
+    val learnedNames: Set<String> = emptySet(),
+    /** Guess that small payments to people are transport fares. */
+    val fareGuess: Boolean = true,
+    val fareMinMinor: Long = CategorizerSettings.DEFAULT_FARES.first,
+    val fareMaxMinor: Long = CategorizerSettings.DEFAULT_FARES.last,
+) {
+    /** What sorting transactions needs from your settings. */
+    fun categorizerSettings() = CategorizerSettings(
+        ownerNames = (listOf(ownerName) + learnedNames).filter { it.isNotBlank() }.distinct(),
+        fareRangeMinor = if (fareGuess) fareMinMinor..fareMaxMinor else null,
+    )
+}
 
 @Singleton
 class SettingsRepository @Inject constructor(@ApplicationContext private val context: Context) {
@@ -45,6 +59,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val BUDGET_ALERTS = booleanPreferencesKey("budget_alerts")
         val BUDGET_ALERTS_SENT = stringSetPreferencesKey("budget_alerts_sent")
         val HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts")
+        val LEARNED_NAMES = stringSetPreferencesKey("learned_names")
+        val FARE_GUESS = booleanPreferencesKey("fare_guess")
+        val FARE_MIN = longPreferencesKey("fare_min_minor")
+        val FARE_MAX = longPreferencesKey("fare_max_minor")
     }
 
     val settings: Flow<AppSettings> = context.settingsStore.data.map { it.toSettings() }
@@ -52,6 +70,22 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun current(): AppSettings = settings.first()
 
     suspend fun setOwnerName(name: String) = edit { it[Keys.OWNER_NAME] = name.trim() }
+
+    /** Remembers the name I&M's alerts greet you by, and fills in your name with it if you left that empty. */
+    suspend fun learnAccountHolder(name: String) = edit { prefs ->
+        val clean = name.trim()
+        if (clean.isNotEmpty()) {
+            prefs[Keys.LEARNED_NAMES] = prefs[Keys.LEARNED_NAMES].orEmpty() + clean
+            if (prefs[Keys.OWNER_NAME].isNullOrBlank()) prefs[Keys.OWNER_NAME] = Names.display(clean)
+        }
+    }
+
+    suspend fun setFareGuess(on: Boolean) = edit { it[Keys.FARE_GUESS] = on }
+
+    suspend fun setFareRange(minMinor: Long, maxMinor: Long) = edit {
+        it[Keys.FARE_MIN] = minOf(minMinor, maxMinor)
+        it[Keys.FARE_MAX] = maxOf(minMinor, maxMinor)
+    }
 
     suspend fun setOnboarded() = edit { it[Keys.ONBOARDED] = true }
 
@@ -99,5 +133,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         imapLastError = this[Keys.IMAP_LAST_ERROR],
         budgetAlerts = this[Keys.BUDGET_ALERTS] ?: true,
         hideAmounts = this[Keys.HIDE_AMOUNTS] ?: false,
+        learnedNames = this[Keys.LEARNED_NAMES].orEmpty(),
+        fareGuess = this[Keys.FARE_GUESS] ?: true,
+        fareMinMinor = this[Keys.FARE_MIN] ?: CategorizerSettings.DEFAULT_FARES.first,
+        fareMaxMinor = this[Keys.FARE_MAX] ?: CategorizerSettings.DEFAULT_FARES.last,
     )
 }

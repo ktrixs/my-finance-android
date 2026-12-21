@@ -66,7 +66,8 @@ class MessageIngestor @Inject constructor(
         nowMs: Long = System.currentTimeMillis(),
         checkBudgets: Boolean = true,
     ): IngestOutcome {
-        val context = ParserContext(ownerName = settings.current().ownerName.ifBlank { null })
+        val current = settings.current()
+        val context = ParserContext(ownerName = current.ownerName.ifBlank { current.learnedNames.firstOrNull() })
         // A layout that trips a parser goes to review instead of stopping a whole import or sync.
         val result = try {
             engine.parse(message, context)
@@ -77,6 +78,8 @@ class MessageIngestor @Inject constructor(
         return when (result) {
             is ParseResult.Parsed -> {
                 val tx = result.transaction
+                // I&M's greeting names the account holder: you. Remembered so your own transfers are known.
+                tx.accountHolder?.let { if (it !in current.learnedNames) settings.learnAccountHolder(it) }
                 val walletId = walletId(tx.wallet, tx.currency)
                 val id = transactions.insert(TransactionMapper.toEntity(tx, walletId, message.channel, nowMs))
                 if (id == -1L) {

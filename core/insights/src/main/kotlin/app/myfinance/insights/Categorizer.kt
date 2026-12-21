@@ -10,7 +10,7 @@ enum class CategorySource {
     /** You picked it for this transaction. */
     YOU,
 
-    /** A "use this every time" rule you made for this payee. */
+    /** A "use this every time" rule you made for this payee, or for a person you lend to. */
     RULE,
 
     /** The app knew it from the message (cash-out, airtime, a supermarket...). */
@@ -21,6 +21,9 @@ enum class CategorySource {
 
     /** Money to or from someone you have an open loan with, small enough to be paying it back. */
     LOAN,
+
+    /** The app's guess from the amount and who it went to: a small payment to a person is a moto fare. */
+    GUESS,
 }
 
 data class Categorized(
@@ -31,26 +34,104 @@ data class Categorized(
     val matchKey: String?,
 )
 
+/** What the app knows besides your rules: your name, and which guesses it may make. */
+data class CategorizerSettings(
+    /**
+     * Your name as you typed it and as I&M's alerts greet you. Money between I&M and MoMo that names
+     * you is your own money moving: neither spending nor income.
+     */
+    val ownerNames: List<String> = emptyList(),
+    /** Payments to people in this range (RWF) are guessed to be transport fares. Null: no guessing. */
+    val fareRangeMinor: LongRange? = DEFAULT_FARES,
+) {
+    companion object {
+        /** What a moto ride costs, 500 to 3,000 RWF. */
+        val DEFAULT_FARES = 500L..3_000L
+    }
+}
+
 /**
- * Picks each transaction's category: your choice for that transaction first, then your rule for
- * the payee, then what the app can tell from the message.
+ * Picks each transaction's category: your choice for that transaction first, then your rule for the
+ * payee, then your own money moving, then your rule for a person however their name is spelled, then
+ * what the app can tell from the message, and last its guesses.
  */
-class Categorizer(private val rules: Map<String, String> = emptyMap()) {
+class Categorizer(
+    rules: Map<String, String> = emptyMap(),
+    private val settings: CategorizerSettings = CategorizerSettings(),
+    /** Everything saved, so the fare guess can leave out people who are clearly not moto riders. */
+    history: List<Txn> = emptyList(),
+) {
+    private val payeeRules = rules.filterKeys { PersonNames.nameOfRule(it) == null }
+    private val personRules = rules.mapNotNull { (key, category) -> PersonNames.nameOfRule(key)?.let { it to category } }
+    private val notRiders: List<String> by lazy { peopleNotRiders(history, settings.fareRangeMinor) }
+    private val riderCheck = HashMap<String, Boolean>()
+
     fun categorize(txn: Txn): Categorized {
         val key = MatchKeys.of(txn)
         Categories.byKey(txn.categoryOverride)?.let { return Categorized(txn, it, CategorySource.YOU, key) }
         if (key != null) {
-            Categories.byKey(rules[key])?.takeIf { fits(it, txn) }?.let {
+            Categories.byKey(payeeRules[key])?.takeIf { fits(it, txn) }?.let {
                 return Categorized(txn, it, CategorySource.RULE, key)
             }
         }
+        if (isOwnMoneyMoving(txn)) return Categorized(txn, Categories.TRANSFERS, CategorySource.AUTO, key)
+        personRule(txn)?.let { return Categorized(txn, it, CategorySource.RULE, key) }
         val (category, sure) = BuiltInRules.categorize(txn)
+        if (category == Categories.SENT_PEOPLE && isFare(txn)) {
+            return Categorized(txn, Categories.TRANSPORT, CategorySource.GUESS, key)
+        }
         return Categorized(txn, category, if (sure) CategorySource.AUTO else CategorySource.UNSORTED, key)
     }
 
     fun categorizeAll(txns: List<Txn>): List<Categorized> = txns.map(::categorize)
 
+    /**
+     * Money between your own accounts that names you: an I&M eKash transfer to or from your name (or
+     * its reversal), MoMo money received from or sent to your name, or a MoMo transfer to your name at
+     * I&M. The parser marks most of these when it knows your name; this also catches ones saved before
+     * it did.
+     */
+    private fun isOwnMoneyMoving(t: Txn): Boolean {
+        if (settings.ownerNames.isEmpty()) return false
+        val name = t.counterparty?.takeIf { it.isNotBlank() } ?: return false
+        val between = when (t.template) {
+            Template.IMBANK_EMAIL_ALERT, Template.MOMO_P2P_SENT -> true
+            Template.MOMO_RECEIVED, Template.MOMO_RECEIVED_WITH_SENDER_INFO -> true
+            Template.MOMO_BANK_TRANSFER -> t.counterpartyBank == null || t.counterpartyBank == IMBANK
+            else -> false
+        }
+        return between && settings.ownerNames.any { PersonNames.same(it, name) }
+    }
+
+    /** Your rule for a person (someone you lend to), whichever way the message spells their name. */
+    private fun personRule(t: Txn): Category? {
+        if (personRules.isEmpty() || t.template !in PERSON_TEMPLATES) return null
+        val name = t.counterparty?.takeIf { it.isNotBlank() } ?: return null
+        val categoryKey = personRules.firstOrNull { (person, _) -> PersonNames.same(person, name) }?.second ?: return null
+        return Categories.byKey(categoryKey)?.takeIf { fits(it, t) }
+    }
+
+    /**
+     * The fare guess: a MoMo transfer to a person, in the fare range, to someone who isn't clearly a
+     * friend. Someone who has sent you money, or got more than a fare from you, is not a moto rider.
+     */
+    private fun isFare(t: Txn): Boolean {
+        val range = settings.fareRangeMinor ?: return false
+        if (t.template != Template.MOMO_P2P_SENT || t.currency != "RWF" || t.amountMinor !in range) return false
+        val name = t.counterparty?.takeIf { it.isNotBlank() } ?: return true
+        val known = riderCheck.getOrPut(MatchKeys.normalize(name)) { notRiders.any { PersonNames.same(it, name) } }
+        return !known
+    }
+
     companion object {
+        private const val IMBANK = "IMBANK"
+
+        /** Layouts where the other side is a person: rules for a person apply to these only. */
+        private val PERSON_TEMPLATES = setOf(
+            Template.MOMO_P2P_SENT, Template.MOMO_RECEIVED, Template.MOMO_RECEIVED_WITH_SENDER_INFO,
+            Template.MOMO_BANK_TRANSFER, Template.IMBANK_EMAIL_ALERT, null,
+        )
+
         /**
          * A rule made from a payment applies to payments, one made from money received applies to
          * money received, so paying your landlord doesn't turn their transfers to you into rent.
@@ -60,6 +141,22 @@ class Categorizer(private val rules: Map<String, String> = emptyMap()) {
             CategoryType.TRANSFER, CategoryType.LOAN -> true
             CategoryType.SPENDING -> txn.direction == Direction.DEBIT || txn.kind == TxKind.REFUND
             CategoryType.INCOME -> txn.direction == Direction.CREDIT
+        }
+
+        /** People who have sent you money, or got more than a fare from you: friends, family, not moto riders. */
+        internal fun peopleNotRiders(history: List<Txn>, fares: LongRange?): List<String> {
+            if (fares == null) return emptyList()
+            return history.asSequence()
+                .filter { t ->
+                    when (t.direction) {
+                        Direction.CREDIT -> t.kind == TxKind.INCOME && t.template in PERSON_TEMPLATES
+                        Direction.DEBIT -> t.amountMinor > fares.last && t.currency == "RWF" &&
+                            (t.template == Template.MOMO_P2P_SENT || t.template == Template.IMBANK_EMAIL_ALERT)
+                    }
+                }
+                .mapNotNull { it.counterparty?.takeIf(String::isNotBlank) }
+                .distinctBy(MatchKeys::normalize)
+                .toList()
         }
     }
 }

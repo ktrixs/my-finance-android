@@ -113,9 +113,10 @@ object Loans {
         val events: List<Any> = (categorized + settlements).sortedWith(
             compareBy<Any>({ at(it) }, { (it as? Categorized)?.txn?.id ?: Long.MAX_VALUE }),
         )
+        val people = People()
         for (event in events) {
             if (event is LoanSettlement) {
-                val slot = event.personKey to event.currency
+                val slot = people.resolve(event.personKey) to event.currency
                 val before = balances[slot] ?: 0L
                 if (before == 0L) continue
                 val after = if (before > 0) maxOf(0L, before - event.amountMinor) else minOf(0L, before + event.amountMinor)
@@ -126,8 +127,9 @@ object Loans {
             }
             val c = event as Categorized
             val isLoan = c.category == Categories.LOANS
+            if (!isLoan && !mayRepay(c)) continue
             // A loan whose message names no one still counts, until you say who it was with.
-            val key = personKey(c.txn) ?: if (isLoan) UNNAMED else continue
+            val key = people.resolve(personKey(c.txn) ?: if (isLoan) UNNAMED else continue)
             val slot = key to c.txn.currency
             val before = balances[slot] ?: 0L
             val amount = c.txn.amountMinor
@@ -145,7 +147,10 @@ object Loans {
                 else -> LoanStep.LENT
             }
             balances[slot] = after
-            names[slot] = personName(c.txn)
+            people.register(key)
+            // The fullest spelling names the person: "Sandrine Uwera" rather than "Uwera S.".
+            val name = personName(c.txn)
+            if (name.length > (names[slot]?.length ?: 0)) names[slot] = name
             entries.getOrPut(slot) { mutableListOf() } += LoanEntry(c.txn.id, null, c.txn.at, step, amount, after, matched)
             if (matched) {
                 result[indexOf.getValue(c.txn.id)] = c.copy(category = Categories.LOANS, source = CategorySource.LOAN)
@@ -165,13 +170,18 @@ object Loans {
         return LoanBook(result, accounts)
     }
 
+    /** Money to or from a person that the app filed on its own: it may be someone paying a loan back. */
+    private fun mayRepay(c: Categorized): Boolean =
+        (c.source == CategorySource.AUTO || c.source == CategorySource.UNSORTED) &&
+            (c.category == Categories.FROM_PEOPLE || c.category == Categories.SENT_PEOPLE) &&
+            c.txn.kind != TxKind.REFUND && c.txn.kind != TxKind.INTERNAL_TRANSFER
+
     /**
      * Whether a payment the app filed on its own is someone paying back: money from a person who
      * owes you, or money to a person you owe, no more than what is open.
      */
     private fun repays(c: Categorized, before: Long): Boolean {
-        if (c.source != CategorySource.AUTO && c.source != CategorySource.UNSORTED) return false
-        if (c.txn.kind == TxKind.REFUND || c.txn.kind == TxKind.INTERNAL_TRANSFER) return false
+        if (!mayRepay(c)) return false
         val allowance = if (c.txn.currency == "RWF") RWF_ALLOWANCE else 0L
         val amount = c.txn.amountMinor
         return when (c.txn.direction) {
@@ -179,6 +189,26 @@ object Loans {
             Direction.DEBIT -> c.category == Categories.SENT_PEOPLE && before < 0 && amount <= -before + allowance
         }
     }
+
+    /**
+     * One key per person, however MoMo and I&M spell the name ("SANDRINE UWERA", "UWERA S."): a spelling
+     * that names someone you already have a loan with uses that loan's key.
+     */
+    private class People {
+        private val withLoans = LinkedHashSet<String>()
+
+        fun resolve(key: String): String {
+            if (key in withLoans || !key.startsWith(NAME_KEY)) return key
+            val name = key.removePrefix(NAME_KEY)
+            return withLoans.firstOrNull { it.startsWith(NAME_KEY) && PersonNames.same(it.removePrefix(NAME_KEY), name) } ?: key
+        }
+
+        fun register(key: String) {
+            withLoans += key
+        }
+    }
+
+    private const val NAME_KEY = "n:"
 
     private fun at(event: Any): LocalDateTime = when (event) {
         is Categorized -> event.txn.at

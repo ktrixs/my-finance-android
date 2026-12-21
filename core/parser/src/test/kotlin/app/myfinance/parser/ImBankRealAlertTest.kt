@@ -235,12 +235,57 @@ class ImBankRealAlertTest {
     }
 
     @Test
-    fun `without an owner name, money from yourself counts as income`() {
+    fun `without a typed name, the greeting's name still marks money from yourself as a transfer`() {
         val tx = parse(
             Alert("Credit", "EKASH 32602282630 FROM JEAN MUGISHA", "280,000", "14-12-2026", "08:46", "285,555"),
             receivedAt = "2026-12-14T06:47:11Z",
             context = ParserContext(ownerName = null),
         )
+        assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
+        assertEquals(Wallet.MOMO, tx.counterpartyWallet)
+        assertEquals("MUGISHA JEAN", tx.accountHolder)
+    }
+
+    @Test
+    fun `without a typed name, money sent to your own name goes to your MoMo`() {
+        val tx = parse(
+            Alert("Debit", "MB EKASH TO JEAN MUGISHA PFZ", "50,000", "19-12-2026", "11:07", "30,600"),
+            receivedAt = "2026-12-19T09:07:40Z",
+            context = ParserContext(ownerName = null),
+        )
+        assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
+        assertEquals(Wallet.MOMO, tx.counterpartyWallet)
+        assertEquals("JEAN MUGISHA", tx.counterparty)
+    }
+
+    @Test
+    fun `money sent to someone else stays spending`() {
+        val tx = parse(
+            Alert("Debit", "MB EKASH TO ANGEL RUSARO PAY", "12,000", "19-12-2026", "11:07", "30,600"),
+            receivedAt = "2026-12-19T09:07:40Z",
+            context = ParserContext(ownerName = null),
+        )
+        assertEquals(TxKind.EXPENSE, tx.kind)
+        assertNull(tx.counterpartyWallet)
+        assertEquals("ANGEL RUSARO", tx.counterparty)
+    }
+
+    @Test
+    fun `a generic greeting names no one`() {
+        val body = html(Alert("Credit", "EKASH 32602282630 FROM JEAN MUGISHA", "280,000", "14-12-2026", "08:46", "285,555"))
+            .replace("MUGISHA JEAN", "Valued Customer")
+        val result = engine.parse(
+            RawMessage(
+                channel = SourceChannel.EMAIL,
+                body = body,
+                sender = "iMbanking@imbank.co.rw",
+                subject = "IMBank RW Transaction Alert [Credit: 280,000 RWF]",
+                receivedAt = OffsetDateTime.parse("2026-12-14T06:47:11Z"),
+            ),
+            ParserContext(ownerName = null),
+        )
+        val tx = assertInstanceOf(ParseResult.Parsed::class.java, result).transaction
+        assertNull(tx.accountHolder)
         assertEquals(TxKind.INCOME, tx.kind)
     }
 

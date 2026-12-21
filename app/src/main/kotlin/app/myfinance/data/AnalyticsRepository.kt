@@ -10,17 +10,21 @@ import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletDao
 import app.myfinance.data.db.WalletEntity
+import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.di.ApplicationScope
 import app.myfinance.insights.BalancePoint
 import app.myfinance.insights.Budget
+import app.myfinance.insights.Categories
 import app.myfinance.insights.Categorized
 import app.myfinance.insights.Categorizer
+import app.myfinance.insights.CategorizerSettings
 import app.myfinance.insights.LoanBook
 import app.myfinance.insights.LoanSettlement
 import app.myfinance.insights.Loans
 import app.myfinance.insights.Names
 import app.myfinance.insights.OverdraftState
 import app.myfinance.insights.OverdraftTracker
+import app.myfinance.insights.PersonNames
 import app.myfinance.insights.Txn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +32,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -61,6 +66,7 @@ class AnalyticsRepository @Inject constructor(
     private val ruleDao: CategoryRuleDao,
     private val budgetDao: BudgetDao,
     private val settlementDao: LoanSettlementDao,
+    private val settingsRepository: SettingsRepository,
     @ApplicationScope scope: CoroutineScope,
 ) {
     /** Newest first. Null until the first read finishes. Wallets you hid are left out. */
@@ -69,7 +75,8 @@ class AnalyticsRepository @Inject constructor(
         walletDao.observeAll(),
         ruleDao.observeAll(),
         settlementDao.observeAll(),
-    ) { txs, wallets, rules, settlements -> build(txs, wallets, rules, settlements) }
+        settingsRepository.settings.map { it.categorizerSettings() }.distinctUntilChanged(),
+    ) { txs, wallets, rules, settlements, settings -> build(txs, wallets, rules, settlements, settings) }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.WhileSubscribed(30_000), null)
 
@@ -78,7 +85,13 @@ class AnalyticsRepository @Inject constructor(
     val rules: Flow<List<CategoryRuleEntity>> = ruleDao.observeAll()
 
     /** A one-off read, for work done outside the screens (budget alerts). */
-    suspend fun snapshot(): Ledger = build(transactionDao.allActive(), walletDao.all(), ruleDao.all(), settlementDao.all())
+    suspend fun snapshot(): Ledger = build(
+        transactionDao.allActive(),
+        walletDao.all(),
+        ruleDao.all(),
+        settlementDao.all(),
+        settingsRepository.current().categorizerSettings(),
+    )
 
     suspend fun budgetsNow(): List<Budget> = budgetDao.all().map(::toBudget)
 
@@ -102,6 +115,25 @@ class AnalyticsRepository @Inject constructor(
         ruleDao.upsert(CategoryRuleEntity(matchKey, categoryKey, label, nowMs))
 
     suspend fun removeRule(matchKey: String) = ruleDao.delete(matchKey)
+
+    /**
+     * Makes everything to and from [name] a loan, however MoMo or I&M spells the name. Rules for one
+     * spelling of the same person are dropped, so they don't keep some payments out of Loans.
+     */
+    suspend fun addLendPerson(name: String, nowMs: Long = System.currentTimeMillis()) {
+        val clean = name.trim().ifEmpty { return }
+        ruleDao.all()
+            .filter { rule -> rule.matchKey.startsWith("n:") && PersonNames.same(rule.matchKey.removePrefix("n:"), clean) }
+            .forEach { ruleDao.delete(it.matchKey) }
+        ruleDao.upsert(CategoryRuleEntity(PersonNames.ruleKey(clean), Categories.LOANS.key, Names.display(clean), nowMs))
+    }
+
+    /** Stops treating everything to and from [name] as a loan (every rule for that person goes). */
+    suspend fun removeLendPerson(name: String) {
+        ruleDao.all()
+            .filter { rule -> PersonNames.nameOfRule(rule.matchKey)?.let { PersonNames.same(it, name) } == true }
+            .forEach { ruleDao.delete(it.matchKey) }
+    }
 
     suspend fun setNote(id: Long, note: String?) = transactionDao.setNote(id, note?.trim()?.ifEmpty { null })
 
@@ -141,13 +173,15 @@ class AnalyticsRepository @Inject constructor(
             wallets: List<WalletEntity>,
             rules: List<CategoryRuleEntity>,
             settlements: List<LoanSettlementEntity> = emptyList(),
+            settings: CategorizerSettings = CategorizerSettings(),
         ): Ledger {
             val walletById = wallets.associateBy { it.id }
-            val categorizer = Categorizer(rules.associate { it.matchKey to it.categoryKey })
-            val first = txs.mapNotNull { e ->
+            val shown = txs.mapNotNull { e ->
                 val wallet = walletById[e.walletId]?.takeIf { it.enabled } ?: return@mapNotNull null
-                LedgerRow(e, wallet, categorizer.categorize(toTxn(e, wallet)))
+                Triple(e, wallet, toTxn(e, wallet))
             }
+            val categorizer = Categorizer(rules.associate { it.matchKey to it.categoryKey }, settings, shown.map { it.third })
+            val first = shown.map { (e, wallet, txn) -> LedgerRow(e, wallet, categorizer.categorize(txn)) }
             // Loans may re-file repayments, so they are worked out before anything is added up.
             val loans = Loans.build(first.map { it.categorized }, settlements.map(::toSettlement))
             val rows = first.mapIndexed { i, row -> row.copy(categorized = loans.categorized[i]) }

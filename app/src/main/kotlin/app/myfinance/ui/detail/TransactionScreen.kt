@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,10 +51,12 @@ import app.myfinance.data.LedgerRow
 import app.myfinance.data.Money
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletEntity
+import app.myfinance.insights.Categories
 import app.myfinance.insights.Category
 import app.myfinance.insights.CategoryType
 import app.myfinance.insights.Hue
 import app.myfinance.insights.LoanAccount
+import app.myfinance.insights.PersonNames
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Template
 import app.myfinance.ui.Format
@@ -89,6 +92,11 @@ data class TransactionDetail(
     val loan: LoanAccount? = null,
     /** People you have loans with, to pick from when naming who a loan is with. */
     val loanPeople: List<String> = emptyList(),
+    /**
+     * For a payment to or from a person: whether everything with them is a loan (someone you lend to).
+     * Null when the other side isn't a person.
+     */
+    val alwaysLoan: Boolean? = null,
 )
 
 @HiltViewModel
@@ -99,17 +107,39 @@ class TransactionViewModel @Inject constructor(
 ) : ViewModel() {
     private val id: Long = checkNotNull(savedState.get<Long>("id"))
 
-    val detail: StateFlow<TransactionDetail?> = combine(ledger.transaction(id), ledger.wallets, analytics.ledger) { tx, wallets, book ->
-        tx?.let {
-            TransactionDetail(
-                tx = it,
-                wallet = wallets.firstOrNull { w -> w.id == it.walletId },
-                row = book?.rows?.firstOrNull { r -> r.id == it.id },
-                loan = book?.loans?.accountFor(it.id),
-                loanPeople = book?.loans?.accounts.orEmpty().sortedByDescending { a -> a.lastAt }.map { a -> a.name }.distinct(),
-            )
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val detail: StateFlow<TransactionDetail?> =
+        combine(ledger.transaction(id), ledger.wallets, analytics.ledger, analytics.rules) { tx, wallets, book, rules ->
+            tx?.let {
+                val person = personName(it)
+                TransactionDetail(
+                    tx = it,
+                    wallet = wallets.firstOrNull { w -> w.id == it.walletId },
+                    row = book?.rows?.firstOrNull { r -> r.id == it.id },
+                    loan = book?.loans?.accountFor(it.id),
+                    loanPeople = book?.loans?.accounts.orEmpty().sortedByDescending { a -> a.lastAt }.map { a -> a.name }.distinct(),
+                    alwaysLoan = person?.let { name ->
+                        rules.any { r -> r.categoryKey == Categories.LOANS.key && PersonNames.nameOfRule(r.matchKey)?.let { n -> PersonNames.same(n, name) } == true }
+                    },
+                )
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Everything to and from this payment's person is a loan, or no longer is. */
+    fun setAlwaysLoan(on: Boolean) {
+        val name = detail.value?.tx?.let(::personName) ?: return
+        viewModelScope.launch { if (on) analytics.addLendPerson(name) else analytics.removeLendPerson(name) }
+    }
+
+    private companion object {
+        val PERSON_TEMPLATES = setOf(
+            Template.MOMO_P2P_SENT, Template.MOMO_RECEIVED, Template.MOMO_RECEIVED_WITH_SENDER_INFO,
+            Template.MOMO_BANK_TRANSFER, Template.IMBANK_EMAIL_ALERT,
+        )
+
+        /** The person on the other side, when it's a transfer between people. */
+        fun personName(tx: TransactionEntity): String? =
+            tx.counterparty?.takeIf { tx.template in PERSON_TEMPLATES && PersonNames.words(it).size >= 2 }
+    }
 
     fun setCategory(category: Category, everyTime: Boolean) {
         val row = detail.value?.row ?: return
@@ -143,6 +173,7 @@ fun TransactionScreen(onBack: () -> Unit, onOpenLoans: () -> Unit, viewModel: Tr
         onRemove = { viewModel.remove(onBack) },
         onLoanWith = viewModel::setLoanWith,
         onOpenLoans = onOpenLoans,
+        onAlwaysLoan = viewModel::setAlwaysLoan,
     )
 }
 
@@ -156,6 +187,7 @@ fun TransactionContent(
     onRemove: () -> Unit = {},
     onLoanWith: (String?) -> Unit = {},
     onOpenLoans: () -> Unit = {},
+    onAlwaysLoan: (Boolean) -> Unit = {},
     today: LocalDate = LocalDate.now(),
 ) {
     var confirmRemove by remember { mutableStateOf(false) }
@@ -185,7 +217,7 @@ fun TransactionContent(
             Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (category != null) CategoryAvatar(category, size = 64.dp) else HueAvatar(AppIcons.ReceiptLong, Hue.GRAY, size = 64.dp)
                 Spacer(Modifier.height(14.dp))
-                Text(TxText.title(tx), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                Text(row?.let(TxText::title) ?: TxText.title(tx), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(4.dp))
                 AmountText(
                     if (moneyIn) tx.amountMinor else -tx.amountMinor,
@@ -237,7 +269,14 @@ fun TransactionContent(
             }
 
             if (category?.type == CategoryType.LOAN && row != null) {
-                LoanCard(current.loan, row.categorized.txn.id, onOpenLoans = onOpenLoans, onRename = { namingLoan = true })
+                LoanCard(
+                    current.loan,
+                    row.categorized.txn.id,
+                    alwaysLoan = current.alwaysLoan.takeIf { tx.loanWith == null },
+                    onOpenLoans = onOpenLoans,
+                    onRename = { namingLoan = true },
+                    onAlwaysLoan = onAlwaysLoan,
+                )
             }
 
             AppCard(onClick = { editingNote = true }, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
@@ -261,7 +300,7 @@ fun TransactionContent(
                         val fields = buildList {
                             add("Account" to current.wallet?.displayName)
                             add("When" to Format.dateTime(tx.occurredAt, tx.utcOffsetSeconds))
-                            add("Kind" to if (category?.type == CategoryType.LOAN) "Loan" else TxText.kind(tx.kind))
+                            add("Kind" to (row?.let(TxText::kind) ?: TxText.kind(tx.kind)))
                             if (tx.feeMinor > 0) add("Fee" to Money.format(tx.feeMinor, tx.currency))
                             tx.balanceAfterMinor?.let { add("Balance after" to Money.format(it, tx.currency)) }
                             tx.overdraftAvailableMinor?.let { add("Overdraft still available" to Money.format(it, tx.currency)) }
@@ -359,9 +398,19 @@ private fun NoteDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
     )
 }
 
-/** Who a loan is with and where it stands. */
+/**
+ * Who a loan is with and where it stands. With [alwaysLoan] (a payment to or from a person), a switch
+ * makes everything with that person a loan.
+ */
 @Composable
-private fun LoanCard(loan: LoanAccount?, txnId: Long, onOpenLoans: () -> Unit, onRename: () -> Unit) {
+private fun LoanCard(
+    loan: LoanAccount?,
+    txnId: Long,
+    alwaysLoan: Boolean?,
+    onOpenLoans: () -> Unit,
+    onRename: () -> Unit,
+    onAlwaysLoan: (Boolean) -> Unit,
+) {
     val entry = loan?.entries?.firstOrNull { it.txnId == txnId }
     AppCard(onClick = onOpenLoans, contentPadding = PaddingValues(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -383,6 +432,22 @@ private fun LoanCard(loan: LoanAccount?, txnId: Long, onOpenLoans: () -> Unit, o
             }
             IconButton(onClick = onRename) {
                 Icon(AppIcons.Edit, contentDescription = "Change who this loan is with", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            }
+        }
+        if (alwaysLoan != null) {
+            // Lined up with the text above, past the avatar.
+            HorizontalDivider(Modifier.padding(start = 54.dp, top = 10.dp, end = 12.dp, bottom = 6.dp), color = AppTheme.colors.grid)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 54.dp, end = 8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Always a loan", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Everything to and from ${loan?.name ?: "them"}, past and future",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(checked = alwaysLoan, onCheckedChange = onAlwaysLoan)
             }
         }
     }

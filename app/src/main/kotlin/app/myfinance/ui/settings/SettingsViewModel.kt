@@ -70,6 +70,14 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setFareGuess(on: Boolean) {
+        viewModelScope.launch { settingsRepository.setFareGuess(on) }
+    }
+
+    fun setFareRange(minMinor: Long, maxMinor: Long) {
+        viewModelScope.launch { settingsRepository.setFareRange(minMinor, maxMinor) }
+    }
+
     fun setWalletShown(type: Wallet, shown: Boolean) {
         viewModelScope.launch { ledger.setWalletShown(type, shown) }
     }

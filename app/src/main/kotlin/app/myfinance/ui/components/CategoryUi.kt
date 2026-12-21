@@ -90,4 +90,5 @@ fun sourceText(source: CategorySource, payee: String?): String = when (source) {
     CategorySource.AUTO -> "Set automatically"
     CategorySource.UNSORTED -> "Not sorted yet"
     CategorySource.LOAN -> "Matched to an open loan"
+    CategorySource.GUESS -> "A guess: small payments to people are usually moto fares"
 }

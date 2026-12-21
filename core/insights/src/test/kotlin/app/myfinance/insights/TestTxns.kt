@@ -49,6 +49,9 @@ object TestTxns {
         loanWith = loanWith,
     )
 
-    fun categorize(vararg txns: Txn, rules: Map<String, String> = emptyMap()): List<Categorized> =
-        Categorizer(rules).categorizeAll(txns.toList())
+    fun categorize(
+        vararg txns: Txn,
+        rules: Map<String, String> = emptyMap(),
+        settings: CategorizerSettings = CategorizerSettings(),
+    ): List<Categorized> = Categorizer(rules, settings, txns.toList()).categorizeAll(txns.toList())
 }

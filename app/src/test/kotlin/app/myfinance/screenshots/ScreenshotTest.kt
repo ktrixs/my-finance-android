@@ -154,14 +154,37 @@ class ScreenshotTest {
         TransactionContent(TransactionDetail(row.entity, row.wallet, row, loans.accountFor(row.id), loans.accounts.map { it.name }), today = data.today)
     }
 
-    private fun loansState() = LoansStateBuilder.build(data.ledger)
+    /** A moto fare paid to a rider by MoMo transfer: the app guesses Transport. */
+    @Test fun transactionGuess() = shoot("06-transaction-guess") {
+        val row = data.ledger.rows.first { it.categorized.source == app.myfinance.insights.CategorySource.GUESS }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
+    }
+
+    /** Money moved from I&M to the owner's MoMo, saved before the app knew the owner's name. */
+    @Test fun transactionOwnTransfer() = shoot("06-transaction-own-transfer") {
+        val row = data.ledger.rows.last { it.entity.template == app.myfinance.parser.Template.IMBANK_EMAIL_ALERT && it.entity.counterparty == "SAMPLE OWNER" }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
+    }
+
+    /** A payment to someone the owner always lends to, with the "Always a loan" switch on. */
+    @Test fun transactionLendPerson() = shoot("06-transaction-lend-person") {
+        val row = data.ledger.rows.first { it.entity.counterparty == "UWERA SANDRINE" }
+        val loans = data.ledger.loans
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, loans.accountFor(row.id), loans.accounts.map { it.name }, alwaysLoan = true), today = data.today)
+    }
+
+    private fun loansState() = LoansStateBuilder.build(data.ledger, data.rules)
 
     @Test @Config(qualifiers = TALL)
-    fun loans() = shoot("09-loans") { LoansContent(loansState(), expandedKeys = setOf("n:PATRICK NSHUTI")) }
+    fun loans() = shoot("09-loans") { LoansContent(loansState(), expandedKeys = setOf("n:SANDRINE UWERA")) }
 
     @Test fun loansDark() = shoot("09-loans-dark", dark = true) { LoansContent(loansState()) }
 
     @Test fun loansEmpty() = shoot("09-loans-empty") { LoansContent(LoansUiState(loading = false)) }
+
+    @Test fun activityTransfers() = shoot("03-activity-between-accounts") {
+        ActivityContent(ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.MOVES, data.today), query = "")
+    }
 
     @Test fun sort() = shoot("07-sort") { SortContent(SortStateBuilder.build(data.ledger)) }
 

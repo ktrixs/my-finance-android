@@ -44,7 +44,9 @@ import app.myfinance.data.Ledger
 import app.myfinance.data.db.CategoryRuleEntity
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Category
+import app.myfinance.insights.CategorySource
 import app.myfinance.insights.CategoryType
+import app.myfinance.insights.PersonNames
 import app.myfinance.parser.Direction
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
@@ -67,7 +69,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /** "Everything to this payee is that category", with how many transactions it covers. */
-data class RuleUi(val rule: CategoryRuleEntity, val category: Category, val count: Int)
+/** A rule and how many transactions it files. [person] rules cover every spelling of someone's name. */
+data class RuleUi(val rule: CategoryRuleEntity, val category: Category, val count: Int, val person: Boolean = false)
 
 data class RulesUiState(val loading: Boolean = true, val rules: List<RuleUi> = emptyList())
 
@@ -78,7 +81,16 @@ object RulesStateBuilder {
             loading = false,
             rules = rules.mapNotNull { rule ->
                 val category = Categories.byKey(rule.categoryKey) ?: return@mapNotNull null
-                RuleUi(rule, category, counts[rule.matchKey] ?: 0)
+                val person = PersonNames.nameOfRule(rule.matchKey)
+                val count = if (person != null) {
+                    ledger.rows.count {
+                        it.categorized.source == CategorySource.RULE && it.categorized.category == category &&
+                            PersonNames.same(person, it.entity.counterparty)
+                    }
+                } else {
+                    counts[rule.matchKey] ?: 0
+                }
+                RuleUi(rule, category, count, person = person != null)
             },
         )
     }
@@ -159,7 +171,8 @@ fun RulesContent(
                                 Column(Modifier.weight(1f)) {
                                     Text(rule.rule.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
-                                        "${rule.category.name} · ${if (rule.count == 1) "1 transaction" else "${rule.count} transactions"}",
+                                        "${rule.category.name}${if (rule.person) " · to and from them" else ""} · " +
+                                            if (rule.count == 1) "1 transaction" else "${rule.count} transactions",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )

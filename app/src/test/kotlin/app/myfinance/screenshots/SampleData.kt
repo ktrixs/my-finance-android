@@ -7,6 +7,7 @@ import app.myfinance.data.db.CategoryRuleEntity
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletEntity
 import app.myfinance.insights.Budget
+import app.myfinance.insights.CategorizerSettings
 import app.myfinance.parser.Direction
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
@@ -35,6 +36,17 @@ object SampleData {
 
     val rules = listOf(
         CategoryRuleEntity("n:ERIC HABIMANA", "home_rent", "Eric Habimana", 0),
+        // Someone the owner often lends to: everything to and from her is a loan, however it's spelled.
+        CategoryRuleEntity("p:SANDRINE UWERA", "loans", "Sandrine Uwera", 0),
+    )
+
+    /** The owner's name as typed at setup; the bank's greeting writes it surname-first. */
+    val settings = CategorizerSettings(ownerNames = listOf("Sample Owner", "OWNER SAMPLE"))
+
+    /** Moto riders paid by MoMo transfer: one-off people the owner never hears from again. */
+    private val riders = listOf(
+        "JEAN BOSCO NIYONZIMA", "EMMANUEL HAKIZIMANA", "CLAUDE MUNYANEZA", "OLIVIER NSENGIYUMVA",
+        "INNOCENT TUYISENGE", "THEONESTE BIZIMANA", "FIDELE NDAYISABA", "JEAN PAUL HABIYAREMYE",
     )
 
     val budgets = listOf(
@@ -73,6 +85,7 @@ object SampleData {
             note: String? = null,
             categoryKey: String? = null,
             loanWith: String? = null,
+            counterpartyBank: String? = null,
         ) {
             val delta = if (direction == Direction.CREDIT) amount else -(amount + fee)
             val balance = when (wallet) {
@@ -100,7 +113,7 @@ object SampleData {
                 utcOffsetSeconds = offset.totalSeconds,
                 counterparty = counterparty,
                 counterpartyPhone = null,
-                counterpartyBank = null,
+                counterpartyBank = counterpartyBank,
                 counterpartyWallet = null,
                 description = description,
                 source = source,
@@ -138,8 +151,10 @@ object SampleData {
             if (d == 1 || d == 15) {
                 val amount = if (d == 1) 450_000L else 300_000L
                 val time = b.at(day, 8, 5)
-                b.add(3, Direction.DEBIT, TxKind.INTERNAL_TRANSFER, amount, time, Template.IMBANK_EMAIL_ALERT, counterparty = "SAMPLE OWNER", description = "MB EKASH TO SAMPLE OWNER", fee = 20, source = SourceChannel.EMAIL)
-                b.add(1, Direction.CREDIT, TxKind.INTERNAL_TRANSFER, amount, time.plusMinutes(1), Template.MOMO_RECEIVED_WITH_SENDER_INFO, counterparty = "SAMPLE OWNER", description = "IM Bank")
+                // Saved before the app knew the owner's name: read as own transfers when the ledger is built.
+                val known = day.monthValue >= 9
+                b.add(3, Direction.DEBIT, if (known) TxKind.INTERNAL_TRANSFER else TxKind.EXPENSE, amount, time, Template.IMBANK_EMAIL_ALERT, counterparty = "SAMPLE OWNER", description = "MB EKASH TO SAMPLE OWNER", fee = 20, source = SourceChannel.EMAIL)
+                b.add(1, Direction.CREDIT, if (known) TxKind.INTERNAL_TRANSFER else TxKind.INCOME, amount, time.plusMinutes(1), Template.MOMO_RECEIVED_WITH_SENDER_INFO, counterparty = "SAMPLE OWNER", description = "Sender:SAMPLE OWNER,AcctId:XXXXXXXX002,FSP:IM Bank", counterpartyBank = "IMBANK")
             }
             // Rent, by MoMo to the landlord (a rule files it under Rent & home).
             if (d == 2) b.send(day, "ERIC HABIMANA", 250_000)
@@ -153,8 +168,11 @@ object SampleData {
                 val base = if (day.monthValue == 12) 17_000 else 12_500
                 b.pay(day, if (day.dayOfWeek.value == 6) "Hillview Market" else "Fresh Corner", b.round(b.rnd(base - 5_000, base + 9_000), 100).toLong())
             }
-            // Getting around, most weekdays.
-            if (day.dayOfWeek.value <= 5 && b.rnd(0, 9) < 7) b.pay(day, "Swift Moto", b.round(b.rnd(800, 2_600), 100).toLong())
+            // Getting around, most weekdays: a moto paid by MoMo transfer to the rider, or by MoMoPay.
+            if (day.dayOfWeek.value <= 5 && b.rnd(0, 9) < 7) {
+                val fare = b.round(b.rnd(600, 2_600), 100).toLong()
+                if (b.rnd(0, 2) > 0) b.send(day, riders[b.rnd(0, riders.size - 1)], fare) else b.pay(day, "Swift Moto", fare)
+            }
             if (b.rnd(0, 29) == 0) b.pay(day, "City Cab Co", b.round(b.rnd(4_000, 9_000), 500).toLong())
             // Eating out, more often in December.
             val cafeOdds = if (day.monthValue == 12) 4 else 7
@@ -200,6 +218,18 @@ object SampleData {
             if (day == LocalDate.of(2026, 12, 10)) {
                 b.add(1, Direction.DEBIT, TxKind.EXPENSE, 10_000, b.at(day, 13, 30), Template.MOMO_P2P_SENT, counterparty = "GRACE INGABIRE", fee = 100)
             }
+            // Someone the owner often lends to, spelled three ways by MoMo and I&M.
+            if (day == LocalDate.of(2026, 10, 5)) b.send(day, "SANDRINE UWERA", 20_000)
+            if (day == LocalDate.of(2026, 10, 28)) {
+                b.add(1, Direction.CREDIT, TxKind.INCOME, 20_000, b.at(day, 18, 20), Template.MOMO_RECEIVED, counterparty = "Uwera S.")
+            }
+            if (day == LocalDate.of(2026, 11, 30)) b.send(day, "SANDRINE UWERA", 15_000)
+            if (day == LocalDate.of(2026, 12, 12)) {
+                b.add(1, Direction.CREDIT, TxKind.INCOME, 5_000, b.at(day, 19, 45), Template.MOMO_RECEIVED, counterparty = "SANDRINE UWERA")
+            }
+            if (day == LocalDate.of(2026, 12, 19)) {
+                b.add(3, Direction.DEBIT, TxKind.EXPENSE, 10_000, b.at(day, 10, 15), Template.IMBANK_EMAIL_ALERT, counterparty = "UWERA SANDRINE", description = "MB EKASH TO UWERA SANDRINE PAY", source = SourceChannel.EMAIL)
+            }
             // Binance, typed in by hand.
             if (d == 10) {
                 b.add(4, Direction.CREDIT, TxKind.INTERNAL_TRANSFER, 60_000_000, b.at(day, 20, 0), null, description = "Bought USDT", source = SourceChannel.MANUAL, currency = "USDT")
@@ -212,7 +242,7 @@ object SampleData {
         b.list.sortedWith(compareByDescending<TransactionEntity> { it.occurredAt }.thenByDescending { it.id })
     }
 
-    val ledger: Ledger by lazy { AnalyticsRepository.build(transactions, wallets, rules) }
+    val ledger: Ledger by lazy { AnalyticsRepository.build(transactions, wallets, rules, settings = settings) }
 
     val summaries: List<WalletSummary> by lazy {
         wallets.map { wallet ->
