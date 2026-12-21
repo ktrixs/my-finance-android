@@ -1,0 +1,127 @@
+package app.myfinance.data
+
+import app.myfinance.data.db.TransactionDao
+import app.myfinance.data.db.TransactionEntity
+import app.myfinance.data.db.WalletDao
+import app.myfinance.data.db.WalletEntity
+import app.myfinance.ingest.MessageIngestor
+import app.myfinance.ingest.TransactionMapper
+import app.myfinance.parser.Direction
+import app.myfinance.parser.SourceChannel
+import app.myfinance.parser.TxKind
+import app.myfinance.parser.Wallet
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import java.math.BigDecimal
+import java.time.OffsetDateTime
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** A wallet with the figure its card shows. */
+data class WalletSummary(
+    val wallet: WalletEntity,
+    /** The balance the provider last stated (MoMo SMS, I&M alert). */
+    val balanceMinor: Long?,
+    val balanceAt: Long?,
+    /** Money in minus money out, for Binance, whose entries are typed in by hand. */
+    val trackedMinor: Long?,
+    /** For MoMo's overdraft: what MoMoAdvance last said is still available. */
+    val overdraftAvailableMinor: Long?,
+    val overdraftAt: Long?,
+)
+
+/** A transaction typed in by hand (Binance, for now). */
+data class ManualEntry(
+    val wallet: Wallet,
+    val currency: String,
+    val direction: Direction,
+    val kind: TxKind,
+    val amount: BigDecimal,
+    val fee: BigDecimal,
+    val description: String?,
+    val at: OffsetDateTime,
+)
+
+@Singleton
+class LedgerRepository @Inject constructor(
+    private val walletDao: WalletDao,
+    private val transactionDao: TransactionDao,
+    private val ingestor: MessageIngestor,
+) {
+    val wallets: Flow<List<WalletEntity>> = walletDao.observeAll()
+
+    val transactions: Flow<List<TransactionEntity>> = transactionDao.observeAll()
+
+    fun transaction(id: Long): Flow<TransactionEntity?> = transactionDao.observe(id)
+
+    val walletSummaries: Flow<List<WalletSummary>> = combine(
+        walletDao.observeAll(),
+        transactionDao.observeLatestBalances(),
+        transactionDao.observeLatestOverdraftAvailable(),
+        transactionDao.observeNetByWallet(),
+    ) { wallets, balances, overdrafts, nets ->
+        val balanceBy = balances.associateBy { it.walletId }
+        val overdraftBy = overdrafts.associateBy { it.walletId }
+        val netBy = nets.associateBy { it.walletId }
+        wallets.filter { it.enabled }.map { wallet ->
+            WalletSummary(
+                wallet = wallet,
+                balanceMinor = balanceBy[wallet.id]?.valueMinor,
+                balanceAt = balanceBy[wallet.id]?.occurredAt,
+                trackedMinor = if (wallet.type == Wallet.BINANCE) netBy[wallet.id]?.netMinor ?: 0L else null,
+                overdraftAvailableMinor = overdraftBy[wallet.id]?.valueMinor,
+                overdraftAt = overdraftBy[wallet.id]?.occurredAt,
+            )
+        }
+    }
+
+    /** Creates the wallets chosen during setup and shows or hides each one. */
+    suspend fun setUpWallets(momo: Boolean, imBank: Boolean, binance: Boolean) {
+        val choices = mapOf(Wallet.MOMO to momo, Wallet.IM_BANK to imBank, Wallet.BINANCE to binance)
+        for ((type, enabled) in choices) {
+            ingestor.walletId(type, TransactionMapper.defaultCurrency(type))
+            walletDao.setEnabled(type, enabled)
+        }
+        walletDao.setEnabled(Wallet.MOMO_ADVANCE, momo)
+    }
+
+    suspend fun setWalletShown(type: Wallet, shown: Boolean) {
+        walletDao.setEnabled(type, shown)
+        if (type == Wallet.MOMO) walletDao.setEnabled(Wallet.MOMO_ADVANCE, shown)
+    }
+
+    suspend fun addManual(entry: ManualEntry, nowMs: Long = System.currentTimeMillis()): Long {
+        val walletId = ingestor.walletId(entry.wallet, entry.currency)
+        return transactionDao.insert(
+            TransactionEntity(
+                walletId = walletId,
+                direction = entry.direction,
+                kind = entry.kind,
+                amountMinor = Money.toMinor(entry.amount, entry.currency),
+                currency = entry.currency,
+                feeMinor = Money.toMinor(entry.fee, entry.currency),
+                balanceAfterMinor = null,
+                occurredAt = entry.at.toInstant().toEpochMilli(),
+                utcOffsetSeconds = entry.at.offset.totalSeconds,
+                counterparty = null,
+                counterpartyPhone = null,
+                counterpartyBank = null,
+                counterpartyWallet = null,
+                description = entry.description?.trim()?.takeIf { it.isNotEmpty() },
+                source = SourceChannel.MANUAL,
+                template = null,
+                externalId = null,
+                dedupKey = "${entry.wallet.name}:manual:${UUID.randomUUID()}",
+                linkedExternalId = null,
+                valueDate = null,
+                overdraftAvailableMinor = null,
+                token = null,
+                createdAt = nowMs,
+            ),
+        )
+    }
+
+    /** Hides a transaction from lists and totals. It stays in the database, so the same alert is not saved again. */
+    suspend fun remove(id: Long) = transactionDao.markVoid(id)
+}

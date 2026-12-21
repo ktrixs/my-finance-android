@@ -1,0 +1,116 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
+}
+
+android {
+    namespace = "app.myfinance"
+    // AndroidX (Compose 1.13, core 1.20, Hilt 1.4) needs compileSdk 37.1 or later. targetSdk stays at
+    // 36, the level Google Play requires, so no new runtime behaviour is opted into.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
+
+    defaultConfig {
+        applicationId = "app.myfinance"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.2.0"
+    }
+
+    // "notif" reads MoMo alerts from notifications only and is the first Play release.
+    // "sms" also reads the SMS inbox, once Play approves the SMS permissions declaration.
+    flavorDimensions += "ingest"
+    productFlavors {
+        create("notif") {
+            dimension = "ingest"
+        }
+        create("sms") {
+            dimension = "ingest"
+            versionNameSuffix = "-sms"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/LICENSE.md",
+                "META-INF/NOTICE.md",
+                "META-INF/LICENSE.txt",
+                "META-INF/NOTICE.txt",
+                "META-INF/DEPENDENCIES",
+            )
+        }
+    }
+}
+
+// Dagger 2.61 reads Kotlin class metadata with kotlin-metadata-jvm 2.3, which rejects classes built by
+// Kotlin 2.5 ("maximum supported version is 2.4.0"). The 2.5 reader reads both.
+configurations.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.kotlin" && requested.name == "kotlin-metadata-jvm") {
+            useVersion(libs.versions.kotlin.get())
+            because("Hilt's processor must read Kotlin ${libs.versions.kotlin.get()} metadata")
+        }
+    }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+    arg("room.generateKotlin", "true")
+}
+
+dependencies {
+    implementation(project(":core:parser"))
+
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.process)
+    implementation(libs.androidx.navigation.compose)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.ui.tooling.preview)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.material.icons.core)
+    debugImplementation(libs.compose.ui.tooling)
+
+    implementation(libs.hilt.android)
+    ksp(libs.hilt.compiler)
+    implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.hilt.work)
+    ksp(libs.androidx.hilt.compiler)
+
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    ksp(libs.room.compiler)
+    implementation(libs.sqlcipher.android)
+    implementation(libs.androidx.sqlite)
+
+    implementation(libs.work.runtime.ktx)
+    implementation(libs.androidx.biometric)
+    implementation(libs.datastore.preferences)
+    implementation(libs.coroutines.android)
+    implementation(libs.javamail.android)
+    implementation(libs.javamail.activation)
+    implementation(libs.jsoup)
+
+    testImplementation(libs.junit4)
+    testImplementation(libs.coroutines.test)
+}

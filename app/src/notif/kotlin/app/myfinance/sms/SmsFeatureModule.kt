@@ -1,0 +1,22 @@
+package app.myfinance.sms
+
+import app.myfinance.ingest.IngestSummary
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+
+/** The notification-only build: no SMS permission, so no SMS reading. */
+private object NoSms : SmsFeature {
+    override val available = false
+    override val permissions = emptyList<String>()
+
+    override suspend fun importInbox() = IngestSummary()
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+object SmsFeatureModule {
+    @Provides
+    fun smsFeature(): SmsFeature = NoSms
+}

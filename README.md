@@ -1,22 +1,49 @@
 # My Finance (Android)
 
 Local-first personal finance tracker for Rwanda: MTN MoMo, I&M Bank and Binance.
+Everything stays on the phone, in an SQLCipher-encrypted database, behind a PIN.
 
 ## Modules
 
 | Module | What it is |
 |---|---|
 | `core:parser` | Pure Kotlin parser engine (one strategy per provider) with JUnit 5 tests. No Android dependency. |
+| `app` | The Android app: Jetpack Compose (Material 3), Hilt, Room on SQLCipher, WorkManager. |
 
-The Android app module (`app`, Compose + Hilt + Room/SQLCipher) arrives in Phase 2.
+## How data gets in
 
-## Run the parser tests
+| Source | How | Code |
+|---|---|---|
+| MoMo SMS | Notification access: the SMS app's notifications, only from the `M-Money` sender | `app/.../ingest/MomoNotificationListener.kt` |
+| MoMo SMS (`sms` build only) | `RECEIVE_SMS` broadcast and a one-off inbox import, `READ_SMS` | `app/src/sms/` |
+| I&M alerts | Gmail over IMAP with an app password, every 30 minutes; only mail from `imbank.co.rw` is fetched | `app/.../ingest/imap/` |
+| Binance | Typed in by hand | `app/.../ui/binance/` |
+
+Every source goes through `MessageIngestor`: parse, find or create the wallet, save once (a unique
+dedup key per transaction). Alerts from MoMo or I&M in an unknown layout go to a review list.
+
+## Build flavours
+
+- `notif`: reads MoMo from notifications. No SMS permission, so it can ship on Google Play first.
+- `sms`: adds the SMS permissions, for when Play accepts the SMS-permission declaration.
+
+## Build and test
+
+Needs JDK 17+ and an Android SDK with platform `android-37.2` (set `sdk.dir` in `local.properties`).
 
 ```
-./gradlew :core:parser:test
+./gradlew :core:parser:test :app:testNotifDebugUnitTest   # unit tests
+./gradlew :app:assembleNotifDebug                         # app/build/outputs/apk/notif/debug/
 ```
 
 Test data lives in `core/parser/src/test/resources/fixtures/`. The I&M fixtures copy the
 layout of real alerts (two layouts, checked against 50 alerts from Sep to Dec 2026) with
 made-up names, accounts and amounts. `credit_usd_compact.html` is still synthetic: no real
-USD alert has been seen yet.
+USD alert has been seen yet. Tests never use real names, phone numbers or accounts.
+
+## Security notes
+
+- Database key: 32 random bytes, encrypted by an AES key in the Android Keystore, kept in no-backup storage.
+- The Gmail app password is stored the same way.
+- PIN: PBKDF2-HMAC-SHA256, 120,000 iterations, random salt. The app locks after a minute in the background.
+- Backups and device-to-device transfer are off (`allowBackup=false`, `data_extraction_rules.xml`).

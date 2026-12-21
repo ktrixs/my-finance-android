@@ -1,0 +1,120 @@
+package app.myfinance.ingest
+
+import app.myfinance.data.db.ReviewItemDao
+import app.myfinance.data.db.ReviewItemEntity
+import app.myfinance.data.db.TransactionDao
+import app.myfinance.data.db.WalletDao
+import app.myfinance.data.db.WalletEntity
+import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.parser.IgnoreReason
+import app.myfinance.parser.ParseResult
+import app.myfinance.parser.ParserContext
+import app.myfinance.parser.ParserEngine
+import app.myfinance.parser.RawMessage
+import app.myfinance.parser.SourceChannel
+import app.myfinance.parser.Wallet
+import kotlinx.coroutines.sync.Mutex
+import org.jsoup.Jsoup
+import kotlinx.coroutines.sync.withLock
+import java.security.MessageDigest
+import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** What happened to one incoming message. */
+sealed interface IngestOutcome {
+    data class Saved(val transactionId: Long) : IngestOutcome
+
+    /** The same transaction was already saved (for example from both the SMS and its notification). */
+    data object Duplicate : IngestOutcome
+
+    data class Skipped(val reason: IgnoreReason) : IngestOutcome
+
+    /** From MoMo or I&M but in a layout the app doesn't know yet; kept for review. */
+    data object NeedsReview : IngestOutcome
+}
+
+/** Counts for a batch, such as an SMS inbox import or a Gmail sync. */
+data class IngestSummary(val saved: Int = 0, val duplicates: Int = 0, val skipped: Int = 0, val review: Int = 0) {
+    operator fun plus(outcome: IngestOutcome) = when (outcome) {
+        is IngestOutcome.Saved -> copy(saved = saved + 1)
+        IngestOutcome.Duplicate -> copy(duplicates = duplicates + 1)
+        is IngestOutcome.Skipped -> copy(skipped = skipped + 1)
+        IngestOutcome.NeedsReview -> copy(review = review + 1)
+    }
+}
+
+/**
+ * The one path every message takes, whatever its source: parse it, find or create its wallet,
+ * and save it once. The unique dedup key makes saving the same alert twice harmless.
+ */
+@Singleton
+class MessageIngestor @Inject constructor(
+    private val engine: ParserEngine,
+    private val settings: SettingsRepository,
+    private val wallets: WalletDao,
+    private val transactions: TransactionDao,
+    private val reviewItems: ReviewItemDao,
+) {
+    private val walletLock = Mutex()
+
+    suspend fun ingest(message: RawMessage, nowMs: Long = System.currentTimeMillis()): IngestOutcome {
+        val context = ParserContext(ownerName = settings.current().ownerName.ifBlank { null })
+        // A layout that trips a parser goes to review instead of stopping a whole import or sync.
+        val result = try {
+            engine.parse(message, context)
+        } catch (e: RuntimeException) {
+            val wallet = if (message.channel == SourceChannel.EMAIL) Wallet.IM_BANK else Wallet.MOMO
+            ParseResult.Unrecognized(wallet, "Could not read this alert (${e.javaClass.simpleName})")
+        }
+        return when (result) {
+            is ParseResult.Parsed -> {
+                val tx = result.transaction
+                val walletId = walletId(tx.wallet, tx.currency)
+                val id = transactions.insert(TransactionMapper.toEntity(tx, walletId, message.channel, nowMs))
+                if (id == -1L) IngestOutcome.Duplicate else IngestOutcome.Saved(id)
+            }
+            is ParseResult.Ignored -> IngestOutcome.Skipped(result.reason)
+            is ParseResult.Unrecognized -> {
+                reviewItems.insert(
+                    ReviewItemEntity(
+                        rawText = reviewText(message),
+                        channel = message.channel,
+                        sender = message.sender,
+                        receivedAt = message.receivedAt?.toInstant()?.toEpochMilli() ?: nowMs,
+                        reason = result.hint,
+                        fingerprint = fingerprint(message),
+                    ),
+                )
+                IngestOutcome.NeedsReview
+            }
+        }
+    }
+
+    suspend fun ingestAll(messages: List<RawMessage>): IngestSummary =
+        messages.fold(IngestSummary()) { summary, message -> summary + ingest(message) }
+
+    /** The id of the wallet row for [type] in [currency], created the first time it is needed. */
+    suspend fun walletId(type: Wallet, currency: String): Long = walletLock.withLock {
+        val code = currency.uppercase(Locale.ROOT)
+        wallets.find(type, code)?.let { return@withLock it.id }
+        val id = wallets.insert(
+            WalletEntity(type = type, currency = code, displayName = TransactionMapper.walletDisplayName(type, code)),
+        )
+        if (id != -1L) id else requireNotNull(wallets.find(type, code)).id
+    }
+
+    /** What the review screen shows: an email's subject and text without its HTML. */
+    private fun reviewText(message: RawMessage): String {
+        if (message.channel != SourceChannel.EMAIL) return message.body
+        val text = Jsoup.parse(message.body).text()
+        return listOfNotNull(message.subject, text).joinToString("\n\n")
+    }
+
+    private fun fingerprint(message: RawMessage): String {
+        val canonical = listOf(message.channel.name, message.sender.orEmpty(), message.subject.orEmpty(), message.body)
+            .joinToString("|") { it.trim().replace(Regex("""\s+"""), " ") }
+        val digest = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+}
