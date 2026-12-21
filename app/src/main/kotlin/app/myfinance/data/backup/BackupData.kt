@@ -3,6 +3,7 @@ package app.myfinance.data.backup
 import app.myfinance.data.db.BudgetEntity
 import app.myfinance.data.db.CategoryRuleEntity
 import app.myfinance.data.db.LoanSettlementEntity
+import app.myfinance.data.db.PlannedPaymentEntity
 import app.myfinance.data.db.ReviewItemEntity
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.TxStatus
@@ -44,6 +45,8 @@ data class BackupData(
     val settlements: List<LoanSettlementEntity>,
     val reviewItems: List<ReviewItemEntity>,
     val settings: BackupSettings,
+    /** Payments to make (school fees, a loan); transactions name theirs by these ids. */
+    val plannedPayments: List<PlannedPaymentEntity> = emptyList(),
 ) {
     /** Transactions still shown (not removed). */
     val activeTransactions: Int get() = transactions.count { it.status != TxStatus.VOID }
@@ -72,6 +75,7 @@ object BackupJson {
             .put("budgets", JSONArray(data.budgets.map(::budget)))
             .put("loan_settlements", JSONArray(data.settlements.map(::settlement)))
             .put("review_items", JSONArray(data.reviewItems.map(::reviewItem)))
+            .put("planned_payments", JSONArray(data.plannedPayments.map(::planned)))
             .put("settings", settings(data.settings))
         val out = ByteArrayOutputStream()
         GZIPOutputStream(out).use { it.write(root.toString().toByteArray(Charsets.UTF_8)) }
@@ -98,6 +102,7 @@ object BackupJson {
                 settlements = root.rows("loan_settlements", ::settlement),
                 reviewItems = root.rows("review_items", ::reviewItem),
                 settings = root.optJSONObject("settings")?.let(::settings) ?: BackupSettings(),
+                plannedPayments = root.rows("planned_payments", ::planned),
             )
         } catch (e: JSONException) {
             throw NotABackupException()
@@ -181,6 +186,7 @@ object BackupJson {
         .putNullable("category_key", t.categoryKey)
         .putNullable("note", t.note)
         .putNullable("loan_with", t.loanWith)
+        .putNullable("planned_payment_id", t.plannedPaymentId)
 
     private fun transaction(o: JSONObject) = TransactionEntity(
         id = o.getLong("id"),
@@ -214,6 +220,7 @@ object BackupJson {
         categoryKey = o.str("category_key"),
         note = o.str("note"),
         loanWith = o.str("loan_with"),
+        plannedPaymentId = o.long("planned_payment_id"),
     )
 
     private fun rule(r: CategoryRuleEntity) = JSONObject()
@@ -261,6 +268,25 @@ object BackupJson {
         settledAt = o.getLong("settled_at"),
         utcOffsetSeconds = o.getInt("utc_offset_seconds"),
         createdAt = o.getLong("created_at"),
+    )
+
+    private fun planned(p: PlannedPaymentEntity) = JSONObject()
+        .put("id", p.id)
+        .put("name", p.name)
+        .put("amount_minor", p.amountMinor)
+        .put("currency", p.currency)
+        .put("monthly", p.monthly)
+        .put("created_at", p.createdAt)
+        .put("utc_offset_seconds", p.utcOffsetSeconds)
+
+    private fun planned(o: JSONObject) = PlannedPaymentEntity(
+        id = o.getLong("id"),
+        name = o.getString("name"),
+        amountMinor = o.getLong("amount_minor"),
+        currency = o.getString("currency"),
+        monthly = o.getBoolean("monthly"),
+        createdAt = o.getLong("created_at"),
+        utcOffsetSeconds = o.getInt("utc_offset_seconds"),
     )
 
     private fun reviewItem(r: ReviewItemEntity) = JSONObject()

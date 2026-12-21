@@ -94,6 +94,7 @@ object ActivityStateBuilder {
             e.description,
             e.note,
             row.categorized.category.name,
+            row.planned?.name,
             row.wallet.displayName,
             Money.number(e.amountMinor, e.currency),
             Money.fromMinor(e.amountMinor, e.currency).toPlainString(),

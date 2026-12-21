@@ -55,12 +55,15 @@ import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.Ledger
 import app.myfinance.data.Money
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.parser.Direction
 import app.myfinance.insights.Category
 import app.myfinance.insights.FoundSalary
 import app.myfinance.insights.Names
 import app.myfinance.insights.PlanFit
 import app.myfinance.insights.PlanGroup
 import app.myfinance.insights.PlanLine
+import app.myfinance.insights.PlannedPayment
+import app.myfinance.insights.PlannedStatus
 import app.myfinance.insights.SalaryPlan
 import app.myfinance.insights.SalaryPlanner
 import app.myfinance.ui.Format
@@ -85,15 +88,35 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.YearMonth
 import javax.inject.Inject
 import kotlin.math.roundToInt
 
-/** What the plan is made from: your spending history and the salary the alerts show. */
-data class PlanBasis(val usual: Map<Category, Long>, val months: Int, val found: FoundSalary?) {
+/** What the plan is made from: your spending history, the salary the alerts show, and this month's payments to make. */
+data class PlanBasis(
+    val usual: Map<Category, Long>,
+    val months: Int,
+    val found: FoundSalary?,
+    val payments: List<PlannedStatus> = emptyList(),
+) {
     companion object {
+        /** From this amount up, an earlier payment of exactly a planned amount is taken to be the same payment. */
+        private const val SAME_PAYMENT_FROM = 10_000L
+
         fun from(ledger: Ledger, today: LocalDate): PlanBasis {
-            val (usual, months) = SalaryPlanner.usualSpending(ledger.categorized, today)
-            return PlanBasis(usual, months, SalaryPlanner.findSalary(ledger.categorized, today))
+            // Payments to make are planned on their own, so they don't also count as usual spending: neither
+            // the ones linked to them, nor earlier payments of the same amount (last term's school fees).
+            val planned = ledger.planned
+            val amounts = planned.payments.map { it.amountMinor }.filter { it >= SAME_PAYMENT_FROM }.toSet()
+            val history = if (planned.payments.isEmpty()) {
+                ledger.categorized
+            } else {
+                ledger.rows
+                    .filter { row -> row.planned == null && !(row.entity.direction == Direction.DEBIT && row.entity.amountMinor in amounts) }
+                    .map { it.categorized }
+            }
+            val (usual, months) = SalaryPlanner.usualSpending(history, today)
+            return PlanBasis(usual, months, SalaryPlanner.findSalary(ledger.categorized, today), planned.forMonth(YearMonth.from(today)))
         }
     }
 }
@@ -106,6 +129,8 @@ data class PlanUiState(
     val found: FoundSalary? = null,
     /** Null until there is a salary to plan with. */
     val plan: SalaryPlan? = null,
+    /** This month's payments to make: school fees, a loan. */
+    val payments: List<PlannedStatus> = emptyList(),
     /** You already have budgets, which using the plan changes. */
     val hasBudgets: Boolean = false,
     /** The plan was just made your budgets. */
@@ -120,7 +145,8 @@ object PlanStateBuilder {
             salaryText = salaryText,
             savePercent = savePercent,
             found = basis.found,
-            plan = salary?.let { SalaryPlanner.plan(it, savePercent, basis.usual, basis.months) },
+            plan = salary?.let { SalaryPlanner.plan(it, savePercent, basis.usual, basis.months, basis.payments.sumOf { p -> p.dueMinor }) },
+            payments = basis.payments,
             hasBudgets = hasBudgets,
         )
     }
@@ -159,6 +185,17 @@ class PlanViewModel @Inject constructor(
         chosenPercent.value = percent
     }
 
+    /** Adds a payment to make ([id] null), or changes one. */
+    fun savePayment(id: Long?, name: String, amountMinor: Long, monthly: Boolean) {
+        viewModelScope.launch {
+            if (id == null) analytics.addPlannedPayment(name, amountMinor, monthly) else analytics.updatePlannedPayment(id, name, amountMinor, monthly)
+        }
+    }
+
+    fun removePayment(id: Long) {
+        viewModelScope.launch { analytics.removePlannedPayment(id) }
+    }
+
     /** Saves the salary and share, and makes the plan your budgets. */
     fun usePlan() {
         val plan = state.value.plan ?: return
@@ -181,18 +218,21 @@ fun PlanScreen(onBack: () -> Unit, viewModel: PlanViewModel = hiltViewModel()) {
         onSalary = viewModel::setSalary,
         onSavePercent = viewModel::setSavePercent,
         onUse = viewModel::usePlan,
+        onSavePayment = viewModel::savePayment,
+        onRemovePayment = viewModel::removePayment,
     )
 }
 
-/** The colours of the salary bar: three categorical slots and a neutral for what's unassigned. */
-private data class PlanColors(val essential: Color, val flexible: Color, val leftOver: Color, val save: Color)
+/** The colours of the salary bar: four categorical slots and a neutral for what's unassigned. */
+private data class PlanColors(val payments: Color, val essential: Color, val flexible: Color, val leftOver: Color, val save: Color)
 
 @Composable
 private fun planColors(): PlanColors {
     val colors = AppTheme.colors
-    // Slots 1 to 3 of the validated chart palette, light and dark steps (blue, orange, aqua); the
-    // left-over is the muted chart neutral. Every segment is also named with its amount below the bar.
+    // Slots 1 to 4 of the validated chart palette, light and dark steps (blue, orange, aqua, yellow);
+    // the left-over is the muted chart neutral. Every segment is also named with its amount below the bar.
     return PlanColors(
+        payments = if (colors.dark) Color(0xFFD28E05) else Color(0xFFF2A600),
         essential = if (colors.dark) Color(0xFF338CED) else Color(0xFF257DE0),
         flexible = colors.chartSpending,
         leftOver = colors.chartMuted,
@@ -207,8 +247,12 @@ fun PlanContent(
     onSalary: (String) -> Unit = {},
     onSavePercent: (Int) -> Unit = {},
     onUse: () -> Unit = {},
+    onSavePayment: (id: Long?, name: String, amountMinor: Long, monthly: Boolean) -> Unit = { _, _, _, _ -> },
+    onRemovePayment: (Long) -> Unit = {},
 ) {
     var confirming by remember { mutableStateOf(false) }
+    var addingPayment by remember { mutableStateOf(false) }
+    var editingPayment by remember { mutableStateOf<PlannedPayment?>(null) }
     Scaffold(
         topBar = { AppTopBar("Plan from your salary", onBack = onBack) },
         containerColor = MaterialTheme.colorScheme.background,
@@ -219,6 +263,7 @@ fun PlanContent(
             verticalArrangement = Arrangement.spacedBy(CardGap),
         ) {
             SalaryCard(state, onSalary)
+            PaymentsCard(state.payments, onAdd = { addingPayment = true }, onEdit = { editingPayment = it })
             SaveCard(state, onSavePercent)
             val plan = state.plan
             if (plan != null) {
@@ -229,11 +274,13 @@ fun PlanContent(
                 }
                 Button(
                     onClick = { if (state.hasBudgets) confirming = true else onUse() },
+                    enabled = plan.spendMinor > 0,
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) { Text("Use this plan") }
                 Text(
                     "Your monthly budget becomes ${moneyText(plan.spendMinor, "RWF")}" +
                         (if (plan.lines.isNotEmpty()) ", and each category above gets its amount as a budget" else "") +
+                        (if (plan.paymentsMinor > 0) ". Payments to make don't count against them" else "") +
                         ". Change any of them later in Budgets.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -242,6 +289,25 @@ fun PlanContent(
                 Spacer(Modifier.height(16.dp))
             }
         }
+    }
+    if (addingPayment || editingPayment != null) {
+        val editing = editingPayment
+        PaymentDialog(
+            initial = editing,
+            onDismiss = {
+                addingPayment = false
+                editingPayment = null
+            },
+            onSave = { name, amount, monthly ->
+                addingPayment = false
+                editingPayment = null
+                onSavePayment(editing?.id, name, amount, monthly)
+            },
+            onRemove = {
+                editingPayment = null
+                editing?.let { onRemovePayment(it.id) }
+            },
+        )
     }
     val plan = state.plan
     if (confirming && plan != null) {
@@ -358,6 +424,7 @@ private fun PlanSummaryCard(plan: SalaryPlan) {
         Spacer(Modifier.height(16.dp))
 
         val segments = listOf(
+            Segment("Payments to make", plan.paymentsMinor, colors.payments),
             Segment("Essentials", plan.essentialMinor, colors.essential),
             Segment("Flexible", plan.flexibleMinor, colors.flexible),
             Segment("Left over", plan.leftOverMinor, colors.leftOver),
@@ -382,18 +449,32 @@ private fun PlanSummaryCard(plan: SalaryPlan) {
 
 @Composable
 private fun fitText(plan: SalaryPlan): String {
-    val usual = roughMoneyText(plan.usualMinor, "RWF")
+    // The gap is taken from the rounded figure shown, so the sentence adds up (646,000 and
+    // 550,000 give 96,000). If rounding swallows a small gap, both figures are shown exact.
+    val usualShown = Money.rough(plan.usualMinor, "RWF")
+    val roughGap = usualShown - plan.spendMinor
+    val usual = if (roughGap > 0 || plan.fit == PlanFit.FITS) moneyText(usualShown, "RWF") else moneyText(plan.usualMinor, "RWF")
+    val gap = moneyText(if (roughGap > 0) roughGap else plan.overMinor, "RWF")
     val months = if (plan.monthsOfHistory == 1) "last month" else "the last ${plan.monthsOfHistory} months"
     return when (plan.fit) {
         PlanFit.FITS ->
             "You usually spend about $usual a month ($months), so this fits. " +
                 "${moneyText(plan.leftOverMinor, "RWF")} is left for small things and surprises."
         PlanFit.TRIMMED ->
-            "You usually spend about $usual a month, ${roughMoneyText(plan.overMinor, "RWF")} more than this. " +
+            "You usually spend about $usual a month, $gap more than this. " +
                 "The plan trims flexible spending to fit and keeps essentials as they are."
         PlanFit.TIGHT ->
-            "You usually spend about $usual a month, ${roughMoneyText(plan.overMinor, "RWF")} more than this. " +
-                "Halving flexible spending isn't enough, so essentials come down too. Saving less for a while may be easier."
+            "You usually spend about $usual a month, $gap more than this. " +
+                "Halving flexible spending isn't enough, so essentials come down too. " +
+                if (plan.paymentsMinor > 0) "Saving less, or paying part of a payment next month, would help." else "Saving less for a while may be easier."
+        PlanFit.SHORT ->
+            (
+                if (plan.shortMinor > 0) {
+                    "Your payments to make and saving come to ${moneyText(plan.shortMinor, "RWF")} more than your salary, so nothing is left to spend. "
+                } else {
+                    "Your payments to make and saving take all of your salary, so nothing is left to spend. "
+                }
+                ) + if (plan.saveMinor > 0) "Save less this month, or pay part of a payment next month." else "Pay part of a payment next month, or check the amounts."
         PlanFit.NO_HISTORY ->
             "There isn't a full month of spending to go on yet, so only the total is planned. " +
                 "Come back after a month for an amount per category."

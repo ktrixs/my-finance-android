@@ -67,7 +67,7 @@ object CategoryStateBuilder {
             history = if (spending) Analytics.categoryByMonth(all, key, month, 6, currency) else emptyList(),
             averageMinor = average,
             canBudget = spending && currency == "RWF",
-            budget = budget?.let { BudgetMath.status(it, summary) },
+            budget = budget?.let { BudgetMath.status(it, ledger.budgetMonth(month, currency, today, summary)) },
             suggestedBudgetMinor = BudgetMath.suggest(average),
             places = if (spending && !isFees) Analytics.places(rows.map { it.categorized }) else emptyList(),
             days = groupByDay(

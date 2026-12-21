@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -27,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -57,6 +60,8 @@ import app.myfinance.insights.CategoryType
 import app.myfinance.insights.Hue
 import app.myfinance.insights.LoanAccount
 import app.myfinance.insights.PersonNames
+import app.myfinance.insights.PlannedPayment
+import app.myfinance.insights.PlannedPayments
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Template
 import app.myfinance.ui.Format
@@ -97,6 +102,12 @@ data class TransactionDetail(
      * Null when the other side isn't a person.
      */
     val alwaysLoan: Boolean? = null,
+    /** The payment to make (school fees, a loan) this pays, if any. */
+    val planned: PlannedPayment? = null,
+    /** You linked it yourself, rather than the amount matching. */
+    val plannedByYou: Boolean = false,
+    /** Your payments to make, to link it to one. */
+    val plannedOptions: List<PlannedPayment> = emptyList(),
 )
 
 @HiltViewModel
@@ -120,6 +131,9 @@ class TransactionViewModel @Inject constructor(
                     alwaysLoan = person?.let { name ->
                         rules.any { r -> r.categoryKey == Categories.LOANS.key && PersonNames.nameOfRule(r.matchKey)?.let { n -> PersonNames.same(n, name) } == true }
                     },
+                    planned = book?.planned?.paymentFor(it.id),
+                    plannedByYou = book?.planned?.linkedByYou(it.id) == true,
+                    plannedOptions = book?.planned?.payments.orEmpty(),
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -154,6 +168,11 @@ class TransactionViewModel @Inject constructor(
         viewModelScope.launch { analytics.setLoanWith(id, name) }
     }
 
+    /** Links this transaction to a payment to make, or says it is none of them ([PlannedPayments.NONE]). */
+    fun setPlanned(choice: Long) {
+        viewModelScope.launch { analytics.setPlannedPayment(id, choice) }
+    }
+
     fun remove(onDone: () -> Unit) {
         viewModelScope.launch {
             ledger.remove(id)
@@ -174,6 +193,7 @@ fun TransactionScreen(onBack: () -> Unit, onOpenLoans: () -> Unit, viewModel: Tr
         onLoanWith = viewModel::setLoanWith,
         onOpenLoans = onOpenLoans,
         onAlwaysLoan = viewModel::setAlwaysLoan,
+        onPlanned = viewModel::setPlanned,
     )
 }
 
@@ -188,9 +208,11 @@ fun TransactionContent(
     onLoanWith: (String?) -> Unit = {},
     onOpenLoans: () -> Unit = {},
     onAlwaysLoan: (Boolean) -> Unit = {},
+    onPlanned: (Long) -> Unit = {},
     today: LocalDate = LocalDate.now(),
 ) {
     var confirmRemove by remember { mutableStateOf(false) }
+    var pickingPlanned by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf(false) }
     var namingLoan by remember { mutableStateOf(false) }
@@ -279,6 +301,10 @@ fun TransactionContent(
                 )
             }
 
+            if (tx.direction == Direction.DEBIT && category?.type != CategoryType.TRANSFER && (current.planned != null || current.plannedOptions.isNotEmpty())) {
+                PlannedCard(current, onClick = { pickingPlanned = true })
+            }
+
             AppCard(onClick = { editingNote = true }, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     HueAvatar(AppIcons.EditNote, Hue.GRAY, size = 40.dp)
@@ -361,6 +387,17 @@ fun TransactionContent(
                 onNote(it)
             })
         }
+        if (pickingPlanned) {
+            PlannedDialog(
+                options = current.plannedOptions,
+                current = current.planned?.id ?: tx.plannedPaymentId,
+                onDismiss = { pickingPlanned = false },
+                onPick = {
+                    pickingPlanned = false
+                    onPlanned(it)
+                },
+            )
+        }
     }
 
     if (confirmRemove) {
@@ -376,6 +413,72 @@ fun TransactionContent(
             },
             dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Which payment to make this pays: school fees, a loan, or none of them. */
+@Composable
+private fun PlannedCard(detail: TransactionDetail, onClick: () -> Unit) {
+    val planned = detail.planned
+    val notPlanned = detail.tx.plannedPaymentId == PlannedPayments.NONE
+    AppCard(onClick = onClick, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HueAvatar(AppIcons.Payments, Hue.YELLOW, size = 40.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Payment to make", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    planned?.name ?: if (notPlanned) "None" else "Is this one of them?",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (planned == null && !notPlanned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    when {
+                        planned != null && detail.plannedByYou -> "You linked it, so it stays out of your budgets."
+                        planned != null -> "Same amount as planned, so it was linked. It stays out of your budgets."
+                        notPlanned -> "You said it isn't one of your payments to make."
+                        else -> "Link it to " + detail.plannedOptions.joinToString(" or ") { it.name } + ", and it stays out of your budgets."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(AppIcons.Edit, contentDescription = "Change the payment to make", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun PlannedDialog(options: List<PlannedPayment>, current: Long?, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Which payment is this?") },
+        text = {
+            Column {
+                options.forEach { payment ->
+                    PlannedOption(payment.name, moneyText(payment.amountMinor, payment.currency) + if (payment.monthly) " every month" else " once", current == payment.id) {
+                        onPick(payment.id)
+                    }
+                }
+                PlannedOption("None of these", "It stays in your budgets.", current == PlannedPayments.NONE) { onPick(PlannedPayments.NONE) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun PlannedOption(title: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(selected = selected, onClick = onClick, role = Role.RadioButton).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

@@ -61,7 +61,8 @@ object InsightsStateBuilder {
         val current = YearMonth.from(today)
         val shownMonth = if (month.isAfter(current)) current else month
         val summary = Analytics.month(all, shownMonth, chosen, today)
-        val statuses = budgets.filter { it.currency == chosen }.map { BudgetMath.status(it, summary) }
+        val budgetSummary = ledger.budgetMonth(shownMonth, chosen, today, summary)
+        val statuses = budgets.filter { it.currency == chosen }.map { BudgetMath.status(it, budgetSummary) }
         val writer = InsightWriter { if (hideAmounts) "•••" else Money.format(it, chosen) }
         val recurring = if (shownMonth == current) RecurringDetector.detect(all, today, chosen) else emptyList()
         return InsightsUiState(

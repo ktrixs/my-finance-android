@@ -7,6 +7,7 @@ import app.myfinance.BuildConfig
 import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.db.TxStatus
+import app.myfinance.insights.PlannedPayments
 import app.myfinance.data.settings.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -128,13 +129,15 @@ class BackupRepository @Inject constructor(
             settlements = db.loanSettlements().all(),
             reviewItems = db.reviewItems().all(),
             settings = settings,
+            plannedPayments = db.plannedPayments().all(),
         )
 
         /**
          * Adds the backup to [db] in one go (all or nothing). Accounts are matched by type and currency,
          * transactions by the key that stops one alert being saved twice. A transaction already here
          * takes your category, note and loan details from the backup, and is removed if you had removed
-         * it. Rules and budgets from the backup replace the same ones here.
+         * it. Rules and budgets from the backup replace the same ones here. Payments to make are added
+         * unless the same one is already here, and transactions keep which payment they pay.
          */
         suspend fun restoreInto(db: AppDatabase, data: BackupData): RestoreResult = db.withTransaction {
             val walletIds = HashMap<Long, Long>()
@@ -148,13 +151,29 @@ class BackupRepository @Inject constructor(
                 }
             }
 
+            // Payment ids differ between phones: map the backup's to this phone's.
+            val plannedIds = HashMap<Long, Long>()
+            val plannedHere = db.plannedPayments().all()
+            for (payment in data.plannedPayments) {
+                val same = plannedHere.firstOrNull {
+                    it.name == payment.name && it.amountMinor == payment.amountMinor && it.currency == payment.currency &&
+                        it.monthly == payment.monthly && it.createdAt == payment.createdAt
+                }
+                plannedIds[payment.id] = same?.id ?: db.plannedPayments().insert(payment.copy(id = 0))
+            }
+            fun plannedChoice(backup: Long?): Long? = when (backup) {
+                null -> null
+                PlannedPayments.NONE -> PlannedPayments.NONE
+                else -> plannedIds[backup]
+            }
+
             var added = 0
             var updated = 0
             for (tx in data.transactions) {
                 val walletId = walletIds[tx.walletId] ?: continue
                 val here = db.transactions().findByDedupKey(tx.dedupKey)
                 if (here == null) {
-                    val inserted = db.transactions().insert(tx.copy(id = 0, walletId = walletId)) > 0
+                    val inserted = db.transactions().insert(tx.copy(id = 0, walletId = walletId, plannedPaymentId = plannedChoice(tx.plannedPaymentId))) > 0
                     if (inserted && tx.status != TxStatus.VOID) added++
                     continue
                 }
@@ -162,6 +181,7 @@ class BackupRepository @Inject constructor(
                     categoryKey = tx.categoryKey ?: here.categoryKey,
                     note = tx.note ?: here.note,
                     loanWith = tx.loanWith ?: here.loanWith,
+                    plannedPaymentId = plannedChoice(tx.plannedPaymentId) ?: here.plannedPaymentId,
                     status = if (tx.status == TxStatus.VOID) TxStatus.VOID else here.status,
                 )
                 if (merged != here) {

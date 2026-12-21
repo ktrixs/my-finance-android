@@ -73,8 +73,8 @@ class CsvExportTest {
             rules = listOf(CategoryRuleEntity("n:SAMPLE SHOP", "groceries", "Sample Shop", 0)),
         )
         assertEquals(CsvExport.HEADER.joinToString(","), lines[0])
-        assertEquals("2026-12-21,14:05,MoMo,Sample Shop,Groceries,Spending,-3500,100,RWF,41500,Sample Shop,,,,Your rule,ref1", lines[1])
-        assertEquals("2026-12-21,14:05,Binance,Sold USDT,Other income,Income,12.5,0,USDT,,,,Sold USDT,,Not sorted yet,ref2", lines[2])
+        assertEquals("2026-12-21,14:05,MoMo,Sample Shop,Groceries,Spending,,-3500,100,RWF,41500,Sample Shop,,,,Your rule,ref1", lines[1])
+        assertEquals("2026-12-21,14:05,Binance,Sold USDT,Other income,Income,,12.5,0,USDT,,,,Sold USDT,,Not sorted yet,ref2", lines[2])
         assertEquals(3, lines.size)
     }
 

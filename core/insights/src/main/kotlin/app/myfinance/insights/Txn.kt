@@ -35,6 +35,11 @@ data class Txn(
     val overdraftAvailableMinor: Long? = null,
     /** Who a loan is with, when you named someone other than the payee (cash handed over, a repayment from a relative). */
     val loanWith: String? = null,
+    /**
+     * Your answer to "which payment to make is this?": null lets the app match it by amount,
+     * [PlannedPayments.NONE] says it is none of them, anything else is that payment's id.
+     */
+    val plannedChoice: Long? = null,
 ) {
     val date: LocalDate get() = at.toLocalDate()
 }

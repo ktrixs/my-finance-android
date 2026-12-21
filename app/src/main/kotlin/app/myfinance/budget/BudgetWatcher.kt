@@ -18,7 +18,6 @@ import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.Money
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.di.ApplicationScope
-import app.myfinance.insights.Analytics
 import app.myfinance.insights.BudgetMath
 import app.myfinance.insights.BudgetStatus
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -63,7 +62,8 @@ class BudgetWatcher @Inject constructor(
         if (!settings.current().budgetAlerts) return@withLock
         val budgets = analytics.budgetsNow().ifEmpty { return@withLock }
         val month = YearMonth.from(today)
-        val summary = Analytics.month(analytics.snapshot().categorized, month, "RWF", today)
+        // Payments to make that were paid are set aside by the plan, so they don't count against budgets.
+        val summary = analytics.snapshot().budgetMonth(month, "RWF", today)
         val sent = settings.budgetAlertsSent()
         for (budget in budgets) {
             val status = BudgetMath.status(budget, summary)

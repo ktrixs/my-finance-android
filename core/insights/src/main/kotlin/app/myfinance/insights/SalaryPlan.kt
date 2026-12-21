@@ -25,6 +25,9 @@ enum class PlanFit {
 
     /** No full month of spending to go on yet: only the total is planned. */
     NO_HISTORY,
+
+    /** Payments to make and saving come to more than the salary: nothing is left to spend. */
+    SHORT,
 }
 
 data class SalaryPlan(
@@ -32,7 +35,7 @@ data class SalaryPlan(
     val savePercent: Int,
     /** Put aside first, every month. */
     val saveMinor: Long,
-    /** The salary less what is saved: the most the month's spending should come to. */
+    /** The salary less what is saved and the payments to make: the most the month's spending should come to. */
     val spendMinor: Long,
     /** What you usually spend in a month, every category together. */
     val usualMinor: Long,
@@ -41,6 +44,8 @@ data class SalaryPlan(
     val fit: PlanFit,
     /** How many full months the usual figures come from. */
     val monthsOfHistory: Int,
+    /** Payments to make this month (school fees, a loan), set aside before spending. */
+    val paymentsMinor: Long = 0,
 ) {
     val essentialMinor: Long get() = lines.filter { it.group == PlanGroup.ESSENTIAL }.sumOf { it.planMinor }
     val flexibleMinor: Long get() = lines.filter { it.group == PlanGroup.FLEXIBLE }.sumOf { it.planMinor }
@@ -54,6 +59,9 @@ data class SalaryPlan(
 
     /** How far usual spending is above what the plan allows; 0 when it fits. */
     val overMinor: Long get() = (usualMinor - spendMinor).coerceAtLeast(0)
+
+    /** How far payments to make and saving go past the salary; 0 unless the plan is [PlanFit.SHORT]. */
+    val shortMinor: Long get() = (saveMinor + paymentsMinor - salaryMinor).coerceAtLeast(0)
 }
 
 /** Your salary in the alerts the app has read. */
@@ -87,16 +95,24 @@ object SalaryPlanner {
 
     fun group(category: Category): PlanGroup = if (category in ESSENTIALS) PlanGroup.ESSENTIAL else PlanGroup.FLEXIBLE
 
-    fun plan(salaryMinor: Long, savePercent: Int, usual: Map<Category, Long>, monthsOfHistory: Int): SalaryPlan {
+    /**
+     * The plan for one month. [paymentsMinor] (school fees, a loan) comes off the salary with the
+     * saving; what is left is shared between the categories.
+     */
+    fun plan(salaryMinor: Long, savePercent: Int, usual: Map<Category, Long>, monthsOfHistory: Int, paymentsMinor: Long = 0): SalaryPlan {
         val salary = salaryMinor.coerceAtLeast(0)
         val percent = savePercent.coerceIn(0, MAX_SAVE_PERCENT)
         val save = roundSave(salary * percent / 100)
-        val spend = salary - save
+        val payments = paymentsMinor.coerceAtLeast(0)
+        val spend = (salary - save - payments).coerceAtLeast(0)
         val spending = usual.filter { (category, amount) -> category.type == CategoryType.SPENDING && amount > 0 }
         val usualTotal = spending.values.sum()
         val big = spending.filter { it.value >= MIN_LINE_MINOR }
+        if (save + payments >= salary && payments > 0) {
+            return SalaryPlan(salary, percent, save, spend, usualTotal, emptyList(), PlanFit.SHORT, monthsOfHistory, payments)
+        }
         if (monthsOfHistory == 0 || big.isEmpty()) {
-            return SalaryPlan(salary, percent, save, spend, usualTotal, emptyList(), PlanFit.NO_HISTORY, monthsOfHistory)
+            return SalaryPlan(salary, percent, save, spend, usualTotal, emptyList(), PlanFit.NO_HISTORY, monthsOfHistory, payments)
         }
 
         val essential = big.filterKeys { group(it) == PlanGroup.ESSENTIAL }.values.sum()
@@ -134,6 +150,7 @@ object SalaryPlanner {
             lines = planned.sortedWith(compareBy<PlanLine> { it.group }.thenByDescending { it.planMinor }.thenBy { it.category.name }),
             fit = fit,
             monthsOfHistory = monthsOfHistory,
+            paymentsMinor = payments,
         )
     }
 

@@ -6,10 +6,12 @@ import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.db.BudgetEntity
 import app.myfinance.data.db.CategoryRuleEntity
 import app.myfinance.data.db.LoanSettlementEntity
+import app.myfinance.data.db.PlannedPaymentEntity
 import app.myfinance.data.db.ReviewItemEntity
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.TxStatus
 import app.myfinance.data.db.WalletEntity
+import app.myfinance.insights.PlannedPayments
 import app.myfinance.parser.Direction
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
@@ -144,6 +146,33 @@ class BackupTest {
     }
 
     @Test
+    fun `payments to make come back, and each transaction still pays the right one`() = runBlocking {
+        val old = newDb()
+        fill(old)
+        val fees = old.plannedPayments().insert(PlannedPaymentEntity(name = "School fees", amountMinor = 450_000, currency = "RWF", monthly = false, createdAt = 10, utcOffsetSeconds = 7_200))
+        val byKey = old.transactions().everything().associateBy { it.dedupKey }
+        old.transactions().setPlannedPayment(byKey.getValue("momo:2").id, fees)
+        old.transactions().setPlannedPayment(byKey.getValue("momo:1").id, PlannedPayments.NONE)
+        val data = BackupRepository.collectFrom(old, BackupSettings(), nowMs = 0)
+        assertEquals(data, BackupJson.decode(BackupJson.encode(data)))
+
+        // The new phone already has a payment of its own, so the ids differ.
+        val phone = newDb()
+        phone.plannedPayments().insert(PlannedPaymentEntity(name = "Rent", amountMinor = 200_000, currency = "RWF", monthly = true, createdAt = 5, utcOffsetSeconds = 7_200))
+        BackupRepository.restoreInto(phone, data)
+        val payments = phone.plannedPayments().all()
+        assertEquals(listOf("Rent", "School fees"), payments.map { it.name })
+        val txs = phone.transactions().everything().associateBy { it.dedupKey }
+        assertEquals(payments[1].id, txs.getValue("momo:2").plannedPaymentId)
+        assertEquals(PlannedPayments.NONE, txs.getValue("momo:1").plannedPaymentId)
+        assertNull(txs.getValue("momo:3").plannedPaymentId)
+
+        // Again: the payment isn't added twice.
+        BackupRepository.restoreInto(phone, data)
+        assertEquals(2, phone.plannedPayments().all().size)
+    }
+
+    @Test
     fun `restoring twice changes nothing the second time`() = runBlocking {
         val old = newDb()
         fill(old)
@@ -248,7 +277,7 @@ class BackupTest {
             WalletEntity(id = 2, type = Wallet.IM_BANK, currency = "RWF", displayName = "I&M Bank", accountMasked = "****1234", enabled = false),
         ),
         transactions = listOf(
-            tx(1, "momo:1", 3_500, categoryKey = "groceries", note = "Quote \" and comma, ok"),
+            tx(1, "momo:1", 3_500, categoryKey = "groceries", note = "Quote \" and comma, ok").copy(plannedPaymentId = 6),
             tx(2, "im:1", 120_000, status = TxStatus.VOID, template = Template.IMBANK_EMAIL_ALERT, source = SourceChannel.EMAIL)
                 .copy(counterpartyWallet = Wallet.MOMO, counterpartyPhone = "07*****123", transferId = 7, token = "1234-5678"),
         ),
@@ -259,6 +288,9 @@ class BackupTest {
         settings = BackupSettings(
             ownerName = "Sample Owner", learnedNames = setOf("OWNER SAMPLE"), hideAmounts = true, fareGuess = false,
             fareMinMinor = 600, fareMaxMinor = 2_500, salaryMinor = 850_000, savePercent = 15,
+        ),
+        plannedPayments = listOf(
+            PlannedPaymentEntity(id = 6, name = "School fees", amountMinor = 450_000, currency = "RWF", monthly = false, createdAt = 7, utcOffsetSeconds = 7_200),
         ),
     )
 

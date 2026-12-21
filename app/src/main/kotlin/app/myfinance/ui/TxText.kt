@@ -41,9 +41,12 @@ object TxText {
         }
     }
 
-    /** The category as a list row shows it: "Transport (guess)" when the app guessed. */
+    /**
+     * The category as a list row shows it: "Transport (guess)" when the app guessed, and the payment to
+     * make's name ("School fees") when the transaction pays one.
+     */
     fun categoryLabel(row: LedgerRow): String =
-        row.categorized.category.name + if (row.categorized.source == CategorySource.GUESS) " (guess)" else ""
+        row.planned?.name ?: (row.categorized.category.name + if (row.categorized.source == CategorySource.GUESS) " (guess)" else "")
 
     /** What the transaction counts as, in words; a loan or your own money moving says so. */
     fun kind(row: LedgerRow): String = when (row.categorized.category.type) {

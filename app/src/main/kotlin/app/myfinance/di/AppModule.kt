@@ -6,6 +6,7 @@ import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.db.BudgetDao
 import app.myfinance.data.db.CategoryRuleDao
 import app.myfinance.data.db.LoanSettlementDao
+import app.myfinance.data.db.PlannedPaymentDao
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.WalletDao
@@ -53,6 +54,9 @@ object AppModule {
 
     @Provides
     fun loanSettlements(db: AppDatabase): LoanSettlementDao = db.loanSettlements()
+
+    @Provides
+    fun plannedPayments(db: AppDatabase): PlannedPaymentDao = db.plannedPayments()
 
     @Provides
     @Singleton

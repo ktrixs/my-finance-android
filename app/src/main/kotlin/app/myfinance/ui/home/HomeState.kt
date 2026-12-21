@@ -129,7 +129,8 @@ object HomeStateBuilder {
 
         val categorized = ledger.categorized
         val summary = Analytics.month(categorized, YearMonth.from(today), CURRENCY, today)
-        val statuses = budgets.filter { it.currency == CURRENCY }.map { BudgetMath.status(it, summary) }
+        val budgetSummary = ledger.budgetMonth(YearMonth.from(today), CURRENCY, today, summary)
+        val statuses = budgets.filter { it.currency == CURRENCY }.map { BudgetMath.status(it, budgetSummary) }
         val writer = InsightWriter { if (hideAmounts) "•••" else Money.format(it, CURRENCY) }
         val recurring = RecurringDetector.detect(categorized, today, CURRENCY)
 

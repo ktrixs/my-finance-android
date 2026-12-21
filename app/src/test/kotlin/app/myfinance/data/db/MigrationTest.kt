@@ -81,6 +81,69 @@ class MigrationTest {
             assertEquals("Sample Friend", room.transactions().allActive().single().loanWith)
             room.loanSettlements().insert(LoanSettlementEntity(personKey = "n:SAMPLE FRIEND", personName = "Sample Friend", currency = "RWF", amountMinor = 5_000, settledAt = 0, utcOffsetSeconds = 7_200, createdAt = 0))
             assertEquals(1, room.loanSettlements().all().size)
+            // Version 4: payments to make, and which transaction pays each.
+            assertNull(txs.single().plannedPaymentId)
+            val fees = room.plannedPayments().insert(PlannedPaymentEntity(name = "School fees", amountMinor = 450_000, currency = "RWF", monthly = false, createdAt = 0, utcOffsetSeconds = 7_200))
+            room.transactions().setPlannedPayment(txs.single().id, fees)
+            assertEquals(fees, room.transactions().allActive().single().plannedPaymentId)
+            room.transactions().forgetPlannedPayment(fees)
+            assertNull(room.transactions().allActive().single().plannedPaymentId)
+        } finally {
+            room.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    /** Phones on 0.3.1 to 0.3.4 have version 3: everything you sorted, named and noted stays. */
+    @Test
+    fun `an update from version 3 keeps your categories, notes and loans`() = runBlocking {
+        val name = "migration-test-3.db"
+        context.deleteDatabase(name)
+        val file = context.getDatabasePath(name).apply { parentFile?.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            createFromSchema(db, version = 3)
+            db.insertOrThrow("wallets", null, ContentValues().apply {
+                put("type", "MOMO")
+                put("currency", "RWF")
+                put("display_name", "MoMo")
+                put("enabled", 1)
+            })
+            db.insertOrThrow("transactions", null, ContentValues().apply {
+                put("wallet_id", 1)
+                put("direction", "DEBIT")
+                put("kind", "EXPENSE")
+                put("amount_minor", 20_000)
+                put("currency", "RWF")
+                put("fee_minor", 100)
+                put("occurred_at", 1_766_300_000_000)
+                put("utc_offset_seconds", 7_200)
+                put("counterparty", "SAMPLE FRIEND")
+                put("source", "SMS")
+                put("template", "MOMO_P2P_SENT")
+                put("dedup_key", "momo:tx:2")
+                put("status", "ACTIVE")
+                put("created_at", 1_766_300_000_000)
+                put("category_key", "loans")
+                put("note", "For the bus ticket")
+                put("loan_with", "Sample Friend")
+            })
+            db.insertOrThrow("budgets", null, ContentValues().apply {
+                put("category_key", "*")
+                put("currency", "RWF")
+                put("limit_minor", 400_000)
+                put("created_at", 0)
+            })
+        }
+
+        val room = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
+        try {
+            val tx = room.transactions().allActive().single()
+            assertEquals("loans", tx.categoryKey)
+            assertEquals("For the bus ticket", tx.note)
+            assertEquals("Sample Friend", tx.loanWith)
+            assertNull(tx.plannedPaymentId)
+            assertEquals(400_000L, room.budgets().all().single().limitMinor)
+            assertTrue(room.plannedPayments().all().isEmpty())
         } finally {
             room.close()
             context.deleteDatabase(name)

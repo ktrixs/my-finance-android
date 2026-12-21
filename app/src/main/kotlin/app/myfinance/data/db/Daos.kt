@@ -105,6 +105,13 @@ interface TransactionDao {
     @Query("UPDATE transactions SET loan_with = :name WHERE id = :id")
     suspend fun setLoanWith(id: Long, name: String?)
 
+    @Query("UPDATE transactions SET planned_payment_id = :choice WHERE id = :id")
+    suspend fun setPlannedPayment(id: Long, choice: Long?)
+
+    /** A payment to make was removed: its transactions go back to being matched by amount. */
+    @Query("UPDATE transactions SET planned_payment_id = NULL WHERE planned_payment_id = :paymentId")
+    suspend fun forgetPlannedPayment(paymentId: Long)
+
     @Query("SELECT COUNT(*) FROM transactions")
     suspend fun count(): Int
 
@@ -179,5 +186,23 @@ interface LoanSettlementDao {
     suspend fun insert(settlement: LoanSettlementEntity): Long
 
     @Query("DELETE FROM loan_settlements WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface PlannedPaymentDao {
+    @Query("SELECT * FROM planned_payments ORDER BY id")
+    fun observeAll(): Flow<List<PlannedPaymentEntity>>
+
+    @Query("SELECT * FROM planned_payments ORDER BY id")
+    suspend fun all(): List<PlannedPaymentEntity>
+
+    @Insert
+    suspend fun insert(payment: PlannedPaymentEntity): Long
+
+    @Update
+    suspend fun update(payment: PlannedPaymentEntity)
+
+    @Query("DELETE FROM planned_payments WHERE id = :id")
     suspend fun delete(id: Long)
 }

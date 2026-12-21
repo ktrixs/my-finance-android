@@ -3,6 +3,15 @@ package app.myfinance.screenshots
 import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -21,6 +30,7 @@ import app.myfinance.insights.Categories
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -53,6 +63,8 @@ import app.myfinance.ui.loans.LoansStateBuilder
 import app.myfinance.ui.loans.LoansUiState
 import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanContent
+import app.myfinance.ui.plan.PaymentDraft
+import app.myfinance.ui.plan.PaymentFields
 import app.myfinance.ui.plan.PlanStateBuilder
 import app.myfinance.ui.rules.RulesContent
 import app.myfinance.ui.rules.RulesStateBuilder
@@ -183,6 +195,79 @@ class ScreenshotTest {
         compose.onNode(hasText("Use this plan") and hasAnyAncestor(isDialog())).performClick()
         assertEquals(1, used)
         compose.onNodeWithText("Replace your budgets?").assertDoesNotExist()
+    }
+
+    /** Salary typed in, 10% saved, and the school fees (paid) and a monthly loan (to pay) set aside first. */
+    private fun plannedState(salary: String = "1500000", savePercent: Int = 10) =
+        PlanStateBuilder.build(PlanBasis.from(data.plannedLedger, data.today), salary, savePercent, hasBudgets = true)
+
+    @Test @Config(qualifiers = TALLEST)
+    fun planPayments() = shoot("12-plan-payments") { PlanContent(plannedState()) }
+
+    @Test @Config(qualifiers = TALLEST)
+    fun planPaymentsDark() = shoot("12-plan-payments-dark", dark = true) { PlanContent(plannedState()) }
+
+    /** 865,000 can't cover 800,000 of payments and 20% saved: the plan says so and can't be used. */
+    @Test fun planShort() {
+        compose.setContent { MyFinanceTheme { PlanContent(plannedState("865000", 20)) } }
+        compose.onNodeWithText("come to 108,000 RWF more than your salary", substring = true).assertExists()
+        compose.onNodeWithText("Use this plan").performScrollTo().assertIsNotEnabled()
+    }
+
+    /** The add-a-payment dialog's content, drawn on the dialog's colour (the dialog is a separate window). */
+    /**
+     * The add-a-payment dialog's fields, drawn in place over the plan with a scrim: Robolectric
+     * can't capture a dialog window (and its text fields never settle there).
+     */
+    @Test fun addPaymentFields() = shoot("12-plan-add-payment") {
+        Box {
+            PlanContent(PlanStateBuilder.build(PlanBasis(emptyMap(), 0, null), "", 20, hasBudgets = false))
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)), contentAlignment = Alignment.Center) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                ) {
+                    Column(Modifier.padding(24.dp)) {
+                        Text("Add a payment to make", style = MaterialTheme.typography.headlineSmall)
+                        Spacer(Modifier.height(16.dp))
+                        PaymentFields(PaymentDraft("School fees", "450000", monthly = false), onChange = {})
+                        Spacer(Modifier.height(24.dp))
+                        Row(Modifier.align(Alignment.End)) {
+                            TextButton(onClick = {}) { Text("Cancel") }
+                            TextButton(onClick = {}) { Text("Add") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test @Config(qualifiers = TALL)
+    fun budgetsWithPayments() = shoot("04-budgets-with-payments") {
+        BudgetsContent(BudgetsStateBuilder.build(data.plannedLedger, data.budgets, true, data.today, salaryMinor = 1_500_000, savePercent = 10))
+    }
+
+    /** The school fees, linked to the plan by their amount. */
+    @Test fun transactionPlanned() = shoot("06-transaction-planned") {
+        val ledger = data.plannedLedger
+        val row = ledger.rows.first { it.entity.dedupKey == "sample:school-fees" }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, planned = row.planned, plannedOptions = ledger.planned.payments), today = data.today)
+    }
+
+    @Test fun linkingAPayment() {
+        var picked: Long? = null
+        val ledger = data.plannedLedger
+        val row = ledger.rows.first { it.entity.counterparty == "Blue Lake Cafe" }
+        compose.setContent {
+            MyFinanceTheme {
+                TransactionContent(TransactionDetail(row.entity, row.wallet, row, plannedOptions = ledger.planned.payments), onPlanned = { picked = it }, today = data.today)
+            }
+        }
+        compose.onNodeWithText("Is this one of them?").performScrollTo().performClick()
+        compose.onNodeWithText("Which payment is this?").assertExists()
+        compose.onNode(hasText("Loan") and hasAnyAncestor(isDialog())).performClick()
+        assertEquals(2L, picked)
     }
 
     @Test fun planWithoutBudgetsAppliesAtOnce() {

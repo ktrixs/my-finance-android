@@ -16,7 +16,7 @@ import java.time.format.DateTimeFormatter
  */
 object CsvExport {
     val HEADER = listOf(
-        "Date", "Time", "Account", "What", "Category", "Counts as", "Amount", "Fee", "Currency",
+        "Date", "Time", "Account", "What", "Category", "Counts as", "Payment to make", "Amount", "Fee", "Currency",
         "Balance after", "Who", "Phone", "Details", "Note", "Sorted by", "Reference",
     )
 
@@ -41,6 +41,7 @@ object CsvExport {
             text(TxText.title(row)),
             text(row.categorized.category.name),
             text(TxText.kind(row)),
+            text(row.planned?.name),
             number(amount),
             number(Money.fromMinor(e.feeMinor, e.currency)),
             text(e.currency),

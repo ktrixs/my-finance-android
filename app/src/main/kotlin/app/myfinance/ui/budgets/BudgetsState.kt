@@ -9,6 +9,7 @@ import app.myfinance.insights.Categories
 import app.myfinance.insights.Category
 import app.myfinance.insights.CategoryType
 import app.myfinance.insights.MonthSummary
+import app.myfinance.insights.PlannedStatus
 import app.myfinance.insights.SalaryPlanner
 import java.time.LocalDate
 import java.time.YearMonth
@@ -29,6 +30,8 @@ data class BudgetsUiState(
     /** The salary your plan uses, and the share it saves; null salary until you make a plan. */
     val salaryMinor: Long? = null,
     val savePercent: Int = SalaryPlanner.DEFAULT_SAVE_PERCENT,
+    /** This month's payments to make (school fees, a loan), paid or not. */
+    val payments: List<PlannedStatus> = emptyList(),
 )
 
 object BudgetsStateBuilder {
@@ -42,7 +45,8 @@ object BudgetsStateBuilder {
         salaryMinor: Long? = null,
         savePercent: Int = SalaryPlanner.DEFAULT_SAVE_PERCENT,
     ): BudgetsUiState {
-        val all = ledger.categorized
+        // Payments to make are set aside by the plan, so budgets leave them out.
+        val all = ledger.budgetable
         val month = YearMonth.from(today)
         val summary = Analytics.month(all, month, CURRENCY, today)
         val statuses = budgets.filter { it.currency == CURRENCY }.map { BudgetMath.status(it, summary) }
@@ -69,6 +73,7 @@ object BudgetsStateBuilder {
             alertsOn = alertsOn,
             salaryMinor = salaryMinor,
             savePercent = savePercent,
+            payments = ledger.planned.forMonth(month),
         )
     }
 }

@@ -4,6 +4,7 @@ import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.Ledger
 import app.myfinance.data.WalletSummary
 import app.myfinance.data.db.CategoryRuleEntity
+import app.myfinance.data.db.PlannedPaymentEntity
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletEntity
 import app.myfinance.insights.Budget
@@ -243,6 +244,49 @@ object SampleData {
     }
 
     val ledger: Ledger by lazy { AnalyticsRepository.build(transactions, wallets, rules, settings = settings) }
+
+    /** Payments to make, added on 1 December: this term's school fees, and a loan paid back monthly. */
+    val plannedPayments: List<PlannedPaymentEntity> by lazy {
+        val added = LocalDateTime.of(2026, 12, 1, 9, 0).toInstant(offset).toEpochMilli()
+        listOf(
+            PlannedPaymentEntity(1, "School fees", 450_000, "RWF", monthly = false, createdAt = added, utcOffsetSeconds = offset.totalSeconds),
+            PlannedPaymentEntity(2, "Loan", 350_000, "RWF", monthly = true, createdAt = added, utcOffsetSeconds = offset.totalSeconds),
+        )
+    }
+
+    /** The school fees, paid from I&M on 4 December: the app links it to the plan by its amount. */
+    val schoolFees = TransactionEntity(
+        id = 100_000,
+        walletId = 3,
+        direction = Direction.DEBIT,
+        kind = TxKind.EXPENSE,
+        amountMinor = 450_000,
+        currency = "RWF",
+        feeMinor = 0,
+        balanceAfterMinor = null,
+        occurredAt = LocalDateTime.of(2026, 12, 4, 10, 15).toInstant(offset).toEpochMilli(),
+        utcOffsetSeconds = offset.totalSeconds,
+        counterparty = "LAKESIDE STARS SCHOOL",
+        counterpartyPhone = null,
+        counterpartyBank = null,
+        counterpartyWallet = null,
+        description = "TRF TO LAKESIDE STARS SCHOOL TERM 1",
+        source = SourceChannel.EMAIL,
+        template = Template.IMBANK_EMAIL_ALERT,
+        externalId = "S100000",
+        dedupKey = "sample:school-fees",
+        linkedExternalId = null,
+        valueDate = null,
+        overdraftAvailableMinor = null,
+        token = null,
+        createdAt = 0,
+    )
+
+    /** The same half year with payments to make, and the school fees that paid one. */
+    val plannedLedger: Ledger by lazy {
+        val all = (transactions + schoolFees).sortedWith(compareByDescending<TransactionEntity> { it.occurredAt }.thenByDescending { it.id })
+        AnalyticsRepository.build(all, wallets, rules, settings = settings, planned = plannedPayments)
+    }
 
     val summaries: List<WalletSummary> by lazy {
         wallets.map { wallet ->

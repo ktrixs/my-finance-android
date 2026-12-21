@@ -75,6 +75,25 @@ data class TransactionEntity(
     val note: String? = null,
     /** For a loan: who it is with, when you named someone other than the payee. */
     @ColumnInfo(name = "loan_with") val loanWith: String? = null,
+    /**
+     * Which payment to make this pays, as you said: null lets the app match it by amount, 0 means
+     * none of them, anything else is a [PlannedPaymentEntity] id.
+     */
+    @ColumnInfo(name = "planned_payment_id") val plannedPaymentId: Long? = null,
+)
+
+/** Money you must pay out of the salary (school fees, a loan): the plan sets it aside before spending. */
+@Entity(tableName = "planned_payments")
+data class PlannedPaymentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    @ColumnInfo(name = "amount_minor") val amountMinor: Long,
+    val currency: String,
+    /** Due every month; otherwise once. */
+    val monthly: Boolean,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    /** The phone's offset when it was added, so "from when you added it" reads in local time. */
+    @ColumnInfo(name = "utc_offset_seconds") val utcOffsetSeconds: Int,
 )
 
 /** "Every payment to this payee is <category>": made when you sort a transaction and keep the box ticked. */

@@ -57,8 +57,11 @@ import app.myfinance.insights.BudgetState
 import app.myfinance.insights.BudgetStatus
 import app.myfinance.insights.Category
 import app.myfinance.insights.Hue
+import app.myfinance.insights.PlannedStatus
 import app.myfinance.insights.SalaryPlanner
 import app.myfinance.ui.Format
+import app.myfinance.ui.plan.PaymentStateLabel
+import app.myfinance.ui.plan.paymentCaption
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
@@ -177,7 +180,7 @@ fun BudgetsContent(
             verticalArrangement = Arrangement.spacedBy(CardGap),
         ) {
             if (summary == null) return@LazyColumn
-            item("plan") { PlanCard(state.salaryMinor, state.savePercent, onOpenPlan, Modifier.padding(horizontal = ScreenPadding)) }
+            item("plan") { PlanCard(state.salaryMinor, state.savePercent, state.payments, onOpenPlan, Modifier.padding(horizontal = ScreenPadding)) }
             item("overall") {
                 val overall = state.overall
                 if (overall != null) {
@@ -277,9 +280,9 @@ fun BudgetsContent(
     }
 }
 
-/** Your salary plan in one line, or an invitation to make one. */
+/** Your salary plan in one line with this month's payments to make, or an invitation to make one. */
 @Composable
-private fun PlanCard(salaryMinor: Long?, savePercent: Int, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+private fun PlanCard(salaryMinor: Long?, savePercent: Int, payments: List<PlannedStatus>, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     if (salaryMinor == null) {
         AppCard(modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -298,7 +301,7 @@ private fun PlanCard(salaryMinor: Long?, savePercent: Int, onOpen: () -> Unit, m
             Button(onClick = onOpen) { Text("Make a plan") }
         }
     } else {
-        val save = SalaryPlanner.plan(salaryMinor, savePercent, emptyMap(), 0)
+        val plan = SalaryPlanner.plan(salaryMinor, savePercent, emptyMap(), 0, payments.sumOf { it.dueMinor })
         AppCard(modifier.fillMaxWidth(), onClick = onOpen) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 HueAvatar(AppIcons.Work, Hue.GREEN, size = 40.dp)
@@ -307,12 +310,29 @@ private fun PlanCard(salaryMinor: Long?, savePercent: Int, onOpen: () -> Unit, m
                     Text("Your plan", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Salary ${moneyText(salaryMinor, "RWF")}", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "Save ${moneyText(save.saveMinor, "RWF")} ($savePercent%), spend up to ${moneyText(save.spendMinor, "RWF")}",
+                        buildString {
+                            if (plan.paymentsMinor > 0) append("Payments ${moneyText(plan.paymentsMinor, "RWF")}, ")
+                            append("save ${moneyText(plan.saveMinor, "RWF")} ($savePercent%), spend up to ${moneyText(plan.spendMinor, "RWF")}")
+                        }.replaceFirstChar { it.uppercase() },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Icon(AppIcons.ChevronRight, contentDescription = "Change the plan", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (payments.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = AppTheme.colors.grid)
+                payments.forEach { status ->
+                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(status.payment.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(moneyText(status.dueMinor, "RWF") + " · " + paymentCaption(status), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        PaymentStateLabel(status)
+                    }
+                }
             }
         }
     }

@@ -30,6 +30,7 @@ object TestTxns {
         balanceAfter: Long? = null,
         overdraftAvailable: Long? = null,
         loanWith: String? = null,
+        planned: Long? = null,
     ) = Txn(
         id = nextId++,
         wallet = wallet,
@@ -47,6 +48,7 @@ object TestTxns {
         balanceAfterMinor = balanceAfter,
         overdraftAvailableMinor = overdraftAvailable,
         loanWith = loanWith,
+        plannedChoice = planned,
     )
 
     fun categorize(
