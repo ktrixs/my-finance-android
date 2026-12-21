@@ -16,6 +16,7 @@ The Android app module (`app`, Compose + Hilt + Room/SQLCipher) arrives in Phase
 ./gradlew :core:parser:test
 ```
 
-Test data lives in `core/parser/src/test/resources/fixtures/`. The I&M email fixtures are
-synthetic, rebuilt from the field list in the brief; replace them with real alerts
-(names and account numbers masked) when available.
+Test data lives in `core/parser/src/test/resources/fixtures/`. The I&M fixtures copy the
+layout of real alerts (two layouts, checked against 50 alerts from Sep to Dec 2026) with
+made-up names, accounts and amounts. `credit_usd_compact.html` is still synthetic: no real
+USD alert has been seen yet.

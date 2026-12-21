@@ -1,0 +1,31 @@
+<!--
+  Older I&M Bank (Rwanda) alert layout (quoted-printable, decoded here), seen until about
+  September 2026: <tbody> elements and a leading space in each label cell. Copied from a
+  real alert read on 2026-12-19; attributes simplified, footer trimmed, values made up.
+-->
+<html>
+<body>
+<table>
+<tbody>
+<tr><td> <img src="cid:logo"></td></tr>
+<tr><td>Account {{BANNER}} Notification </td></tr>
+<tr><td>Dear <b>{{GREETING_NAME}}</b>, this alert was generated to notify you of a recent activity on your account. <br> <br> Detailed information on this transaction is shown below: </td></tr>
+<tr><td>
+<table>
+<tbody>
+<tr><td> Account</td><td>{{ACCOUNT}}</td></tr>
+<tr><td> Transaction reference</td><td>{{REFERENCE}}</td></tr>
+<tr><td> Branch</td><td>{{BRANCH}} </td></tr>
+<tr><td> Description</td><td>{{DESCRIPTION}} </td></tr>
+<tr><td> Amount</td><td>{{AMOUNT}} </td></tr>
+<tr><td> Currency</td><td>{{CURRENCY}} </td></tr>
+<tr><td> Value Date</td><td>{{VALUE_DATE}} </td></tr>
+<tr><td colspan="2"> The balances on this account as at {{AS_AT}} are as follows:</td></tr>
+<tr><td> Current Balance</td><td>{{BALANCE}} {{CURRENCY}} </td></tr>
+</tbody>
+</table>
+</td></tr>
+</tbody>
+</table>
+</body>
+</html>

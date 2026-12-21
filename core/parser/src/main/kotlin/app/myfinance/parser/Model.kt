@@ -1,11 +1,22 @@
 package app.myfinance.parser
 
 import java.math.BigDecimal
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 
 /** The wallets the app tracks. */
-enum class Wallet { MOMO, IM_BANK, BINANCE }
+enum class Wallet {
+    MOMO,
+    IM_BANK,
+    BINANCE,
+
+    /**
+     * MoMo's overdraft (MoMoAdvance), kept as its own account whose balance is minus what you owe.
+     * Using it moves money into [MOMO]; repaying it moves money back.
+     */
+    MOMO_ADVANCE,
+}
 
 /** Where a raw message came from. */
 enum class SourceChannel { SMS, NOTIFICATION, EMAIL, MANUAL }
@@ -17,14 +28,51 @@ enum class Direction { DEBIT, CREDIT }
  * Accounting kind as first classified by the parser. The domain layer may later
  * reclassify (cross-wallet matching, Binance P2P conversion, user rules).
  */
-enum class TxKind { EXPENSE, INCOME, INTERNAL_TRANSFER }
+enum class TxKind {
+    EXPENSE,
+    INCOME,
+    INTERNAL_TRANSFER,
+
+    /**
+     * Money given back for an earlier debit: a reversed transfer, or what was left on MoMo's virtual
+     * card coming back ("Card offload"). Lowers spending; is not income.
+     */
+    REFUND,
+}
 
 /** Which known message layout produced a transaction. Useful for debugging and analytics. */
 enum class Template {
     MOMO_MERCHANT_PAYMENT,
+
+    /**
+     * "*164*S*Y'ello, A transaction of ... by FIDOTECH RWANDA Ltd was completed at ...": a payment a
+     * merchant or its payment gateway asked for and you approved on your phone (MTN's "request to pay").
+     */
+    MOMO_REQUEST_TO_PAY,
     MOMO_P2P_SENT,
     MOMO_RECEIVED,
+
+    /** "You have received ... on your mobile money account ... Message from Sender:...,FSP:IM Bank." */
+    MOMO_RECEIVED_WITH_SENDER_INFO,
     MOMO_BANK_TRANSFER,
+
+    /** "You have via agent: ..., withdrawn ..." */
+    MOMO_CASH_OUT,
+
+    /**
+     * "*113*R*A bank deposit of ... has been added to your mobile money account at ...": money pushed in from
+     * a bank account, MoMo's wording until mid-2026. The "R" here is not a failure.
+     */
+    MOMO_BANK_DEPOSIT,
+
+    /** "*162*TxId:...*S*Your payment of ... to Airtime / MTN Cash Power / Canalplus with token ..." */
+    MOMO_BILL_PAYMENT,
+
+    /** "You have used ... with access fee ... from MoMoAdvance. Your available overdraft balance is ..." */
+    MOMO_ADVANCE_USED,
+
+    /** "The amount ... RWF has been repaid from your account ...": MoMoAdvance taking its money back. */
+    MOMO_ADVANCE_REPAID,
     IMBANK_EMAIL_ALERT,
 }
 
@@ -70,10 +118,21 @@ data class ParsedTransaction(
     /** For transfers to a bank, e.g. "IMBANK". */
     val counterpartyBank: String? = null,
     /** Wallet on the other side when [kind] is INTERNAL_TRANSFER, if known. */
-    val transferTo: Wallet? = null,
+    val counterpartyWallet: Wallet? = null,
+    /**
+     * Id of the same money movement as the other provider knows it. I&M eKash credits carry the
+     * MoMo TxId ("EKASH 32602282630 FROM ..."), which lets the two legs of a transfer be linked exactly.
+     */
+    val linkedExternalId: String? = null,
     val description: String? = null,
     val accountMasked: String? = null,
     val branch: String? = null,
+    /** Bank value date. Can fall days after [timestamp] (weekends, holidays). */
+    val valueDate: LocalDate? = null,
+    /** Prepaid token from a bill payment, e.g. the Cash Power electricity code, so it can be found again. */
+    val token: String? = null,
+    /** Overdraft still available after this transaction, as a MoMoAdvance message states it. */
+    val overdraftAvailable: BigDecimal? = null,
 )
 
 sealed interface ParseResult {
