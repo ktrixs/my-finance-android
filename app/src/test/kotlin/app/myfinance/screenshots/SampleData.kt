@@ -282,9 +282,24 @@ object SampleData {
         createdAt = 0,
     )
 
-    /** The same half year with payments to make, and the school fees that paid one. */
+    /** Money taken out at an agent on 12 December to buy crypto, filed under Savings & crypto. */
+    val savingsMove = schoolFees.copy(
+        id = 100_001,
+        walletId = 1,
+        amountMinor = 60_000,
+        occurredAt = LocalDateTime.of(2026, 12, 12, 18, 5).toInstant(offset).toEpochMilli(),
+        counterparty = "CORNER AGENT 12",
+        description = null,
+        source = SourceChannel.SMS,
+        template = Template.MOMO_CASH_OUT,
+        externalId = "S100001",
+        dedupKey = "sample:savings",
+        categoryKey = "savings",
+    )
+
+    /** The same half year with payments to make, the school fees that paid one, and some saving. */
     val plannedLedger: Ledger by lazy {
-        val all = (transactions + schoolFees).sortedWith(compareByDescending<TransactionEntity> { it.occurredAt }.thenByDescending { it.id })
+        val all = (transactions + schoolFees + savingsMove).sortedWith(compareByDescending<TransactionEntity> { it.occurredAt }.thenByDescending { it.id })
         AnalyticsRepository.build(all, wallets, rules, settings = settings, planned = plannedPayments)
     }
 

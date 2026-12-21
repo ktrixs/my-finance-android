@@ -11,6 +11,7 @@ import app.myfinance.insights.CategoryType
 import app.myfinance.insights.MonthSummary
 import app.myfinance.insights.PlannedStatus
 import app.myfinance.insights.SalaryPlanner
+import app.myfinance.parser.Direction
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -32,10 +33,18 @@ data class BudgetsUiState(
     val savePercent: Int = SalaryPlanner.DEFAULT_SAVE_PERCENT,
     /** This month's payments to make (school fees, a loan), paid or not. */
     val payments: List<PlannedStatus> = emptyList(),
+    /** Saved this month: money filed under Savings & crypto, less what came back out. */
+    val savedMinor: Long = 0,
 )
 
 object BudgetsStateBuilder {
     private const val CURRENCY = "RWF"
+
+    /** What went into Savings & crypto in [month], less what came back out; never below 0. */
+    fun savedIn(ledger: Ledger, month: YearMonth): Long = ledger.categorized
+        .filter { it.category == Categories.SAVINGS && it.txn.currency == CURRENCY && YearMonth.from(it.txn.date) == month }
+        .sumOf { if (it.txn.direction == Direction.DEBIT) it.txn.amountMinor else -it.txn.amountMinor }
+        .coerceAtLeast(0)
 
     fun build(
         ledger: Ledger,
@@ -74,6 +83,7 @@ object BudgetsStateBuilder {
             salaryMinor = salaryMinor,
             savePercent = savePercent,
             payments = ledger.planned.forMonth(month),
+            savedMinor = savedIn(ledger, month),
         )
     }
 }

@@ -220,12 +220,12 @@ class AnalyticsRepository @Inject constructor(
     suspend fun removeBudget(categoryKey: String?) = budgetDao.delete(categoryKey ?: BudgetEntity.ALL)
 
     /**
-     * Makes [plan] your budgets: the monthly budget is what the salary leaves after saving, and each
-     * category in the plan gets its amount. Budgets for other categories stay as they are.
+     * Makes [plan] your budgets: the monthly budget is what the salary leaves after payments to make and
+     * saving, and each category in the plan gets its amount. A category the plan gives nothing loses
+     * its budget, so no old budget says otherwise. Budgets for categories outside the plan stay.
      */
     suspend fun applyPlan(plan: SalaryPlan, nowMs: Long = System.currentTimeMillis()) {
-        setBudget(null, plan.spendMinor, nowMs)
-        plan.lines.filter { it.planMinor > 0 }.forEach { setBudget(it.category.key, it.planMinor, nowMs) }
+        plan.budgets().forEach { (key, limit) -> if (limit != null) setBudget(key, limit, nowMs) else removeBudget(key) }
     }
 
     private fun toBudget(entity: BudgetEntity) = Budget(

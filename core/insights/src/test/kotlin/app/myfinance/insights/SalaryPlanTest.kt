@@ -57,16 +57,82 @@ class SalaryPlanTest {
     }
 
     @Test
-    fun `when even half the flexible spending isn't enough, essentials come down too and the plan says it's tight`() {
+    fun `when little is left, essentials still keep what they usually take and flexible spending shares the rest`() {
         val plan = SalaryPlanner.plan(300_000, 20, usual, 3)
         assertEquals(240_000, plan.spendMinor)
+        assertEquals(PlanFit.TRIMMED, plan.fit)
+        val byKey = plan.lines.associate { it.category to it.planMinor }
+        assertEquals(150_000, byKey[Categories.HOME_RENT])
+        assertEquals(80_000, byKey[Categories.GROCERIES])
+        // 10,000 is left after essentials, shared as eating out and shopping usually share it.
+        assertEquals(6_000, byKey[Categories.EATING_OUT])
+        assertEquals(4_000, byKey[Categories.SHOPPING])
+        assertEquals(240_000, plan.plannedMinor + plan.leftOverMinor)
+    }
+
+    @Test
+    fun `when essentials alone take more than there is, they come down and flexible spending gets nothing`() {
+        val plan = SalaryPlanner.plan(250_000, 20, usual, 3)
+        assertEquals(200_000, plan.spendMinor)
         assertEquals(PlanFit.TIGHT, plan.fit)
         val byKey = plan.lines.associate { it.category to it.planMinor }
-        assertEquals(30_000, byKey[Categories.EATING_OUT])
-        assertEquals(20_000, byKey[Categories.SHOPPING])
-        assertTrue(byKey.getValue(Categories.HOME_RENT) < 150_000)
+        // 200,000 shared as rent and groceries usually share 230,000, rounded down.
+        assertEquals(130_000, byKey[Categories.HOME_RENT])
+        assertEquals(69_000, byKey[Categories.GROCERIES])
+        assertEquals(0, byKey[Categories.EATING_OUT])
+        assertEquals(0, byKey[Categories.SHOPPING])
         assertTrue(plan.plannedMinor <= plan.spendMinor)
         assertEquals(PlanGroup.ESSENTIAL, plan.lines.first().group)
+    }
+
+    /**
+     * A month like one a person showed: 1,200,000 salary, 800,000 of payments to make, 20% saved, and
+     * spending that usually runs to about 1.6 million, most of it flexible. The categories used to add up
+     * to 737,000 out of 160,000, with essentials at 0.
+     */
+    @Test
+    fun `the categories never add up to more than there is to spend`() {
+        val heavy = mapOf(
+            Categories.TRANSPORT to 50_300L, Categories.GROCERIES to 19_100L, Categories.TAXES_GOV to 9_830L,
+            Categories.FEES to 8_990L, Categories.AIRTIME_DATA to 3_970L, Categories.UTILITIES to 55_000L,
+            Categories.OTHER to 571_000L, Categories.CARD_PAYMENTS to 318_000L, Categories.ONLINE_PAYMENTS to 315_000L,
+            Categories.SENT_PEOPLE to 135_000L, Categories.CASH to 54_500L, Categories.ENTERTAINMENT to 51_900L,
+            Categories.EATING_OUT to 42_800L, Categories.GIFTS to 4_070L,
+        )
+        val plan = SalaryPlanner.plan(1_200_000, 20, heavy, 3, paymentsMinor = 800_000)
+        assertEquals(240_000, plan.saveMinor)
+        assertEquals(160_000, plan.spendMinor)
+        assertEquals(PlanFit.TRIMMED, plan.fit)
+        // Essentials (147,190 a month) keep what they usually take, rounded down.
+        assertEquals(147_190, plan.essentialUsualMinor)
+        plan.lines.filter { it.group == PlanGroup.ESSENTIAL }.forEach { assertEquals(SalaryPlanner.roundDown(it.usualMinor), it.planMinor) }
+        // Flexible spending gets the rest: about 12,800 of its usual 1,492,270.
+        assertTrue(plan.flexibleMinor in 1..12_810)
+        assertEquals(160_000, plan.plannedMinor + plan.leftOverMinor)
+        assertEquals(1_200_000, plan.paymentsMinor + plan.saveMinor + plan.plannedMinor + plan.leftOverMinor)
+
+        // As budgets: 160,000 for the month, the categories inside it, and none left for what gets nothing.
+        val budgets = plan.budgets().toMap()
+        assertEquals(160_000L, budgets[null])
+        assertEquals(50_000L, budgets[Categories.TRANSPORT.key])
+        assertTrue(budgets.containsKey(Categories.EATING_OUT.key))
+        assertNull(budgets[Categories.EATING_OUT.key])
+        assertTrue(budgets.filterKeys { it != null }.values.sumOf { it ?: 0L } <= 160_000L)
+
+        // Every salary, share saved and payment: the lines fit, and no line gets more than it usually takes.
+        for (salary in 0L..2_000_000L step 25_000) {
+            for (percent in listOf(0, 10, 20, 50)) {
+                for (payments in listOf(0L, 350_000L, 800_000L)) {
+                    val p = SalaryPlanner.plan(salary, percent, heavy, 3, paymentsMinor = payments)
+                    assertTrue(p.plannedMinor <= p.spendMinor, "$salary $percent $payments: ${p.plannedMinor} > ${p.spendMinor}")
+                    p.lines.forEach { assertTrue(it.planMinor in 0..SalaryPlanner.roundUp(it.usualMinor), "$salary $percent $payments: $it") }
+                    if (p.fit == PlanFit.TRIMMED) {
+                        p.lines.filter { it.group == PlanGroup.ESSENTIAL }.forEach { assertEquals(SalaryPlanner.roundDown(it.usualMinor), it.planMinor) }
+                    }
+                    if (p.fit == PlanFit.TIGHT) assertEquals(0, p.flexibleMinor)
+                }
+            }
+        }
     }
 
     @Test

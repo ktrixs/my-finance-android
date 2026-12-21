@@ -190,21 +190,33 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
                 AppCard(Modifier.padding(horizontal = ScreenPadding)) {
                     SectionHeader("Spending pace", subtitle = "Added up day by day, against ${monthShort(summary.month.minusMonths(1))}")
                     Spacer(Modifier.height(14.dp))
+                    val payments = state.paymentsSpentMinor
                     PaceChart(
                         daily = summary.dailySpent,
                         previousDaily = summary.previousDailySpent,
                         daysElapsed = summary.daysElapsed,
                         currency = currency,
-                        budgetMinor = state.overallBudget?.limitMinor,
+                        // The line counts payments to make already paid, so it compares like with like; it is
+                        // named on the chart, so the legend leaves it out then.
+                        budgetMinor = state.overallBudget?.limitMinor?.plus(payments),
+                        budgetLabel = if (payments > 0) "Budget + payments" else "Budget",
                     )
                     Spacer(Modifier.height(10.dp))
                     LegendRow(
                         buildList {
                             add(colors.chart to monthShort(summary.month))
                             add(colors.chartMuted to monthShort(summary.month.minusMonths(1)))
-                            if (state.overallBudget != null) add(MaterialTheme.colorScheme.onSurfaceVariant to "Budget")
+                            if (state.overallBudget != null && payments == 0L) add(MaterialTheme.colorScheme.onSurfaceVariant to "Budget")
                         },
                     )
+                    if (payments > 0) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Includes ${moneyText(payments, currency)} of payments to make, which your budget leaves out.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 

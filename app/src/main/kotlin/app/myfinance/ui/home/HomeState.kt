@@ -78,6 +78,8 @@ data class HomeUiState(
     val summary: MonthSummary? = null,
     val comparison: Comparison? = null,
     val overallBudget: BudgetStatus? = null,
+    /** Spending this month that went to payments to make: in the total, left out of the budget. */
+    val paymentsSpentMinor: Long = 0,
     val insights: List<Insight> = emptyList(),
     val topCategories: List<CategoryTotal> = emptyList(),
     val upcoming: List<RecurringPayment> = emptyList(),
@@ -150,6 +152,7 @@ object HomeStateBuilder {
             summary = summary,
             comparison = writer.comparison(summary),
             overallBudget = statuses.firstOrNull { it.budget.categoryKey == null },
+            paymentsSpentMinor = (summary.spentMinor - budgetSummary.spentMinor).coerceAtLeast(0),
             insights = writer.write(summary, statuses),
             topCategories = summary.categories.take(4),
             upcoming = recurring.filter { !it.nextDate.isAfter(today.plusDays(31)) }.sortedBy { it.nextDate }.take(3),

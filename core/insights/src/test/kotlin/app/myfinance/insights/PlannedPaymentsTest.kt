@@ -129,5 +129,7 @@ class PlannedPaymentsTest {
         val tight = SalaryPlanner.plan(865_000, 0, usual, monthsOfHistory = 3, paymentsMinor = 800_000)
         assertEquals(65_000, tight.spendMinor)
         assertEquals(PlanFit.TIGHT, tight.fit)
+        assertEquals(0, tight.flexibleMinor)
+        assertTrue(tight.plannedMinor <= tight.spendMinor)
     }
 }

@@ -180,7 +180,17 @@ fun BudgetsContent(
             verticalArrangement = Arrangement.spacedBy(CardGap),
         ) {
             if (summary == null) return@LazyColumn
-            item("plan") { PlanCard(state.salaryMinor, state.savePercent, state.payments, onOpenPlan, Modifier.padding(horizontal = ScreenPadding)) }
+            item("plan") {
+                PlanCard(
+                    state.salaryMinor,
+                    state.savePercent,
+                    state.payments,
+                    onOpenPlan,
+                    Modifier.padding(horizontal = ScreenPadding),
+                    state.savedMinor,
+                    state.overall?.limitMinor,
+                )
+            }
             item("overall") {
                 val overall = state.overall
                 if (overall != null) {
@@ -208,10 +218,18 @@ fun BudgetsContent(
                 }
             }
             item("categories-title") {
+                val total = state.categories.sumOf { it.limitMinor }
+                val monthly = state.overall?.limitMinor
                 SectionHeader(
                     "Category budgets",
                     Modifier.padding(start = ScreenPadding + 4.dp, end = ScreenPadding, top = 8.dp),
-                    subtitle = if (state.categories.isEmpty()) "Limits for the categories you want to watch" else null,
+                    // How the category budgets sit inside the monthly one, so the two never quietly disagree.
+                    subtitle = when {
+                        state.categories.isEmpty() -> "Limits for the categories you want to watch"
+                        monthly == null -> "Together ${moneyText(total, "RWF")}"
+                        total > monthly -> "Together ${moneyText(total, "RWF")}, more than your monthly budget of ${moneyText(monthly, "RWF")}"
+                        else -> "Together ${moneyText(total, "RWF")} of your ${moneyText(monthly, "RWF")} monthly budget"
+                    },
                 )
             }
             if (state.categories.isNotEmpty()) {
@@ -282,7 +300,15 @@ fun BudgetsContent(
 
 /** Your salary plan in one line with this month's payments to make, or an invitation to make one. */
 @Composable
-private fun PlanCard(salaryMinor: Long?, savePercent: Int, payments: List<PlannedStatus>, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+private fun PlanCard(
+    salaryMinor: Long?,
+    savePercent: Int,
+    payments: List<PlannedStatus>,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    savedMinor: Long = 0,
+    monthlyBudgetMinor: Long? = null,
+) {
     if (salaryMinor == null) {
         AppCard(modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -320,6 +346,16 @@ private fun PlanCard(salaryMinor: Long?, savePercent: Int, payments: List<Planne
                 }
                 Icon(AppIcons.ChevronRight, contentDescription = "Change the plan", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            // A plan changes with the month (a one-off paid, a payment added); budgets stay until you use it again.
+            if (monthlyBudgetMinor != null && plan.spendMinor > 0 && monthlyBudgetMinor != plan.spendMinor) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Your monthly budget is ${moneyText(monthlyBudgetMinor, "RWF")}, not the plan's ${moneyText(plan.spendMinor, "RWF")}. " +
+                        "Open the plan and use it to match.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (payments.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider(color = AppTheme.colors.grid)
@@ -334,7 +370,42 @@ private fun PlanCard(salaryMinor: Long?, savePercent: Int, payments: List<Planne
                     }
                 }
             }
+            if (plan.saveMinor > 0) {
+                if (payments.isEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = AppTheme.colors.grid)
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Saved so far", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "${moneyText(savedMinor, "RWF")} of ${moneyText(plan.saveMinor, "RWF")} · filed under Savings & crypto",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    SavedStateLabel(savedMinor, plan.saveMinor)
+                }
+            }
         }
+    }
+}
+
+/** Whether this month's saving is done: an icon and words, never colour alone. */
+@Composable
+private fun SavedStateLabel(savedMinor: Long, targetMinor: Long) {
+    val colors = AppTheme.colors
+    val done = savedMinor >= targetMinor
+    val tint = if (done) (if (colors.dark) Color(0xFF6FD69A) else Color(0xFF0E7A44)) else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(if (done) AppIcons.CheckCircle else AppIcons.Schedule, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(
+            if (done) "Saved" else "${moneyText(targetMinor - savedMinor, "RWF")} to go",
+            style = MaterialTheme.typography.labelMedium,
+            color = tint,
+        )
     }
 }
 

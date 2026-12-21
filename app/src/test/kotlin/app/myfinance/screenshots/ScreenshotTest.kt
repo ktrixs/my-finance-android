@@ -27,6 +27,10 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import app.myfinance.insights.Categories
+import app.myfinance.insights.Category
+import app.myfinance.insights.PlannedPayment
+import app.myfinance.insights.PlannedStatus
+import java.time.LocalDateTime
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
@@ -176,7 +180,7 @@ class ScreenshotTest {
     @Test @Config(qualifiers = TALLEST)
     fun planDark() = shoot("12-plan-dark", dark = true) { PlanContent(planState("865000")) }
 
-    /** A salary well under what the sample usually spends: flexible spending is halved, essentials come down too. */
+    /** A salary under what the sample's essentials usually take: they come down too, and flexible spending gets nothing. */
     @Test @Config(qualifiers = TALLEST)
     fun planTight() = shoot("12-plan-tight") { PlanContent(planState("420000", savePercent = 10)) }
 
@@ -206,6 +210,58 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = TALLEST)
     fun planPaymentsDark() = shoot("12-plan-payments-dark", dark = true) { PlanContent(plannedState()) }
+
+    /**
+     * Spending like a person's who showed their plan: 1,200,000 salary, 800,000 of payments, 20% saved,
+     * and about 1.6 million usually spent, most of it flexible and a third never sorted. Made-up amounts.
+     */
+    private val heavyBasis by lazy {
+        val added = LocalDateTime.of(2026, 12, 1, 9, 0)
+        PlanBasis(
+            usual = mapOf(
+                Categories.TRANSPORT to 50_300L, Categories.GROCERIES to 19_100L, Categories.TAXES_GOV to 9_830L,
+                Categories.FEES to 8_990L, Categories.AIRTIME_DATA to 3_970L, Categories.UTILITIES to 55_000L,
+                Categories.OTHER to 571_000L, Categories.CARD_PAYMENTS to 318_000L, Categories.ONLINE_PAYMENTS to 315_000L,
+                Categories.SENT_PEOPLE to 135_000L, Categories.CASH to 54_500L, Categories.ENTERTAINMENT to 51_900L,
+                Categories.EATING_OUT to 42_800L, Categories.GIFTS to 4_070L,
+            ),
+            months = 3,
+            found = null,
+            payments = listOf(
+                PlannedStatus(PlannedPayment(1, "Tuition", 450_000, monthly = true, addedAt = added), 450_000, 0, null, emptyList()),
+                PlannedStatus(PlannedPayment(2, "Bank loan", 350_000, monthly = true, addedAt = added), 350_000, 0, null, emptyList()),
+            ),
+            unsortedMinor = 571_000,
+        )
+    }
+
+    private fun heavyState() = PlanStateBuilder.build(heavyBasis, "1200000", 20, hasBudgets = true)
+
+    @Test @Config(qualifiers = TALLEST)
+    fun planHeavy() = shoot("12-plan-heavy") { PlanContent(heavyState()) }
+
+    @Test @Config(qualifiers = TALLEST)
+    fun planHeavyDark() = shoot("12-plan-heavy-dark", dark = true) { PlanContent(heavyState()) }
+
+    /** Each line opens its category's payments, and unsorted spending points to sorting. */
+    @Test fun planLinesOpenWhatsInThem() {
+        var opened: Category? = null
+        var sorted = 0
+        compose.setContent { MyFinanceTheme { PlanContent(heavyState(), onOpenCategory = { opened = it }, onOpenSort = { sorted++ }) } }
+        compose.onNodeWithText("was never sorted", substring = true).assertExists()
+        compose.onNodeWithText("Essentials keep what they usually take", substring = true).assertExists()
+        compose.onNodeWithText("Sort spending").performScrollTo().performClick()
+        assertEquals(1, sorted)
+        compose.onNodeWithText("Card payments").performScrollTo().performClick()
+        assertEquals(Categories.CARD_PAYMENTS, opened)
+    }
+
+    /** Home with the school fees paid: the chart's budget line counts them, and the card says so. */
+    @Test @Config(qualifiers = TALL)
+    fun homeWithPayments() = shoot("01-home-payments") {
+        val state = HomeStateBuilder.build(data.summaries, data.plannedLedger, data.budgets, 0, data.today, zone = data.offset, bank = bankConnected)
+        HomeContent(state, momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+    }
 
     /** 865,000 can't cover 800,000 of payments and 20% saved: the plan says so and can't be used. */
     @Test fun planShort() {

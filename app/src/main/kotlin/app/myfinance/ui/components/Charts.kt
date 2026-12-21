@@ -140,6 +140,8 @@ fun PaceChart(
     budgetMinor: Long? = null,
     monthLabel: String = "",
     height: Dp = 168.dp,
+    /** What the budget line is called on the chart. */
+    budgetLabel: String = "Budget",
 ) {
     val colors = AppTheme.colors
     val hide = LocalHideAmounts.current
@@ -157,7 +159,7 @@ fun PaceChart(
     val description = buildString {
         append("Spending so far: ${Money.format(cumulative.lastOrNull() ?: 0, currency)}.")
         if (previous.isNotEmpty()) append(" Last month by the same day: ${Money.format(previous.getOrElse(daysElapsed - 1) { previous.last() }, currency)}.")
-        if (budgetMinor != null) append(" Budget ${Money.format(budgetMinor, currency)}.")
+        if (budgetMinor != null) append(" $budgetLabel ${Money.format(budgetMinor, currency)}.")
     }
 
     Canvas(
@@ -199,7 +201,7 @@ fun PaceChart(
                 muted, Offset(0f, by), Offset(right, by), strokeWidth = 1.5.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
             )
-            label(measurer, "Budget", axis.copy(fontWeight = FontWeight.Medium), 2.dp.toPx(), by - 16.dp.toPx())
+            label(measurer, budgetLabel, axis.copy(fontWeight = FontWeight.Medium), 2.dp.toPx(), by - 16.dp.toPx())
         }
         // Last month, the context series.
         if (previous.size > 1) {

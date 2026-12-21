@@ -4,7 +4,6 @@ import app.myfinance.parser.Direction
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.max
-import kotlin.math.min
 
 /** Spending that is hard to do without, and spending you choose. A plan trims the second first. */
 enum class PlanGroup { ESSENTIAL, FLEXIBLE }
@@ -17,10 +16,10 @@ enum class PlanFit {
     /** It fits as it is. */
     FITS,
 
-    /** It fits once flexible spending is trimmed, by at most half. */
+    /** Essentials keep what they usually take, and flexible spending is cut to what's left. */
     TRIMMED,
 
-    /** Even with flexible spending halved, essentials have to come down too. */
+    /** Essentials alone take more than there is to spend: they come down too, and flexible spending gets nothing. */
     TIGHT,
 
     /** No full month of spending to go on yet: only the total is planned. */
@@ -51,6 +50,10 @@ data class SalaryPlan(
     val flexibleMinor: Long get() = lines.filter { it.group == PlanGroup.FLEXIBLE }.sumOf { it.planMinor }
     val plannedMinor: Long get() = lines.sumOf { it.planMinor }
 
+    /** What the categories with a line usually take, essentials and flexible apart. */
+    val essentialUsualMinor: Long get() = lines.filter { it.group == PlanGroup.ESSENTIAL }.sumOf { it.usualMinor }
+    val flexibleUsualMinor: Long get() = lines.filter { it.group == PlanGroup.FLEXIBLE }.sumOf { it.usualMinor }
+
     /** Spending money no line takes: small categories and the unexpected. Never negative. */
     val leftOverMinor: Long get() = (spendMinor - plannedMinor).coerceAtLeast(0)
 
@@ -62,6 +65,14 @@ data class SalaryPlan(
 
     /** How far payments to make and saving go past the salary; 0 unless the plan is [PlanFit.SHORT]. */
     val shortMinor: Long get() = (saveMinor + paymentsMinor - salaryMinor).coerceAtLeast(0)
+
+    /**
+     * The budgets this plan sets, by category key (null for the monthly budget): what there is to
+     * spend, and each line's amount. A line the plan gives nothing has a null limit, meaning its old
+     * budget goes, so no budget says otherwise. Together they never come to more than the monthly one.
+     */
+    fun budgets(): List<Pair<String?, Long?>> =
+        listOf<Pair<String?, Long?>>(null to spendMinor) + lines.map { it.category.key to it.planMinor.takeIf { minor -> minor > 0 } }
 }
 
 /** Your salary in the alerts the app has read. */
@@ -74,10 +85,20 @@ data class FoundSalary(
     val payer: String?,
 )
 
+/** What you usually spend in a month, from the last full months. */
+data class UsualSpending(
+    val byCategory: Map<Category, Long>,
+    /** How many full months the averages come from; 0 when there is none yet. */
+    val months: Int,
+    /** Of that, what the app couldn't sort, a month: it sits in Other spending until you sort it. */
+    val unsortedMinor: Long = 0,
+)
+
 /**
- * Turns a salary into a month's plan: save a share first, then give each category what it usually
- * takes. When that is more than the salary leaves, flexible spending is trimmed first (by at most
- * half), then essentials, and the plan says so.
+ * Turns a salary into a month's plan: payments to make and a share saved come off first, then each
+ * category gets what it usually takes. When that is more than there is, essentials come first and
+ * flexible spending shares what's left; only when essentials alone take too much do they come down,
+ * and then flexible spending gets nothing. The lines never add up to more than there is to spend.
  */
 object SalaryPlanner {
     const val DEFAULT_SAVE_PERCENT = 20
@@ -117,19 +138,28 @@ object SalaryPlanner {
 
         val essential = big.filterKeys { group(it) == PlanGroup.ESSENTIAL }.values.sum()
         val flexible = big.filterKeys { group(it) == PlanGroup.FLEXIBLE }.values.sum()
+        // Categories too small for a line keep what they usually take, in the left-over.
+        val room = max(0L, spend - (usualTotal - essential - flexible))
         // What each group keeps, as kept / usual, in whole numbers so no rounding error creeps in.
         val fit: PlanFit
-        var essentialKept = essential
-        var flexibleKept = flexible
-        if (usualTotal <= spend) {
-            fit = PlanFit.FITS
-        } else {
-            val cut = usualTotal - spend
-            val fromFlexible = min(cut, flexible / 2)
-            val fromEssential = cut - fromFlexible
-            flexibleKept = flexible - fromFlexible
-            essentialKept = max(0L, essential - fromEssential)
-            fit = if (fromEssential > 0) PlanFit.TIGHT else PlanFit.TRIMMED
+        val essentialKept: Long
+        val flexibleKept: Long
+        when {
+            usualTotal <= spend -> {
+                fit = PlanFit.FITS
+                essentialKept = essential
+                flexibleKept = flexible
+            }
+            essential <= room -> {
+                fit = PlanFit.TRIMMED
+                essentialKept = essential
+                flexibleKept = room - essential
+            }
+            else -> {
+                fit = PlanFit.TIGHT
+                essentialKept = room
+                flexibleKept = 0
+            }
         }
 
         fun lines(round: (Long) -> Long) = big.map { (category, amount) ->
@@ -157,23 +187,34 @@ object SalaryPlanner {
     /**
      * What each category usually takes in a month: the average of the last three full months. A first
      * month that started after its 5th day is left out when there are others, since it isn't a full
-     * month of spending. Returns the averages and how many months they come from.
+     * month of spending. Also says how much of it the app couldn't sort.
      */
-    fun usualSpending(all: List<Categorized>, today: LocalDate, currency: String = "RWF"): Pair<Map<Category, Long>, Int> {
+    fun usualSpending(all: List<Categorized>, today: LocalDate, currency: String = "RWF"): UsualSpending {
         val mine = all.filter { it.txn.currency == currency }
-        val first = mine.minOfOrNull { it.txn.date } ?: return emptyMap<Category, Long>() to 0
-        val firstMonth = YearMonth.from(first)
-        val thisMonth = YearMonth.from(today)
-        var months = (1..MONTHS).map { thisMonth.minusMonths(it.toLong()) }.filter { !it.isBefore(firstMonth) }
-        if (first.dayOfMonth > 5 && months.size > 1) months = months - firstMonth
-        if (months.isEmpty()) return emptyMap<Category, Long>() to 0
+        val first = mine.minOfOrNull { it.txn.date } ?: return UsualSpending(emptyMap(), 0)
+        val months = usualMonths(first, today)
+        if (months.isEmpty()) return UsualSpending(emptyMap(), 0)
         val totals = HashMap<Category, Long>()
+        var unsorted = 0L
         for (month in months) {
-            for (line in Analytics.month(mine, month, currency, today).categories) {
+            val summary = Analytics.month(mine, month, currency, today)
+            for (line in summary.categories) {
                 totals[line.category] = (totals[line.category] ?: 0L) + line.amountMinor
             }
+            unsorted += summary.unsortedMinor
         }
-        return totals.mapValues { it.value / months.size } to months.size
+        return UsualSpending(totals.mapValues { it.value / months.size }, months.size, unsorted / months.size)
+    }
+
+    /**
+     * The months "usually" is worked out from: the last three full months, without a first month that
+     * started after its 5th day when there are others. Newest first.
+     */
+    fun usualMonths(first: LocalDate, today: LocalDate): List<YearMonth> {
+        val firstMonth = YearMonth.from(first)
+        val thisMonth = YearMonth.from(today)
+        val months = (1..MONTHS).map { thisMonth.minusMonths(it.toLong()) }.filter { !it.isBefore(firstMonth) }
+        return if (first.dayOfMonth > 5 && months.size > 1) months - firstMonth else months
     }
 
     /** Your salary from the alerts: credits filed as Salary in the last four months. */

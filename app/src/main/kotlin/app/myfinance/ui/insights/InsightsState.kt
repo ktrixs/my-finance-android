@@ -38,6 +38,8 @@ data class InsightsUiState(
     val comparison: Comparison? = null,
     val insights: List<Insight> = emptyList(),
     val overallBudget: BudgetStatus? = null,
+    /** Spending this month that went to payments to make: in the total, left out of the budget. */
+    val paymentsSpentMinor: Long = 0,
     /** Money in and out for the six months ending with the chosen one. */
     val flows: List<MonthFlow> = emptyList(),
     /** Regular payments, shown for the current month. */
@@ -76,6 +78,7 @@ object InsightsStateBuilder {
             comparison = writer.comparison(summary),
             insights = writer.write(summary, statuses),
             overallBudget = statuses.firstOrNull { it.budget.categoryKey == null },
+            paymentsSpentMinor = (summary.spentMinor - budgetSummary.spentMinor).coerceAtLeast(0),
             flows = Analytics.cashFlow(all, shownMonth, 6, chosen),
             recurring = recurring.sortedBy { it.nextDate },
             recurringMonthlyMinor = recurring.sumOf { it.monthlyMinor },

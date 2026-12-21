@@ -1,6 +1,7 @@
 package app.myfinance.ui.plan
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -98,6 +99,8 @@ data class PlanBasis(
     val months: Int,
     val found: FoundSalary?,
     val payments: List<PlannedStatus> = emptyList(),
+    /** Usual spending a month that was never sorted, so it sits in Other spending. */
+    val unsortedMinor: Long = 0,
 ) {
     companion object {
         /** From this amount up, an earlier payment of exactly a planned amount is taken to be the same payment. */
@@ -115,8 +118,14 @@ data class PlanBasis(
                     .filter { row -> row.planned == null && !(row.entity.direction == Direction.DEBIT && row.entity.amountMinor in amounts) }
                     .map { it.categorized }
             }
-            val (usual, months) = SalaryPlanner.usualSpending(history, today)
-            return PlanBasis(usual, months, SalaryPlanner.findSalary(ledger.categorized, today), planned.forMonth(YearMonth.from(today)))
+            val usual = SalaryPlanner.usualSpending(history, today)
+            return PlanBasis(
+                usual.byCategory,
+                usual.months,
+                SalaryPlanner.findSalary(ledger.categorized, today),
+                planned.forMonth(YearMonth.from(today)),
+                usual.unsortedMinor,
+            )
         }
     }
 }
@@ -131,6 +140,8 @@ data class PlanUiState(
     val plan: SalaryPlan? = null,
     /** This month's payments to make: school fees, a loan. */
     val payments: List<PlannedStatus> = emptyList(),
+    /** Usual spending a month the app couldn't sort. */
+    val unsortedMinor: Long = 0,
     /** You already have budgets, which using the plan changes. */
     val hasBudgets: Boolean = false,
     /** The plan was just made your budgets. */
@@ -147,6 +158,7 @@ object PlanStateBuilder {
             found = basis.found,
             plan = salary?.let { SalaryPlanner.plan(it, savePercent, basis.usual, basis.months, basis.payments.sumOf { p -> p.dueMinor }) },
             payments = basis.payments,
+            unsortedMinor = basis.unsortedMinor,
             hasBudgets = hasBudgets,
         )
     }
@@ -209,7 +221,12 @@ class PlanViewModel @Inject constructor(
 }
 
 @Composable
-fun PlanScreen(onBack: () -> Unit, viewModel: PlanViewModel = hiltViewModel()) {
+fun PlanScreen(
+    onBack: () -> Unit,
+    onOpenCategory: (key: String, month: YearMonth) -> Unit = { _, _ -> },
+    onOpenSort: () -> Unit = {},
+    viewModel: PlanViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.applied) { if (state.applied) onBack() }
     PlanContent(
@@ -220,6 +237,9 @@ fun PlanScreen(onBack: () -> Unit, viewModel: PlanViewModel = hiltViewModel()) {
         onUse = viewModel::usePlan,
         onSavePayment = viewModel::savePayment,
         onRemovePayment = viewModel::removePayment,
+        // "Usually" comes from the last full months, so a category opens on last month.
+        onOpenCategory = { onOpenCategory(it.key, YearMonth.now().minusMonths(1)) },
+        onOpenSort = onOpenSort,
     )
 }
 
@@ -249,6 +269,8 @@ fun PlanContent(
     onUse: () -> Unit = {},
     onSavePayment: (id: Long?, name: String, amountMinor: Long, monthly: Boolean) -> Unit = { _, _, _, _ -> },
     onRemovePayment: (Long) -> Unit = {},
+    onOpenCategory: (Category) -> Unit = {},
+    onOpenSort: () -> Unit = {},
 ) {
     var confirming by remember { mutableStateOf(false) }
     var addingPayment by remember { mutableStateOf(false) }
@@ -267,10 +289,27 @@ fun PlanContent(
             SaveCard(state, onSavePercent)
             val plan = state.plan
             if (plan != null) {
-                PlanSummaryCard(plan)
+                PlanSummaryCard(plan, state.unsortedMinor, onOpenSort)
                 if (plan.lines.isNotEmpty()) {
-                    PlanLinesCard("Essentials", "Rent, food, transport, bills: trimmed last", plan.lines.filter { it.group == PlanGroup.ESSENTIAL })
-                    PlanLinesCard("Flexible", "Spending you choose: trimmed first when money is short", plan.lines.filter { it.group == PlanGroup.FLEXIBLE })
+                    PlanLinesCard(
+                        "Essentials",
+                        "Rent, food, transport, bills: they come first",
+                        plan.lines.filter { it.group == PlanGroup.ESSENTIAL },
+                        onOpenCategory,
+                    )
+                    PlanLinesCard(
+                        "Flexible",
+                        "Spending you choose: it shares what essentials leave",
+                        plan.lines.filter { it.group == PlanGroup.FLEXIBLE },
+                        onOpenCategory,
+                    )
+                    Text(
+                        "Tap a category to see what's in it. Money moved to your own accounts or to Binance isn't spending: " +
+                            "file it under Transfers or Savings & crypto and the plan leaves it out.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
                 }
                 Button(
                     onClick = { if (state.hasBudgets) confirming = true else onUse() },
@@ -279,7 +318,7 @@ fun PlanContent(
                 ) { Text("Use this plan") }
                 Text(
                     "Your monthly budget becomes ${moneyText(plan.spendMinor, "RWF")}" +
-                        (if (plan.lines.isNotEmpty()) ", and each category above gets its amount as a budget" else "") +
+                        (if (plan.lines.isNotEmpty()) ", and each category above with an amount gets it as a budget" else "") +
                         (if (plan.paymentsMinor > 0) ". Payments to make don't count against them" else "") +
                         ". Change any of them later in Budgets.",
                     style = MaterialTheme.typography.bodySmall,
@@ -316,8 +355,8 @@ fun PlanContent(
             title = { Text("Replace your budgets?") },
             text = {
                 Text(
-                    "Your monthly budget and the budgets for the categories in this plan change to the plan's amounts. " +
-                        "Budgets for other categories stay as they are.",
+                    "Your monthly budget and the budgets for the categories in this plan change to the plan's amounts, " +
+                        "and a category the plan gives nothing loses its budget. Budgets for other categories stay as they are.",
                 )
             },
             confirmButton = {
@@ -399,7 +438,8 @@ private fun SaveCard(state: PlanUiState, onSavePercent: (Int) -> Unit) {
             modifier = Modifier.semantics { contentDescription = "Share of the salary saved" },
         )
         Text(
-            "20% is a common goal. Start lower if money is tight, and raise it as the plan settles.",
+            "20% is a common goal. Start lower if money is tight, and raise it as the plan settles. " +
+                "What you move to savings or Binance counts as saved once it's filed under Savings & crypto.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -407,7 +447,7 @@ private fun SaveCard(state: PlanUiState, onSavePercent: (Int) -> Unit) {
 }
 
 @Composable
-private fun PlanSummaryCard(plan: SalaryPlan) {
+private fun PlanSummaryCard(plan: SalaryPlan, unsortedMinor: Long = 0, onOpenSort: () -> Unit = {}) {
     val colors = planColors()
     AppCard(Modifier.fillMaxWidth()) {
         Text("You can spend up to", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -444,8 +484,22 @@ private fun PlanSummaryCard(plan: SalaryPlan) {
         HorizontalDivider(color = AppTheme.colors.grid)
         Spacer(Modifier.height(12.dp))
         Text(fitText(plan), style = MaterialTheme.typography.bodyMedium)
+        if (unsortedWorthSorting(unsortedMinor, plan.usualMinor)) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "About ${roughMoneyText(unsortedMinor, "RWF")} a month of this was never sorted, so it counts as Other spending. " +
+                    "Sorting it tells the plan what's essential, and money you moved to your own accounts or Binance stops counting as spending.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = onOpenSort, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Sort spending") }
+        }
     }
 }
+
+/** Unsorted spending is worth a mention once it is at least 10,000 a month and a tenth of the usual. */
+internal fun unsortedWorthSorting(unsortedMinor: Long, usualMinor: Long): Boolean =
+    unsortedMinor >= 10_000 && unsortedMinor * 10 >= usualMinor
 
 @Composable
 private fun fitText(plan: SalaryPlan): String {
@@ -460,13 +514,23 @@ private fun fitText(plan: SalaryPlan): String {
         PlanFit.FITS ->
             "You usually spend about $usual a month ($months), so this fits. " +
                 "${moneyText(plan.leftOverMinor, "RWF")} is left for small things and surprises."
-        PlanFit.TRIMMED ->
+        PlanFit.TRIMMED -> {
+            val flexibleUsual = roughMoneyText(plan.flexibleUsualMinor, "RWF")
             "You usually spend about $usual a month, $gap more than this. " +
-                "The plan trims flexible spending to fit and keeps essentials as they are."
+                (
+                    if (plan.flexibleMinor > 0) {
+                        "Essentials keep what they usually take, and flexible spending gets what's left: " +
+                            "${moneyText(plan.flexibleMinor, "RWF")}, down from about $flexibleUsual."
+                    } else {
+                        "Essentials keep what they usually take, which leaves nothing for flexible spending (usually about $flexibleUsual)."
+                    }
+                    ) +
+                if (plan.flexibleMinor * 2 < plan.flexibleUsualMinor) " ${roomHelp(plan)}" else ""
+        }
         PlanFit.TIGHT ->
             "You usually spend about $usual a month, $gap more than this. " +
-                "Halving flexible spending isn't enough, so essentials come down too. " +
-                if (plan.paymentsMinor > 0) "Saving less, or paying part of a payment next month, would help." else "Saving less for a while may be easier."
+                "Essentials alone usually take about ${roughMoneyText(plan.essentialUsualMinor, "RWF")}, so they come down too " +
+                "and flexible spending gets nothing. ${roomHelp(plan)}"
         PlanFit.SHORT ->
             (
                 if (plan.shortMinor > 0) {
@@ -480,6 +544,10 @@ private fun fitText(plan: SalaryPlan): String {
                 "Come back after a month for an amount per category."
     }
 }
+
+/** What would make room, for a plan that cuts deep. */
+private fun roomHelp(plan: SalaryPlan): String =
+    if (plan.paymentsMinor > 0) "Saving less, or paying part of a payment next month, would leave more." else "Saving less for a while would leave more."
 
 private data class Segment(val name: String, val minor: Long, val color: Color)
 
@@ -498,7 +566,7 @@ private fun SplitBar(segments: List<Segment>) {
 }
 
 @Composable
-private fun PlanLinesCard(title: String, subtitle: String, lines: List<PlanLine>) {
+private fun PlanLinesCard(title: String, subtitle: String, lines: List<PlanLine>, onOpenCategory: (Category) -> Unit = {}) {
     if (lines.isEmpty()) return
     AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 16.dp)) {
         Column(Modifier.padding(horizontal = 20.dp)) {
@@ -511,7 +579,12 @@ private fun PlanLinesCard(title: String, subtitle: String, lines: List<PlanLine>
         Spacer(Modifier.height(8.dp))
         lines.forEachIndexed { i, line ->
             if (i > 0) HorizontalDivider(Modifier.padding(start = 74.dp, end = 20.dp), color = AppTheme.colors.grid)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable(onClickLabel = "See ${line.category.name}") { onOpenCategory(line.category) }
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 CategoryAvatar(line.category, size = 40.dp)
                 Spacer(Modifier.width(14.dp))
                 // Rough, like every "usually" in the app; the cut is taken from the figure shown.

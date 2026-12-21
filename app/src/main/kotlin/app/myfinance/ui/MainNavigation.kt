@@ -232,7 +232,11 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                     RulesScreen(onBack = { nav.popBackStack() })
                 }
                 composable(Routes.PLAN) {
-                    PlanScreen(onBack = { nav.popBackStack() })
+                    PlanScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpenCategory = { key, month -> nav.navigate(Routes.category(key, month)) },
+                        onOpenSort = { nav.navigate(Routes.SORT) },
+                    )
                 }
                 composable(Routes.LOANS) {
                     LoansScreen(onBack = { nav.popBackStack() }, onOpenTransaction = { nav.navigate(Routes.transaction(it)) })

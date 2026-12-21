@@ -431,20 +431,32 @@ private fun MonthCard(state: HomeUiState, onOpenInsights: () -> Unit, modifier: 
             Spacer(Modifier.height(8.dp))
             DeltaChip(it.percent, it.text, upIsGood = false)
         }
+        val payments = state.paymentsSpentMinor
+        if (payments > 0) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Includes ${moneyText(payments, summary.currency)} of payments to make, which your budget leaves out.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Spacer(Modifier.height(16.dp))
         PaceChart(
             daily = summary.dailySpent,
             previousDaily = summary.previousDailySpent,
             daysElapsed = summary.daysElapsed,
             currency = summary.currency,
-            budgetMinor = state.overallBudget?.limitMinor,
+            // The line counts payments to make already paid, so it compares like with like; it is
+            // named on the chart, so the legend leaves it out then.
+            budgetMinor = state.overallBudget?.limitMinor?.plus(payments),
+            budgetLabel = if (payments > 0) "Budget + payments" else "Budget",
         )
         Spacer(Modifier.height(10.dp))
         LegendRow(
             buildList {
                 add(colors.chart to "This month")
                 add(colors.chartMuted to "Last month")
-                if (state.overallBudget != null) add(MaterialTheme.colorScheme.onSurfaceVariant to "Budget")
+                if (state.overallBudget != null && payments == 0L) add(MaterialTheme.colorScheme.onSurfaceVariant to "Budget")
             },
         )
     }
