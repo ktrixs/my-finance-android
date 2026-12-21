@@ -25,6 +25,16 @@ class MoneyTest {
     }
 
     @Test
+    fun `rough amounts drop digits that would look exact`() {
+        assertEquals(303_000L, Money.rough(303_179L, "RWF"))
+        assertEquals(689_000L, Money.rough(689_473L, "RWF"))
+        assertEquals(12_300L, Money.rough(12_345L, "RWF"))
+        assertEquals(5_500L, Money.rough(5_500L, "RWF"))
+        assertEquals(950L, Money.rough(950L, "RWF"))
+        assertEquals(12_000_000L, Money.rough(12_340_000L, "USDT"))
+    }
+
+    @Test
     fun `reads what a person types`() {
         assertEquals(BigDecimal("1500"), Money.parseInput("1,500"))
         assertEquals(BigDecimal("12.5"), Money.parseInput(" 12.5 "))

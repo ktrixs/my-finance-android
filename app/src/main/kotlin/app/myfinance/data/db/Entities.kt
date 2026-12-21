@@ -69,7 +69,35 @@ data class TransactionEntity(
     val token: String?,
     val status: TxStatus = TxStatus.ACTIVE,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    /** The category you picked for this transaction; null lets your rules and the app decide. */
+    @ColumnInfo(name = "category_key") val categoryKey: String? = null,
+    /** A note you wrote on it. */
+    val note: String? = null,
 )
+
+/** "Every payment to this payee is <category>": made when you sort a transaction and keep the box ticked. */
+@Entity(tableName = "category_rules")
+data class CategoryRuleEntity(
+    /** Who the money goes to or comes from, as MatchKeys writes it. */
+    @PrimaryKey @ColumnInfo(name = "match_key") val matchKey: String,
+    @ColumnInfo(name = "category_key") val categoryKey: String,
+    /** The payee's name as it appeared when you made the rule, for the rules list. */
+    val label: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+/** A monthly spending limit for one category, or for everything when the key is [ALL]. */
+@Entity(tableName = "budgets")
+data class BudgetEntity(
+    @PrimaryKey @ColumnInfo(name = "category_key") val categoryKey: String,
+    val currency: String,
+    @ColumnInfo(name = "limit_minor") val limitMinor: Long,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+) {
+    companion object {
+        const val ALL = "*"
+    }
+}
 
 /** An alert no layout matched. Kept (encrypted with the database) until you resolve it. */
 @Entity(tableName = "review_items", indices = [Index(value = ["fingerprint"], unique = true)])

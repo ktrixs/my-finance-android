@@ -1,0 +1,158 @@
+package app.myfinance.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import app.myfinance.insights.Categories
+import app.myfinance.insights.Category
+import app.myfinance.insights.CategoryType
+import app.myfinance.parser.Direction
+
+/** The categories a transaction can go in, grouped the way the picker shows them. */
+fun pickerSections(direction: Direction): List<Pair<String, List<Category>>> =
+    if (direction == Direction.DEBIT) {
+        listOf(
+            "Spending" to Categories.of(CategoryType.SPENDING),
+            "Not spending" to Categories.of(CategoryType.TRANSFER),
+        )
+    } else {
+        listOf(
+            "Money in" to Categories.of(CategoryType.INCOME),
+            "Not income" to Categories.of(CategoryType.TRANSFER),
+        )
+    }
+
+/**
+ * A sheet of category tiles. When [payee] is given, a switch (on by default) makes the choice a rule
+ * for every payment to or from that payee.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CategoryPickerSheet(
+    current: Category?,
+    direction: Direction,
+    payee: String?,
+    onPick: (Category, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    title: String = "Choose a category",
+    forceEveryTime: Boolean = false,
+) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var everyTime by remember { mutableStateOf(true) }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(3),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.navigationBarsPadding(),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.padding(horizontal = 4.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleLarge)
+                    if (payee != null && !forceEveryTime) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                                .clickable { everyTime = !everyTime }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (direction == Direction.DEBIT) "Every payment to $payee" else "Everything from $payee",
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    "Past and future ones too. Turn off to change only this one.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(checked = everyTime, onCheckedChange = { everyTime = it })
+                        }
+                    } else if (payee != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Everything ${if (direction == Direction.DEBIT) "paid to" else "from"} $payee goes there, past and future.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            pickerSections(direction).forEach { (heading, categories) ->
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        heading,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, top = 12.dp),
+                    )
+                }
+                items(categories, key = { it.key }) { category ->
+                    CategoryTile(category, selected = category == current) { onPick(category, everyTime || forceEveryTime) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryTile(category: Category, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(
+        Modifier
+            .clip(shape)
+            .then(
+                if (selected) {
+                    Modifier.border(BorderStroke(2.dp, MaterialTheme.colorScheme.primary), shape)
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        CategoryAvatar(category, size = 44.dp)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            category.name,
+            style = MaterialTheme.typography.labelMedium,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            minLines = 2,
+        )
+    }
+}

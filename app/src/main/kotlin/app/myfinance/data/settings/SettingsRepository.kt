@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +26,10 @@ data class AppSettings(
     val imapEmail: String? = null,
     val imapLastSyncMs: Long? = null,
     val imapLastError: String? = null,
+    /** Notify when a budget reaches 80% and 100%. */
+    val budgetAlerts: Boolean = true,
+    /** Hide balances on the home screen, for when someone is looking over your shoulder. */
+    val hideAmounts: Boolean = false,
 )
 
 @Singleton
@@ -37,6 +42,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val IMAP_EMAIL = stringPreferencesKey("imap_email")
         val IMAP_LAST_SYNC = longPreferencesKey("imap_last_sync_ms")
         val IMAP_LAST_ERROR = stringPreferencesKey("imap_last_error")
+        val BUDGET_ALERTS = booleanPreferencesKey("budget_alerts")
+        val BUDGET_ALERTS_SENT = stringSetPreferencesKey("budget_alerts_sent")
+        val HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts")
     }
 
     val settings: Flow<AppSettings> = context.settingsStore.data.map { it.toSettings() }
@@ -64,6 +72,19 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         }
     }
 
+    suspend fun setBudgetAlerts(enabled: Boolean) = edit { it[Keys.BUDGET_ALERTS] = enabled }
+
+    suspend fun setHideAmounts(hidden: Boolean) = edit { it[Keys.HIDE_AMOUNTS] = hidden }
+
+    /** Alerts already sent, as "yyyy-MM|category|level", so each fires once a month. */
+    suspend fun budgetAlertsSent(): Set<String> = context.settingsStore.data.first()[Keys.BUDGET_ALERTS_SENT].orEmpty()
+
+    /** Records [key] as sent and forgets alerts from months before [month] ("yyyy-MM"). */
+    suspend fun markBudgetAlertSent(key: String, month: String) = edit { prefs ->
+        val kept = prefs[Keys.BUDGET_ALERTS_SENT].orEmpty().filter { it.substringBefore('|') >= month }
+        prefs[Keys.BUDGET_ALERTS_SENT] = (kept + key).toSet()
+    }
+
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.settingsStore.edit { block(it) }
     }
@@ -76,5 +97,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         imapEmail = this[Keys.IMAP_EMAIL],
         imapLastSyncMs = this[Keys.IMAP_LAST_SYNC],
         imapLastError = this[Keys.IMAP_LAST_ERROR],
+        budgetAlerts = this[Keys.BUDGET_ALERTS] ?: true,
+        hideAmounts = this[Keys.HIDE_AMOUNTS] ?: false,
     )
 }

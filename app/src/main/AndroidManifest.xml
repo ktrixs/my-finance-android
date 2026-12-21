@@ -5,6 +5,8 @@
     <!-- Gmail (IMAP) for I&M alerts. Nothing else is sent anywhere. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Budget alerts. Asked for only when you set a budget. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".MyFinanceApp"

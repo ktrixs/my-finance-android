@@ -1,6 +1,7 @@
 package app.myfinance.ui
 
 import app.myfinance.data.db.TransactionEntity
+import app.myfinance.insights.Names
 import app.myfinance.parser.Direction
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
@@ -10,14 +11,16 @@ import app.myfinance.parser.Wallet
 /** How a transaction is named on screen. */
 object TxText {
     fun title(tx: TransactionEntity): String = when (tx.template) {
-        Template.MOMO_CASH_OUT -> "Cash-out" + (tx.counterparty?.let { " · $it" } ?: "")
+        Template.MOMO_CASH_OUT -> "Cash-out" + (tx.counterparty?.takeIf { it.isNotBlank() }?.let { " · " + Names.display(it) } ?: "")
         Template.MOMO_ADVANCE_USED -> "Overdraft used"
         Template.MOMO_ADVANCE_REPAID -> "Overdraft repaid"
         Template.MOMO_BANK_DEPOSIT -> "Deposit from a bank"
-        else -> tx.counterparty?.takeIf { it.isNotBlank() }
-            ?: tx.description?.takeIf { it.isNotBlank() }
-            ?: if (tx.direction == Direction.CREDIT) "Money in" else "Money out"
+        else -> payee(tx) ?: if (tx.direction == Direction.CREDIT) "Money in" else "Money out"
     }
+
+    /** Who the money went to or came from, as a list shows it; null when the message names no one. */
+    fun payee(tx: TransactionEntity): String? =
+        (tx.counterparty?.takeIf { it.isNotBlank() } ?: tx.description?.takeIf { it.isNotBlank() })?.let(Names::display)
 
     fun kind(kind: TxKind): String = when (kind) {
         TxKind.EXPENSE -> "Spending"

@@ -1,5 +1,6 @@
 package app.myfinance.ingest
 
+import app.myfinance.budget.BudgetWatcher
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.db.ReviewItemEntity
 import app.myfinance.data.db.TransactionDao
@@ -55,10 +56,16 @@ class MessageIngestor @Inject constructor(
     private val wallets: WalletDao,
     private val transactions: TransactionDao,
     private val reviewItems: ReviewItemDao,
+    private val budgets: BudgetWatcher,
 ) {
     private val walletLock = Mutex()
 
-    suspend fun ingest(message: RawMessage, nowMs: Long = System.currentTimeMillis()): IngestOutcome {
+    /** With [checkBudgets], a saved transaction also triggers the budget alerts check. */
+    suspend fun ingest(
+        message: RawMessage,
+        nowMs: Long = System.currentTimeMillis(),
+        checkBudgets: Boolean = true,
+    ): IngestOutcome {
         val context = ParserContext(ownerName = settings.current().ownerName.ifBlank { null })
         // A layout that trips a parser goes to review instead of stopping a whole import or sync.
         val result = try {
@@ -72,7 +79,12 @@ class MessageIngestor @Inject constructor(
                 val tx = result.transaction
                 val walletId = walletId(tx.wallet, tx.currency)
                 val id = transactions.insert(TransactionMapper.toEntity(tx, walletId, message.channel, nowMs))
-                if (id == -1L) IngestOutcome.Duplicate else IngestOutcome.Saved(id)
+                if (id == -1L) {
+                    IngestOutcome.Duplicate
+                } else {
+                    if (checkBudgets) budgets.checkSoon()
+                    IngestOutcome.Saved(id)
+                }
             }
             is ParseResult.Ignored -> IngestOutcome.Skipped(result.reason)
             is ParseResult.Unrecognized -> {
@@ -91,8 +103,12 @@ class MessageIngestor @Inject constructor(
         }
     }
 
-    suspend fun ingestAll(messages: List<RawMessage>): IngestSummary =
-        messages.fold(IngestSummary()) { summary, message -> summary + ingest(message) }
+    /** Imports a batch, then checks the budgets once rather than after every message. */
+    suspend fun ingestAll(messages: List<RawMessage>): IngestSummary {
+        val summary = messages.fold(IngestSummary()) { summary, message -> summary + ingest(message, checkBudgets = false) }
+        if (summary.saved > 0) budgets.checkSoon()
+        return summary
+    }
 
     /** The id of the wallet row for [type] in [currency], created the first time it is needed. */
     suspend fun walletId(type: Wallet, currency: String): Long = walletLock.withLock {

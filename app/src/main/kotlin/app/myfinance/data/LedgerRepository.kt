@@ -1,5 +1,6 @@
 package app.myfinance.data
 
+import app.myfinance.budget.BudgetWatcher
 import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletDao
@@ -41,6 +42,8 @@ data class ManualEntry(
     val fee: BigDecimal,
     val description: String?,
     val at: OffsetDateTime,
+    /** The category picked when typing it in; null lets the app decide. */
+    val categoryKey: String? = null,
 )
 
 @Singleton
@@ -48,6 +51,7 @@ class LedgerRepository @Inject constructor(
     private val walletDao: WalletDao,
     private val transactionDao: TransactionDao,
     private val ingestor: MessageIngestor,
+    private val budgets: BudgetWatcher,
 ) {
     val wallets: Flow<List<WalletEntity>> = walletDao.observeAll()
 
@@ -93,7 +97,7 @@ class LedgerRepository @Inject constructor(
 
     suspend fun addManual(entry: ManualEntry, nowMs: Long = System.currentTimeMillis()): Long {
         val walletId = ingestor.walletId(entry.wallet, entry.currency)
-        return transactionDao.insert(
+        val id = transactionDao.insert(
             TransactionEntity(
                 walletId = walletId,
                 direction = entry.direction,
@@ -118,8 +122,11 @@ class LedgerRepository @Inject constructor(
                 overdraftAvailableMinor = null,
                 token = null,
                 createdAt = nowMs,
+                categoryKey = entry.categoryKey,
             ),
         )
+        if (entry.direction == Direction.DEBIT) budgets.checkSoon()
+        return id
     }
 
     /** Hides a transaction from lists and totals. It stays in the database, so the same alert is not saved again. */

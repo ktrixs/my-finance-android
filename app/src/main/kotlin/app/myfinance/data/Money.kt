@@ -23,7 +23,11 @@ object Money {
     fun fromMinor(minor: Long, currency: String): BigDecimal = BigDecimal.valueOf(minor, scale(currency))
 
     /** "12,345 RWF", "1,234.50 USD", "12.50 USDT"; with [signed], "+12,345 RWF" or "−500 RWF". */
-    fun format(minor: Long, currency: String, signed: Boolean = false): String {
+    fun format(minor: Long, currency: String, signed: Boolean = false): String =
+        "${number(minor, currency, signed)} $currency"
+
+    /** The amount without its currency: "12,345", "+12,345", "−500", "1,234.50". */
+    fun number(minor: Long, currency: String, signed: Boolean = false): String {
         val value = fromMinor(minor, currency)
         val digits = scale(currency)
         val pattern = when {
@@ -37,7 +41,39 @@ object Money {
             signed && value.signum() > 0 -> "+"
             else -> ""
         }
-        return "$sign$text $currency"
+        return "$sign$text"
+    }
+
+    /**
+     * An amount said with "about": 303,179 becomes 303,000 and 12,345 becomes 12,300, so a
+     * rough figure doesn't look exact.
+     */
+    fun rough(minor: Long, currency: String): Long {
+        val value = fromMinor(minor, currency)
+        val abs = value.abs()
+        val step = when {
+            abs >= BigDecimal(100_000) -> BigDecimal(1_000)
+            abs >= BigDecimal(10_000) -> BigDecimal(100)
+            abs >= BigDecimal(1_000) -> BigDecimal(10)
+            abs >= BigDecimal(10) -> BigDecimal.ONE
+            else -> return minor
+        }
+        val rounded = value.divide(step).setScale(0, RoundingMode.HALF_UP).multiply(step)
+        return toMinor(rounded, currency)
+    }
+
+    /** Short form for chart axes and tight spaces: "950", "12.5K", "1.2M". */
+    fun compact(minor: Long, currency: String): String {
+        val value = fromMinor(minor, currency).toDouble()
+        val sign = if (value < 0) "\u2212" else ""
+        val abs = kotlin.math.abs(value)
+        fun trim(x: Double) = if (x >= 100 || x == kotlin.math.floor(x)) "%.0f".format(Locale.US, x) else "%.1f".format(Locale.US, x)
+        return sign + when {
+            abs >= 1_000_000 -> trim(abs / 1_000_000) + "M"
+            abs >= 10_000 -> trim(abs / 1_000) + "K"
+            abs >= 1_000 -> DecimalFormat("#,##0", DecimalFormatSymbols(Locale.US)).format(abs)
+            else -> trim(abs)
+        }
     }
 
     /** Reads what a person typed: "1,500", "12.5". Null when it is not a positive number. */

@@ -2,6 +2,7 @@ package app.myfinance.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.LedgerRepository
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.db.WalletEntity
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -42,6 +44,7 @@ class SettingsViewModel @Inject constructor(
     private val gmail: GmailConnection,
     private val appLock: AppLock,
     reviewItems: ReviewItemDao,
+    analytics: AnalyticsRepository,
     val sms: SmsFeature,
 ) : ViewModel() {
     val settings: StateFlow<AppSettings?> =
@@ -51,6 +54,8 @@ class SettingsViewModel @Inject constructor(
         ledger.wallets.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val reviewCount: StateFlow<Int> = reviewItems.observeCount().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val ruleCount: StateFlow<Int> = analytics.rules.map { it.size }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     private val _form = MutableStateFlow(SettingsForm())
     val form: StateFlow<SettingsForm> = _form.asStateFlow()
@@ -104,6 +109,14 @@ class SettingsViewModel @Inject constructor(
             )
             _form.update { it.copy(smsImport = status) }
         }
+    }
+
+    fun setBudgetAlerts(on: Boolean) {
+        viewModelScope.launch { settingsRepository.setBudgetAlerts(on) }
+    }
+
+    fun setHideAmounts(on: Boolean) {
+        viewModelScope.launch { settingsRepository.setHideAmounts(on) }
     }
 
     fun setBiometric(on: Boolean) {

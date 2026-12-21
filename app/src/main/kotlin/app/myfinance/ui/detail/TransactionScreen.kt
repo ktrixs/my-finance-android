@@ -2,48 +2,70 @@ package app.myfinance.ui.detail
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.foundation.background
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.LedgerRepository
+import app.myfinance.data.LedgerRow
 import app.myfinance.data.Money
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletEntity
+import app.myfinance.insights.Category
+import app.myfinance.insights.CategoryType
+import app.myfinance.insights.Hue
 import app.myfinance.parser.Direction
 import app.myfinance.ui.Format
 import app.myfinance.ui.TxText
-import app.myfinance.ui.theme.moneyInColor
+import app.myfinance.ui.components.AmountText
+import app.myfinance.ui.components.AppCard
+import app.myfinance.ui.components.AppTopBar
+import app.myfinance.ui.components.CategoryAvatar
+import app.myfinance.ui.components.CategoryPickerSheet
+import app.myfinance.ui.components.HueAvatar
+import app.myfinance.ui.components.LabelValueRow
+import app.myfinance.ui.components.ScreenPadding
+import app.myfinance.ui.components.moneyText
+import app.myfinance.ui.components.sourceText
+import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -53,18 +75,29 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import javax.inject.Inject
 
-data class TransactionDetail(val tx: TransactionEntity, val wallet: WalletEntity?)
+/** A transaction, its account, and (for accounts you show) the category it ended up in. */
+data class TransactionDetail(val tx: TransactionEntity, val wallet: WalletEntity?, val row: LedgerRow?)
 
 @HiltViewModel
 class TransactionViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val ledger: LedgerRepository,
+    private val analytics: AnalyticsRepository,
 ) : ViewModel() {
     private val id: Long = checkNotNull(savedState.get<Long>("id"))
 
-    val detail: StateFlow<TransactionDetail?> = combine(ledger.transaction(id), ledger.wallets) { tx, wallets ->
-        tx?.let { TransactionDetail(it, wallets.firstOrNull { w -> w.id == it.walletId }) }
+    val detail: StateFlow<TransactionDetail?> = combine(ledger.transaction(id), ledger.wallets, analytics.ledger) { tx, wallets, book ->
+        tx?.let { TransactionDetail(it, wallets.firstOrNull { w -> w.id == it.walletId }, book?.rows?.firstOrNull { r -> r.id == it.id }) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun setCategory(category: Category, everyTime: Boolean) {
+        val row = detail.value?.row ?: return
+        viewModelScope.launch { analytics.setCategory(row, category.key, everyTime) }
+    }
+
+    fun setNote(note: String) {
+        viewModelScope.launch { analytics.setNote(id, note) }
+    }
 
     fun remove(onDone: () -> Unit) {
         viewModelScope.launch {
@@ -74,64 +107,160 @@ class TransactionViewModel @Inject constructor(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionScreen(onBack: () -> Unit, viewModel: TransactionViewModel = hiltViewModel()) {
     val detail by viewModel.detail.collectAsStateWithLifecycle()
+    TransactionContent(detail, onBack, viewModel::setCategory, viewModel::setNote, onRemove = { viewModel.remove(onBack) })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TransactionContent(
+    detail: TransactionDetail?,
+    onBack: () -> Unit = {},
+    onCategory: (Category, Boolean) -> Unit = { _, _ -> },
+    onNote: (String) -> Unit = {},
+    onRemove: () -> Unit = {},
+    today: LocalDate = LocalDate.now(),
+) {
     var confirmRemove by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    var editingNote by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Transaction") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-                },
-                actions = {
-                    if (detail != null) {
-                        IconButton(onClick = { confirmRemove = true }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Remove")
-                        }
-                    }
-                },
-            )
+            AppTopBar("", onBack = onBack, actions = {
+                if (detail != null) {
+                    IconButton(onClick = { confirmRemove = true }) { Icon(AppIcons.Delete, contentDescription = "Remove") }
+                }
+            })
         },
+        containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         val current = detail ?: return@Scaffold
         val tx = current.tx
+        val row = current.row
         val moneyIn = tx.direction == Direction.CREDIT
+        val category = row?.categorized?.category
         Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                Money.format(if (moneyIn) tx.amountMinor else -tx.amountMinor, tx.currency, signed = true),
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = if (moneyIn) moneyInColor() else MaterialTheme.colorScheme.onSurface,
-            )
-            Text(TxText.title(tx), style = MaterialTheme.typography.titleLarge)
-            Text(TxText.kind(tx.kind), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(12.dp))
-            SelectionContainer {
-                Column {
-                    Field("Account", current.wallet?.displayName)
-                    Field("When", Format.dateTime(tx.occurredAt, tx.utcOffsetSeconds))
-                    if (tx.feeMinor > 0) Field("Fee", Money.format(tx.feeMinor, tx.currency))
-                    tx.balanceAfterMinor?.let { Field("Balance after", Money.format(it, tx.currency)) }
-                    tx.overdraftAvailableMinor?.let { Field("Overdraft still available", Money.format(it, tx.currency)) }
-                    Field(if (moneyIn) "From" else "To", tx.counterparty)
-                    Field("Phone", tx.counterpartyPhone)
-                    Field("Bank", tx.counterpartyBank)
-                    tx.counterpartyWallet?.let { Field("Your other account", TxText.wallet(it)) }
-                    Field("Details", tx.description)
-                    Field("Reference", tx.externalId)
-                    Field("Matching reference", tx.linkedExternalId)
-                    tx.valueDate?.let { Field("Value date", runCatching { Format.date(LocalDate.parse(it)) }.getOrDefault(it)) }
-                    Field("Token", tx.token)
-                    Field("Read from", TxText.source(tx.source))
+            Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (category != null) CategoryAvatar(category, size = 64.dp) else HueAvatar(AppIcons.ReceiptLong, Hue.GRAY, size = 64.dp)
+                Spacer(Modifier.height(14.dp))
+                Text(TxText.title(tx), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(4.dp))
+                AmountText(
+                    if (moneyIn) tx.amountMinor else -tx.amountMinor,
+                    tx.currency,
+                    style = MaterialTheme.typography.displaySmall,
+                    signed = true,
+                    currencyScale = 0.5f,
+                    color = when {
+                        category?.type == CategoryType.TRANSFER -> MaterialTheme.colorScheme.onSurfaceVariant
+                        moneyIn -> AppTheme.colors.moneyIn
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    Format.shortDayTime(tx.occurredAt, tx.utcOffsetSeconds, today).let { if (it.startsWith("Today") || it.startsWith("Yesterday")) it else Format.dateTime(tx.occurredAt, tx.utcOffsetSeconds) },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (tx.feeMinor > 0) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "+ ${moneyText(tx.feeMinor, tx.currency)} fee",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 5.dp),
+                    )
                 }
             }
+
+            if (row != null && category != null) {
+                AppCard(onClick = { picking = true }, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CategoryAvatar(category, size = 40.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Category", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(category.name, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                sourceText(row.categorized.source, TxText.payee(tx)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(AppIcons.Edit, contentDescription = "Change category", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+
+            AppCard(onClick = { editingNote = true }, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    HueAvatar(AppIcons.EditNote, Hue.GRAY, size = 40.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Note", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            tx.note ?: "Add a note",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (tx.note == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+
+            AppCard(contentPadding = PaddingValues(vertical = 8.dp)) {
+                SelectionContainer {
+                    Column {
+                        val fields = buildList {
+                            add("Account" to current.wallet?.displayName)
+                            add("When" to Format.dateTime(tx.occurredAt, tx.utcOffsetSeconds))
+                            add("Kind" to TxText.kind(tx.kind))
+                            if (tx.feeMinor > 0) add("Fee" to Money.format(tx.feeMinor, tx.currency))
+                            tx.balanceAfterMinor?.let { add("Balance after" to Money.format(it, tx.currency)) }
+                            tx.overdraftAvailableMinor?.let { add("Overdraft still available" to Money.format(it, tx.currency)) }
+                            add((if (moneyIn) "From" else "To") to tx.counterparty)
+                            add("Phone" to tx.counterpartyPhone)
+                            add("Bank" to tx.counterpartyBank)
+                            tx.counterpartyWallet?.let { add("Your other account" to TxText.wallet(it)) }
+                            add("Details" to tx.description)
+                            add("Reference" to tx.externalId)
+                            add("Matching reference" to tx.linkedExternalId)
+                            tx.valueDate?.let { add("Value date" to (runCatching { Format.date(LocalDate.parse(it)) }.getOrDefault(it))) }
+                            add("Token" to tx.token)
+                            add("Read from" to TxText.source(tx.source))
+                        }.filter { !it.second.isNullOrBlank() }
+                        fields.forEachIndexed { i, (label, value) ->
+                            if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = AppTheme.colors.grid)
+                            LabelValueRow(label, value!!)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (picking && row != null) {
+            CategoryPickerSheet(
+                current = category,
+                direction = tx.direction,
+                payee = row.categorized.matchKey?.let { TxText.payee(tx) },
+                onPick = { picked, everyTime ->
+                    picking = false
+                    onCategory(picked, everyTime)
+                },
+                onDismiss = { picking = false },
+            )
+        }
+        if (editingNote) {
+            NoteDialog(tx.note.orEmpty(), onDismiss = { editingNote = false }, onSave = {
+                editingNote = false
+                onNote(it)
+            })
         }
     }
 
@@ -139,13 +268,11 @@ fun TransactionScreen(onBack: () -> Unit, viewModel: TransactionViewModel = hilt
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
             title = { Text("Remove this transaction?") },
-            text = {
-                Text("It disappears from your lists and totals. If the same alert arrives again it stays removed.")
-            },
+            text = { Text("It disappears from your lists and totals. If the same alert arrives again it stays removed.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmRemove = false
-                    viewModel.remove(onBack)
+                    onRemove()
                 }) { Text("Remove") }
             },
             dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
@@ -154,11 +281,21 @@ fun TransactionScreen(onBack: () -> Unit, viewModel: TransactionViewModel = hilt
 }
 
 @Composable
-private fun Field(label: String, value: String?) {
-    if (value.isNullOrBlank()) return
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyLarge)
-    }
-    HorizontalDivider()
+private fun NoteDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Note") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(300) },
+                placeholder = { Text("What was it for?") },
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = { TextButton(onClick = { onSave(text) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

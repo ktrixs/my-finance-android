@@ -3,6 +3,8 @@ package app.myfinance.di
 import android.content.Context
 import androidx.room.Room
 import app.myfinance.data.db.AppDatabase
+import app.myfinance.data.db.BudgetDao
+import app.myfinance.data.db.CategoryRuleDao
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.WalletDao
@@ -41,6 +43,12 @@ object AppModule {
 
     @Provides
     fun reviewItems(db: AppDatabase): ReviewItemDao = db.reviewItems()
+
+    @Provides
+    fun categoryRules(db: AppDatabase): CategoryRuleDao = db.categoryRules()
+
+    @Provides
+    fun budgets(db: AppDatabase): BudgetDao = db.budgets()
 
     @Provides
     @Singleton

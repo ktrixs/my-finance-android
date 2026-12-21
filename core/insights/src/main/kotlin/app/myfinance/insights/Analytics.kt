@@ -1,0 +1,278 @@
+package app.myfinance.insights
+
+import app.myfinance.parser.Direction
+import app.myfinance.parser.SourceChannel
+import app.myfinance.parser.Template
+import app.myfinance.parser.Wallet
+import java.time.LocalDate
+import java.time.YearMonth
+
+data class CategoryTotal(
+    val category: Category,
+    val amountMinor: Long,
+    val count: Int,
+    /** Share of the month's total, 0..1. */
+    val share: Double,
+    val previousMinor: Long,
+)
+
+/** A payee (shop, biller or person) and what went to it. */
+data class PlaceTotal(
+    val name: String,
+    val matchKey: String?,
+    val category: Category,
+    val amountMinor: Long,
+    val count: Int,
+)
+
+data class FeeLine(val label: String, val amountMinor: Long)
+
+data class MonthFlow(val month: YearMonth, val incomeMinor: Long, val spentMinor: Long) {
+    val netMinor: Long get() = incomeMinor - spentMinor
+}
+
+data class MonthSummary(
+    val month: YearMonth,
+    val currency: String,
+    val isCurrent: Boolean,
+    /** Days counted so far: today's day for this month, every day for a past one. */
+    val daysElapsed: Int,
+    /** Spending, fees included, refunds taken off. */
+    val spentMinor: Long,
+    val incomeMinor: Long,
+    /** Spending categories, largest first; fees are their own row. */
+    val categories: List<CategoryTotal>,
+    val incomeCategories: List<CategoryTotal>,
+    /** Spending per day, index 0 being the 1st. */
+    val dailySpent: List<Long>,
+    val previousDailySpent: List<Long>,
+    val places: List<PlaceTotal>,
+    val fees: List<FeeLine>,
+    val feesMinor: Long,
+    /** The previous month's spending up to the same day (all of it, for a past month). */
+    val previousSpentSameDayMinor: Long,
+    val previousSpentMinor: Long,
+    val previousIncomeMinor: Long,
+    /** Spending the app couldn't sort, and how many payees it went to. */
+    val unsortedMinor: Long,
+    val unsortedPayees: Int,
+    val overdraftUses: Int,
+    val overdraftFeesMinor: Long,
+    val transactionCount: Int,
+) {
+    val netMinor: Long get() = incomeMinor - spentMinor
+    val daysInMonth: Int get() = month.lengthOfMonth()
+}
+
+/** Money in and out per category, payee and day. Transfers between your own accounts count as neither. */
+object Analytics {
+    /** What one transaction adds to spending and income. Fees always count as spending. */
+    internal data class Effect(val spent: Long, val income: Long, val fee: Long)
+
+    internal fun effect(c: Categorized): Effect {
+        val t = c.txn
+        val signed = if (t.direction == Direction.DEBIT) t.amountMinor else -t.amountMinor
+        return when (c.category.type) {
+            CategoryType.SPENDING -> Effect(spent = signed, income = 0, fee = t.feeMinor)
+            CategoryType.INCOME -> Effect(spent = 0, income = -signed, fee = t.feeMinor)
+            CategoryType.TRANSFER -> Effect(spent = 0, income = 0, fee = t.feeMinor)
+        }
+    }
+
+    /** Currencies with any transaction, RWF first. */
+    fun currencies(all: List<Categorized>): List<String> =
+        all.map { it.txn.currency }.distinct().sortedWith(compareBy({ it != "RWF" }, { it }))
+
+    fun month(all: List<Categorized>, month: YearMonth, currency: String, today: LocalDate): MonthSummary {
+        val mine = all.filter { it.txn.currency == currency }
+        val current = mine.filter { YearMonth.from(it.txn.date) == month }
+        val previousMonth = month.minusMonths(1)
+        val previous = mine.filter { YearMonth.from(it.txn.date) == previousMonth }
+        val thisMonth = YearMonth.from(today)
+        val isCurrent = month == thisMonth
+        val daysElapsed = when {
+            isCurrent -> today.dayOfMonth
+            month.isAfter(thisMonth) -> 0
+            else -> month.lengthOfMonth()
+        }
+
+        val byCategory = spendingByCategory(current)
+        val previousByCategory = spendingByCategory(previous)
+        val spent = byCategory.values.sumOf { it.first }
+        val categories = byCategory.entries
+            .filter { it.value.first != 0L }
+            .map { (category, totals) ->
+                CategoryTotal(
+                    category = category,
+                    amountMinor = totals.first,
+                    count = totals.second,
+                    share = if (spent > 0) totals.first.toDouble() / spent else 0.0,
+                    previousMinor = previousByCategory[category]?.first ?: 0L,
+                )
+            }
+            .sortedByDescending { it.amountMinor }
+
+        val incomeByCategory = current.filter { it.category.type == CategoryType.INCOME }
+            .groupBy { it.category }
+            .mapValues { (_, list) -> list.sumOf { effect(it).income } to list.size }
+        val income = incomeByCategory.values.sumOf { it.first }
+        val previousIncomeByCategory = previous.filter { it.category.type == CategoryType.INCOME }
+            .groupBy { it.category }.mapValues { (_, list) -> list.sumOf { effect(it).income } }
+        val incomeCategories = incomeByCategory.entries
+            .filter { it.value.first != 0L }
+            .map { (category, totals) ->
+                CategoryTotal(
+                    category,
+                    totals.first,
+                    totals.second,
+                    if (income > 0) totals.first.toDouble() / income else 0.0,
+                    previousIncomeByCategory[category] ?: 0L,
+                )
+            }
+            .sortedByDescending { it.amountMinor }
+
+        val daily = daily(current, month)
+        val previousDaily = daily(previous, previousMonth)
+        val sameDay = if (isCurrent) previousDaily.take(minOf(today.dayOfMonth, previousDaily.size)).sum() else previousDaily.sum()
+
+        val fees = feeLines(current)
+        val unsorted = current.filter { it.source == CategorySource.UNSORTED && it.txn.direction == Direction.DEBIT }
+        val overdraft = current.filter { it.txn.template == Template.MOMO_ADVANCE_USED }
+
+        return MonthSummary(
+            month = month,
+            currency = currency,
+            isCurrent = isCurrent,
+            daysElapsed = daysElapsed,
+            spentMinor = spent,
+            incomeMinor = income,
+            categories = categories,
+            incomeCategories = incomeCategories,
+            dailySpent = daily,
+            previousDailySpent = previousDaily,
+            places = places(current),
+            fees = fees,
+            feesMinor = fees.sumOf { it.amountMinor },
+            previousSpentSameDayMinor = sameDay,
+            previousSpentMinor = previousByCategory.values.sumOf { it.first },
+            previousIncomeMinor = previous.sumOf { effect(it).income },
+            unsortedMinor = unsorted.sumOf { it.txn.amountMinor },
+            unsortedPayees = unsorted.map { it.matchKey ?: "#${it.txn.id}" }.distinct().size,
+            overdraftUses = overdraft.size,
+            overdraftFeesMinor = overdraft.sumOf { it.txn.feeMinor },
+            transactionCount = current.size,
+        )
+    }
+
+    /** Spending per category (fees folded into "Fees & charges") with how many transactions made it. */
+    private fun spendingByCategory(list: List<Categorized>): Map<Category, Pair<Long, Int>> {
+        val totals = LinkedHashMap<Category, Pair<Long, Int>>()
+        fun add(category: Category, amount: Long) {
+            val (sum, count) = totals[category] ?: (0L to 0)
+            totals[category] = (sum + amount) to (count + 1)
+        }
+        for (c in list) {
+            val e = effect(c)
+            if (c.category.type == CategoryType.SPENDING) add(c.category, e.spent)
+            if (e.fee != 0L) add(Categories.FEES, e.fee)
+        }
+        return totals
+    }
+
+    private fun daily(list: List<Categorized>, month: YearMonth): List<Long> {
+        val days = LongArray(month.lengthOfMonth())
+        for (c in list) {
+            val e = effect(c)
+            days[c.txn.date.dayOfMonth - 1] += e.spent + e.fee
+        }
+        return days.toList()
+    }
+
+    /** Payees money was spent at, largest first. Cash-outs and fees are left out: they are not places. */
+    fun places(list: List<Categorized>): List<PlaceTotal> = list
+        .filter {
+            it.category.type == CategoryType.SPENDING && it.txn.direction == Direction.DEBIT &&
+                it.matchKey != null && it.category != Categories.FEES && it.txn.template != Template.MOMO_CASH_OUT
+        }
+        .groupBy { it.matchKey!! }
+        .map { (key, group) ->
+            PlaceTotal(
+                name = Names.display(group.last().txn.counterparty?.takeIf { it.isNotBlank() } ?: group.last().txn.description),
+                matchKey = key,
+                category = group.groupingBy { it.category }.eachCount().maxByOrNull { it.value }!!.key,
+                amountMinor = group.sumOf { it.txn.amountMinor },
+                count = group.size,
+            )
+        }
+        .sortedWith(compareByDescending<PlaceTotal> { it.amountMinor }.thenByDescending { it.count })
+
+    private fun feeLines(list: List<Categorized>): List<FeeLine> {
+        val lines = LinkedHashMap<String, Long>()
+        fun add(label: String, amount: Long) {
+            if (amount != 0L) lines[label] = (lines[label] ?: 0L) + amount
+        }
+        for (c in list) {
+            val t = c.txn
+            add(feeLabel(t), t.feeMinor)
+            if (c.category == Categories.FEES) {
+                val amount = if (t.direction == Direction.DEBIT) t.amountMinor else -t.amountMinor
+                add(if (t.wallet == Wallet.IM_BANK) "Bank charges" else "Other fees", amount)
+            }
+        }
+        return lines.map { FeeLine(it.key, it.value) }.filter { it.amountMinor > 0 }.sortedByDescending { it.amountMinor }
+    }
+
+    private fun feeLabel(t: Txn): String = when {
+        t.template == Template.MOMO_P2P_SENT || t.template == Template.MOMO_BANK_TRANSFER -> "Sending money"
+        t.template == Template.MOMO_CASH_OUT -> "Cash-outs"
+        t.template == Template.MOMO_ADVANCE_USED -> "Overdraft access"
+        t.template == Template.MOMO_MERCHANT_PAYMENT || t.template == Template.MOMO_BILL_PAYMENT ||
+            t.template == Template.MOMO_REQUEST_TO_PAY -> "Payments"
+        t.wallet == Wallet.IM_BANK || t.source == SourceChannel.EMAIL -> "Bank charges"
+        else -> "Other fees"
+    }
+
+    /** Income and spending for each of the [count] months ending with [end]. */
+    fun cashFlow(all: List<Categorized>, end: YearMonth, count: Int, currency: String): List<MonthFlow> {
+        val mine = all.filter { it.txn.currency == currency }
+        val byMonth = mine.groupBy { YearMonth.from(it.txn.date) }
+        return (count - 1 downTo 0).map { back ->
+            val month = end.minusMonths(back.toLong())
+            val list = byMonth[month].orEmpty()
+            val effects = list.map(::effect)
+            MonthFlow(month, effects.sumOf { it.income }, effects.sumOf { it.spent + it.fee })
+        }
+    }
+
+    /** One category's spending for each of the [count] months ending with [end]. */
+    fun categoryByMonth(
+        all: List<Categorized>,
+        categoryKey: String,
+        end: YearMonth,
+        count: Int,
+        currency: String,
+    ): List<Pair<YearMonth, Long>> {
+        val mine = all.filter { it.txn.currency == currency }
+        return (count - 1 downTo 0).map { back ->
+            val month = end.minusMonths(back.toLong())
+            val list = mine.filter { YearMonth.from(it.txn.date) == month }
+            month to (spendingByCategory(list)[Categories.byKey(categoryKey)]?.first ?: 0L)
+        }
+    }
+
+    /**
+     * Average monthly spending over the [months] full months before [month], for one category or, with
+     * a null key, everything. Months before your first transaction are not counted.
+     */
+    fun averageMonthly(all: List<Categorized>, categoryKey: String?, month: YearMonth, months: Int, currency: String): Long? {
+        val mine = all.filter { it.txn.currency == currency }
+        val first = mine.minOfOrNull { it.txn.date } ?: return null
+        val counted = (1..months).map { month.minusMonths(it.toLong()) }.filter { !it.isBefore(YearMonth.from(first)) }
+        if (counted.isEmpty()) return null
+        val totals = counted.map { m ->
+            val byCategory = spendingByCategory(mine.filter { YearMonth.from(it.txn.date) == m })
+            if (categoryKey == null) byCategory.values.sumOf { it.first } else byCategory[Categories.byKey(categoryKey)]?.first ?: 0L
+        }
+        return totals.sum() / counted.size
+    }
+}

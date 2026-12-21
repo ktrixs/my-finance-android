@@ -1,0 +1,209 @@
+package app.myfinance.screenshots
+
+import app.myfinance.data.AnalyticsRepository
+import app.myfinance.data.Ledger
+import app.myfinance.data.WalletSummary
+import app.myfinance.data.db.CategoryRuleEntity
+import app.myfinance.data.db.TransactionEntity
+import app.myfinance.data.db.WalletEntity
+import app.myfinance.insights.Budget
+import app.myfinance.parser.Direction
+import app.myfinance.parser.SourceChannel
+import app.myfinance.parser.Template
+import app.myfinance.parser.TxKind
+import app.myfinance.parser.Wallet
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneOffset
+import kotlin.random.Random
+
+/**
+ * Half a year of made-up money for the screenshots: every name, phone and amount here is invented.
+ * The shape follows real use (MoMo for daily spending, salary into the bank, money moved to MoMo).
+ */
+object SampleData {
+    val today: LocalDate = LocalDate.of(2026, 12, 21)
+    val offset: ZoneOffset = ZoneOffset.ofHours(2)
+
+    val wallets = listOf(
+        WalletEntity(1, Wallet.MOMO, "RWF", "MoMo"),
+        WalletEntity(2, Wallet.MOMO_ADVANCE, "RWF", "MoMo overdraft"),
+        WalletEntity(3, Wallet.IM_BANK, "RWF", "I&M Bank"),
+        WalletEntity(4, Wallet.BINANCE, "USDT", "Binance"),
+    )
+
+    val rules = listOf(
+        CategoryRuleEntity("n:ERIC HABIMANA", "home_rent", "Eric Habimana", 0),
+    )
+
+    val budgets = listOf(
+        Budget(null, 1_100_000),
+        Budget("groceries", 120_000),
+        Budget("eating_out", 35_000),
+        Budget("transport", 45_000),
+    )
+
+    private class Builder {
+        private var nextId = 1L
+        private val random = Random(7)
+        var momo = 64_000L
+        var bank = 1_180_000L
+        val list = mutableListOf<TransactionEntity>()
+
+        fun rnd(from: Int, to: Int) = random.nextInt(from, to + 1)
+
+        fun round(value: Int, step: Int) = value / step * step
+
+        fun at(day: LocalDate, hour: Int = rnd(7, 21), minute: Int = rnd(0, 59)) = LocalDateTime.of(day, LocalTime.of(hour, minute))
+
+        fun add(
+            wallet: Long,
+            direction: Direction,
+            kind: TxKind,
+            amount: Long,
+            at: LocalDateTime,
+            template: Template?,
+            counterparty: String? = null,
+            description: String? = null,
+            fee: Long = 0,
+            source: SourceChannel = SourceChannel.NOTIFICATION,
+            currency: String = "RWF",
+            overdraftAvailable: Long? = null,
+            note: String? = null,
+        ) {
+            val delta = if (direction == Direction.CREDIT) amount else -(amount + fee)
+            val balance = when (wallet) {
+                1L -> {
+                    momo += delta
+                    momo
+                }
+                3L -> {
+                    bank += delta
+                    bank
+                }
+                else -> null
+            }
+            val id = nextId++
+            list += TransactionEntity(
+                id = id,
+                walletId = wallet,
+                direction = direction,
+                kind = kind,
+                amountMinor = amount,
+                currency = currency,
+                feeMinor = fee,
+                balanceAfterMinor = balance,
+                occurredAt = at.toInstant(offset).toEpochMilli(),
+                utcOffsetSeconds = offset.totalSeconds,
+                counterparty = counterparty,
+                counterpartyPhone = null,
+                counterpartyBank = null,
+                counterpartyWallet = null,
+                description = description,
+                source = source,
+                template = template,
+                externalId = "S$id",
+                dedupKey = "sample:$id",
+                linkedExternalId = null,
+                valueDate = null,
+                overdraftAvailableMinor = overdraftAvailable,
+                token = null,
+                createdAt = 0,
+                note = note,
+            )
+        }
+
+        fun pay(day: LocalDate, merchant: String, amount: Long, template: Template = Template.MOMO_MERCHANT_PAYMENT) =
+            add(1, Direction.DEBIT, TxKind.EXPENSE, amount, at(day), template, counterparty = merchant)
+
+        fun send(day: LocalDate, person: String, amount: Long) =
+            add(1, Direction.DEBIT, TxKind.EXPENSE, amount, at(day), Template.MOMO_P2P_SENT, counterparty = person, fee = if (amount > 1000) 100 else 0)
+    }
+
+    /** Newest first, as the database returns them. */
+    val transactions: List<TransactionEntity> by lazy {
+        val b = Builder()
+        var day = LocalDate.of(2026, 7, 1)
+        while (!day.isAfter(today)) {
+            val d = day.dayOfMonth
+            // Salary into the bank, and money moved to MoMo twice a month.
+            if (d == 20) {
+                b.add(3, Direction.CREDIT, TxKind.INCOME, 865_000, b.at(day, 9, 12), Template.IMBANK_EMAIL_ALERT, counterparty = "BRIGHTWAVE LTD", description = "17 261220 December 2026 Pay/BRIGHTWAVE LTD", source = SourceChannel.EMAIL)
+            }
+            if (d == 1 || d == 15) {
+                val amount = if (d == 1) 450_000L else 300_000L
+                val time = b.at(day, 8, 5)
+                b.add(3, Direction.DEBIT, TxKind.INTERNAL_TRANSFER, amount, time, Template.IMBANK_EMAIL_ALERT, counterparty = "SAMPLE OWNER", description = "MB EKASH TO SAMPLE OWNER", fee = 20, source = SourceChannel.EMAIL)
+                b.add(1, Direction.CREDIT, TxKind.INTERNAL_TRANSFER, amount, time.plusMinutes(1), Template.MOMO_RECEIVED_WITH_SENDER_INFO, counterparty = "SAMPLE OWNER", description = "IM Bank")
+            }
+            // Rent, by MoMo to the landlord (a rule files it under Rent & home).
+            if (d == 2) b.send(day, "ERIC HABIMANA", 250_000)
+            // Monthly bills.
+            if (d == 3) b.pay(day, "Urban Fit Gym", 30_000)
+            if (d == 5) b.pay(day, "Canalplus", 20_000, Template.MOMO_BILL_PAYMENT)
+            if (d == 8 || d == 22) b.pay(day, "MTN Cash Power", b.round(b.rnd(9_000, 14_000), 500).toLong(), Template.MOMO_BILL_PAYMENT)
+            if (day.dayOfWeek.value == 1) b.pay(day, "Airtime", listOf(2_000L, 3_000L, 5_000L)[b.rnd(0, 2)], Template.MOMO_BILL_PAYMENT)
+            // Groceries twice a week, more in December.
+            if (day.dayOfWeek.value == 3 || day.dayOfWeek.value == 6) {
+                val base = if (day.monthValue == 12) 17_000 else 12_500
+                b.pay(day, if (day.dayOfWeek.value == 6) "Hillview Market" else "Fresh Corner", b.round(b.rnd(base - 5_000, base + 9_000), 100).toLong())
+            }
+            // Getting around, most weekdays.
+            if (day.dayOfWeek.value <= 5 && b.rnd(0, 9) < 7) b.pay(day, "Swift Moto", b.round(b.rnd(800, 2_600), 100).toLong())
+            if (b.rnd(0, 29) == 0) b.pay(day, "City Cab Co", b.round(b.rnd(4_000, 9_000), 500).toLong())
+            // Eating out, more often in December.
+            val cafeOdds = if (day.monthValue == 12) 4 else 7
+            if (b.rnd(0, cafeOdds) == 0) b.pay(day, "Blue Lake Cafe", b.round(b.rnd(3_500, 7_500), 500).toLong())
+            if (b.rnd(0, 13) == 0) b.pay(day, "Kivu Grill", b.round(b.rnd(8_000, 16_000), 500).toLong())
+            // Now and then.
+            if (b.rnd(0, 24) == 0) b.pay(day, "Sunrise Pharmacy", b.round(b.rnd(3_000, 14_000), 500).toLong())
+            if (b.rnd(0, 34) == 0) b.pay(day, "Nova Shoes Store", b.round(b.rnd(18_000, 45_000), 1_000).toLong())
+            if (b.rnd(0, 11) == 0) b.send(day, listOf("ALINE UWASE", "PATRICK NSHUTI", "GRACE INGABIRE")[b.rnd(0, 2)], b.round(b.rnd(5_000, 20_000), 1_000).toLong())
+            if (d == 18) {
+                b.add(1, Direction.DEBIT, TxKind.EXPENSE, 40_000, b.at(day, 17, 40), Template.MOMO_CASH_OUT, counterparty = "JEAN KALISA", fee = 700)
+            }
+            if (d == 12 && day.monthValue % 2 == 0) {
+                b.add(1, Direction.CREDIT, TxKind.INCOME, 25_000, b.at(day), Template.MOMO_RECEIVED, counterparty = "PATRICK NSHUTI")
+            }
+            // Payees the app can't place, for "Sort your spending".
+            if (day.monthValue >= 11 && (d == 9 || d == 19)) b.pay(day, "Kamaliza Trading", b.round(b.rnd(6_000, 15_000), 500).toLong())
+            if (day.monthValue == 12 && (d == 6 || d == 16)) b.pay(day, "Inzozi Ltd", b.round(b.rnd(9_000, 22_000), 500).toLong())
+            // The overdraft, once, in December.
+            if (day == LocalDate.of(2026, 12, 14)) {
+                b.add(2, Direction.DEBIT, TxKind.INTERNAL_TRANSFER, 8_600, b.at(day, 19, 2), Template.MOMO_ADVANCE_USED, fee = 130, overdraftAvailable = 16_400)
+            }
+            // Binance, typed in by hand.
+            if (d == 10) {
+                b.add(4, Direction.CREDIT, TxKind.INTERNAL_TRANSFER, 60_000_000, b.at(day, 20, 0), null, description = "Bought USDT", source = SourceChannel.MANUAL, currency = "USDT")
+            }
+            if (d == 11) {
+                b.add(4, Direction.DEBIT, TxKind.EXPENSE, 9_990_000, b.at(day, 21, 0), null, description = "Spotify family", source = SourceChannel.MANUAL, currency = "USDT")
+            }
+            day = day.plusDays(1)
+        }
+        b.list.sortedWith(compareByDescending<TransactionEntity> { it.occurredAt }.thenByDescending { it.id })
+    }
+
+    val ledger: Ledger by lazy { AnalyticsRepository.build(transactions, wallets, rules) }
+
+    val summaries: List<WalletSummary> by lazy {
+        wallets.map { wallet ->
+            val mine = transactions.filter { it.walletId == wallet.id }
+            val latestBalance = mine.firstOrNull { it.balanceAfterMinor != null }
+            val latestOverdraft = mine.firstOrNull { it.overdraftAvailableMinor != null }
+            WalletSummary(
+                wallet = wallet,
+                balanceMinor = latestBalance?.balanceAfterMinor,
+                balanceAt = latestBalance?.occurredAt,
+                trackedMinor = if (wallet.type == Wallet.BINANCE) {
+                    mine.sumOf { if (it.direction == Direction.CREDIT) it.amountMinor else -(it.amountMinor + it.feeMinor) }
+                } else {
+                    null
+                },
+                overdraftAvailableMinor = latestOverdraft?.overdraftAvailableMinor,
+                overdraftAt = latestOverdraft?.occurredAt,
+            )
+        }
+    }
+}

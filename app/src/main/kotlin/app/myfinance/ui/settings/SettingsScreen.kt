@@ -2,6 +2,11 @@ package app.myfinance.ui.settings
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -14,20 +19,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.myfinance.BuildConfig
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
+import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.GmailSetupSection
 import app.myfinance.ui.components.GmailStatus
 import app.myfinance.ui.components.MomoAccessSection
@@ -51,29 +53,34 @@ import app.myfinance.ui.components.SectionCard
 import app.myfinance.ui.components.SmsSection
 import app.myfinance.ui.components.StatusLine
 import app.myfinance.ui.onboarding.SwitchRow
+import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.SystemSettings
 import java.time.ZoneId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onOpenReview: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    onOpenReview: () -> Unit,
+    onOpenRules: () -> Unit,
+    onOpenSort: () -> Unit,
+    viewModel: SettingsViewModel = hiltViewModel(),
+) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val wallets by viewModel.wallets.collectAsStateWithLifecycle()
     val reviewCount by viewModel.reviewCount.collectAsStateWithLifecycle()
+    val ruleCount by viewModel.ruleCount.collectAsStateWithLifecycle()
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        viewModel.setBudgetAlerts(granted)
+    }
     val form by viewModel.form.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var changingPin by remember { mutableStateOf(false) }
     val current = settings ?: return
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Settings") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-                },
-            )
-        },
+        topBar = { AppTopBar("Settings", onBack = onBack) },
+        containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
@@ -94,6 +101,25 @@ fun SettingsScreen(onBack: () -> Unit, onOpenReview: () -> Unit, viewModel: Sett
                 if (form.name != null && form.name != current.ownerName) {
                     Button(onClick = viewModel::saveName, enabled = !form.name.isNullOrBlank()) { Text("Save name") }
                 }
+            }
+
+            SectionCard("Categories and budgets") {
+                LinkRow("Category rules", if (ruleCount == 1) "1 rule" else "$ruleCount rules", onOpenRules)
+                LinkRow("Sort unsorted spending", "Payees the app doesn't know yet", onOpenSort)
+                SwitchRow("Budget alerts", "A notification at 80% and when a budget runs out", current.budgetAlerts) { on ->
+                    val needsPermission = on && Build.VERSION.SDK_INT >= 33 &&
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    if (needsPermission) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else viewModel.setBudgetAlerts(on)
+                }
+            }
+
+            SectionCard("Privacy") {
+                SwitchRow(
+                    "Hide amounts",
+                    "Dots instead of figures, until you tap the eye on Home",
+                    current.hideAmounts,
+                    viewModel::setHideAmounts,
+                )
             }
 
             SectionCard("Accounts shown") {
@@ -167,6 +193,12 @@ fun SettingsScreen(onBack: () -> Unit, onOpenReview: () -> Unit, viewModel: Sett
                         "It is not backed up, so it is lost if you uninstall the app.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                Text(
+                    "Text is set in Inter, by The Inter Project Authors, under the SIL Open Font License 1.1. " +
+                        "Icons are Material Symbols by Google, under the Apache License 2.0.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -180,6 +212,20 @@ fun SettingsScreen(onBack: () -> Unit, onOpenReview: () -> Unit, viewModel: Sett
             },
             onSave = { old, new, confirm -> viewModel.changePin(old, new, confirm) { changingPin = false } },
         )
+    }
+}
+
+@Composable
+private fun LinkRow(title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(AppIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

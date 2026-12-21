@@ -1,0 +1,99 @@
+package app.myfinance.ui.category
+
+import app.myfinance.data.Ledger
+import app.myfinance.data.LedgerRow
+import app.myfinance.insights.Analytics
+import app.myfinance.insights.Budget
+import app.myfinance.insights.BudgetMath
+import app.myfinance.insights.BudgetStatus
+import app.myfinance.insights.Categories
+import app.myfinance.insights.Category
+import app.myfinance.insights.CategoryType
+import app.myfinance.insights.PlaceTotal
+import app.myfinance.parser.Direction
+import app.myfinance.ui.TxText
+import app.myfinance.ui.components.DayGroup
+import app.myfinance.ui.components.groupByDay
+import app.myfinance.ui.components.toItem
+import java.time.LocalDate
+import java.time.YearMonth
+
+data class CategoryUiState(
+    val loading: Boolean = true,
+    val today: LocalDate = LocalDate.now(),
+    val category: Category? = null,
+    val month: YearMonth = YearMonth.now(),
+    val currentMonth: YearMonth = YearMonth.now(),
+    val currency: String = "RWF",
+    val totalMinor: Long = 0,
+    /** All of the month before. */
+    val previousMinor: Long = 0,
+    val count: Int = 0,
+    /** The six months ending with the chosen one. */
+    val history: List<Pair<YearMonth, Long>> = emptyList(),
+    /** Average over the three full months before this one. */
+    val averageMinor: Long? = null,
+    /** Budgets are kept in RWF for spending categories. */
+    val canBudget: Boolean = false,
+    val budget: BudgetStatus? = null,
+    val suggestedBudgetMinor: Long? = null,
+    val places: List<PlaceTotal> = emptyList(),
+    val days: List<DayGroup> = emptyList(),
+)
+
+object CategoryStateBuilder {
+    fun build(ledger: Ledger, budgets: List<Budget>, key: String, month: YearMonth, currency: String, today: LocalDate): CategoryUiState {
+        val category = Categories.byKey(key) ?: return CategoryUiState(loading = false, today = today, month = month, currency = currency)
+        val all = ledger.categorized
+        val current = YearMonth.from(today)
+        val summary = Analytics.month(all, month, currency, today)
+        val total = (summary.categories + summary.incomeCategories).firstOrNull { it.category.key == key }
+        val inMonth = ledger.rows.filter { it.entity.currency == currency && YearMonth.from(it.categorized.txn.date) == month }
+        val isFees = key == Categories.FEES.key
+        val rows: List<LedgerRow> = inMonth.filter { it.categorized.category.key == key || (isFees && it.entity.feeMinor > 0) }
+        val spending = category.type == CategoryType.SPENDING
+        val budget = budgets.firstOrNull { it.categoryKey == key && it.currency == currency }
+        val average = if (spending) Analytics.averageMonthly(all, key, current, 3, currency) else null
+        return CategoryUiState(
+            loading = false,
+            today = today,
+            category = category,
+            month = month,
+            currentMonth = current,
+            currency = currency,
+            totalMinor = total?.amountMinor ?: 0L,
+            previousMinor = total?.previousMinor ?: 0L,
+            count = rows.size,
+            history = if (spending) Analytics.categoryByMonth(all, key, month, 6, currency) else emptyList(),
+            averageMinor = average,
+            canBudget = spending && currency == "RWF",
+            budget = budget?.let { BudgetMath.status(it, summary) },
+            suggestedBudgetMinor = BudgetMath.suggest(average),
+            places = if (spending && !isFees) Analytics.places(rows.map { it.categorized }) else emptyList(),
+            days = groupByDay(
+                rows,
+                today,
+                dayTotal = { day ->
+                    day.sumOf { r ->
+                        when {
+                            isFees && r.categorized.category.key != key -> r.entity.feeMinor
+                            r.entity.direction == Direction.DEBIT -> r.entity.amountMinor
+                            else -> -r.entity.amountMinor
+                        }
+                    }
+                },
+            ) { row ->
+                // In "Fees & charges", a payment that carried a fee is listed by its fee.
+                if (isFees && row.categorized.category.key != key) {
+                    row.toItem(today = null).copy(
+                        title = "Fee · " + TxText.title(row.entity),
+                        signedMinor = -row.entity.feeMinor,
+                        category = Categories.FEES,
+                    )
+                } else {
+                    row.toItem()
+                }
+            },
+        )
+    }
+}

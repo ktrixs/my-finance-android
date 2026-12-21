@@ -1,0 +1,418 @@
+package app.myfinance.ui.budgets
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import app.myfinance.budget.BudgetWatcher
+import app.myfinance.data.AnalyticsRepository
+import app.myfinance.data.Money
+import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.insights.BudgetState
+import app.myfinance.insights.BudgetStatus
+import app.myfinance.insights.Category
+import app.myfinance.insights.Hue
+import app.myfinance.ui.Format
+import app.myfinance.ui.components.AmountText
+import app.myfinance.ui.components.AppCard
+import app.myfinance.ui.components.AppTopBar
+import app.myfinance.ui.components.CardGap
+import app.myfinance.ui.components.CategoryAvatar
+import app.myfinance.ui.components.HueAvatar
+import app.myfinance.ui.components.LocalHideAmounts
+import app.myfinance.ui.components.Meter
+import app.myfinance.ui.components.ScreenPadding
+import app.myfinance.ui.components.SectionHeader
+import app.myfinance.ui.components.moneyText
+import app.myfinance.ui.components.roughMoneyText
+import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.theme.AppTheme
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+@HiltViewModel
+class BudgetsViewModel @Inject constructor(
+    private val analytics: AnalyticsRepository,
+    private val settings: SettingsRepository,
+    private val watcher: BudgetWatcher,
+) : ViewModel() {
+    val state: StateFlow<BudgetsUiState> = combine(
+        analytics.ledger.filterNotNull(),
+        analytics.budgets,
+        settings.settings.map { it.budgetAlerts }.distinctUntilChanged(),
+    ) { book, budgets, alerts -> BudgetsStateBuilder.build(book, budgets, alerts, LocalDate.now()) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetsUiState())
+
+    fun setBudget(categoryKey: String?, limitMinor: Long) {
+        viewModelScope.launch {
+            analytics.setBudget(categoryKey, limitMinor)
+            watcher.checkSoon()
+        }
+    }
+
+    fun removeBudget(categoryKey: String?) {
+        viewModelScope.launch { analytics.removeBudget(categoryKey) }
+    }
+
+    fun setAlerts(on: Boolean) {
+        viewModelScope.launch {
+            settings.setBudgetAlerts(on)
+            if (on) watcher.checkSoon()
+        }
+    }
+}
+
+@Composable
+fun BudgetsScreen(viewModel: BudgetsViewModel = hiltViewModel()) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        viewModel.setAlerts(granted)
+    }
+    BudgetsContent(
+        state = state,
+        onSetBudget = viewModel::setBudget,
+        onRemoveBudget = viewModel::removeBudget,
+        onAlerts = { on ->
+            val needsPermission = on && Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            if (needsPermission) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else viewModel.setAlerts(on)
+        },
+    )
+}
+
+/** Which budget the editor sheet is open for: null key = the overall budget. */
+private data class Editing(val category: Category?, val current: Long?, val suggested: Long?, val average: Long?)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BudgetsContent(
+    state: BudgetsUiState,
+    onSetBudget: (String?, Long) -> Unit = { _, _ -> },
+    onRemoveBudget: (String?) -> Unit = {},
+    onAlerts: (Boolean) -> Unit = {},
+) {
+    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
+    var editing by remember { mutableStateOf<Editing?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    val summary = state.summary
+    Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        topBar = {
+            AppTopBar(
+                "Budgets",
+                scrollBehavior = scroll,
+                subtitle = summary?.let { "${it.month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)} · ${it.daysInMonth - it.daysElapsed} days to go" },
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { padding ->
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+            verticalArrangement = Arrangement.spacedBy(CardGap),
+        ) {
+            if (summary == null) return@LazyColumn
+            item("overall") {
+                val overall = state.overall
+                if (overall != null) {
+                    OverallCard(overall, state.today, Modifier.padding(horizontal = ScreenPadding)) {
+                        editing = Editing(null, overall.limitMinor, state.overallSuggestedMinor, state.overallAverageMinor)
+                    }
+                } else {
+                    AppCard(Modifier.padding(horizontal = ScreenPadding)) {
+                        HueAvatar(AppIcons.Savings, Hue.AQUA, size = 44.dp)
+                        Spacer(Modifier.height(14.dp))
+                        Text("Set a monthly budget", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            state.overallAverageMinor?.takeIf { it > 0 }?.let {
+                                "You spend about ${roughMoneyText(it, "RWF")} a month. A budget shows each day whether you're on track, and warns you at 80%."
+                            } ?: "A budget shows each day whether you're on track, and warns you at 80%.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Button(onClick = {
+                            editing = Editing(null, null, state.overallSuggestedMinor, state.overallAverageMinor)
+                        }) { Text("Set a budget") }
+                    }
+                }
+            }
+            item("categories-title") {
+                SectionHeader(
+                    "Category budgets",
+                    Modifier.padding(start = ScreenPadding + 4.dp, end = ScreenPadding, top = 8.dp),
+                    subtitle = if (state.categories.isEmpty()) "Limits for the categories you want to watch" else null,
+                )
+            }
+            if (state.categories.isNotEmpty()) {
+                item("categories") {
+                    AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 8.dp)) {
+                        state.categories.forEachIndexed { i, status ->
+                            if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = AppTheme.colors.grid)
+                            CategoryBudgetRow(status, onClick = { editing = Editing(status.category, status.limitMinor, null, null) })
+                        }
+                    }
+                }
+            }
+            item("add") {
+                FilledTonalButton(
+                    onClick = { picking = true },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding).height(52.dp),
+                ) {
+                    Icon(AppIcons.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add a category budget")
+                }
+            }
+            item("alerts") {
+                AppCard(Modifier.padding(horizontal = ScreenPadding)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        HueAvatar(AppIcons.NotificationsActive, Hue.BLUE, size = 40.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Budget alerts", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "A notification when a budget reaches 80% and when it runs out.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(checked = state.alertsOn, onCheckedChange = onAlerts)
+                    }
+                }
+            }
+        }
+    }
+
+    if (picking) {
+        CandidateSheet(state.candidates, onPick = { candidate ->
+            picking = false
+            editing = Editing(candidate.category, null, candidate.suggestedMinor, candidate.averageMinor)
+        }, onDismiss = { picking = false })
+    }
+    editing?.let { e ->
+        BudgetEditorSheet(
+            category = e.category,
+            currentMinor = e.current,
+            suggestedMinor = e.suggested,
+            averageMinor = e.average,
+            onSave = {
+                onSetBudget(e.category?.key, it)
+                editing = null
+            },
+            onRemove = if (e.current != null) ({
+                onRemoveBudget(e.category?.key)
+                editing = null
+            }) else null,
+            onDismiss = { editing = null },
+        )
+    }
+}
+
+/** On track, nearly used up, or over: an icon and a word, never colour alone. */
+@Composable
+fun BudgetStateLabel(state: BudgetState, modifier: Modifier = Modifier) {
+    val colors = AppTheme.colors
+    val (icon, text, tint) = when (state) {
+        BudgetState.ON_TRACK -> Triple(AppIcons.CheckCircle, "On track", if (colors.dark) Color(0xFF6FD69A) else Color(0xFF0E7A44))
+        BudgetState.WATCH -> Triple(AppIcons.Warning, "Watch it", if (colors.dark) colors.warning else Color(0xFF8C5E00))
+        BudgetState.OVER -> Triple(AppIcons.Error, "Over", if (colors.dark) Color(0xFFF28B8B) else Color(0xFFB3261E))
+    }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium, color = tint)
+    }
+}
+
+@Composable
+private fun OverallCard(status: BudgetStatus, today: LocalDate, modifier: Modifier = Modifier, onEdit: () -> Unit) {
+    AppCard(modifier, onClick = onEdit) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Monthly budget", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            BudgetStateLabel(status.state)
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            AmountText(
+                if (status.leftMinor >= 0) status.leftMinor else -status.leftMinor,
+                "RWF",
+                style = MaterialTheme.typography.displaySmall,
+                currencyScale = 0.5f,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (status.leftMinor >= 0) "left" else "over",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Meter(status.used, status.state, height = 10.dp)
+        Spacer(Modifier.height(8.dp))
+        Row {
+            Text("Spent ${moneyText(status.spentMinor, "RWF")}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Text("of ${moneyText(status.limitMinor, "RWF")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (status.daysLeft > 0) {
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = AppTheme.colors.grid)
+            Spacer(Modifier.height(12.dp))
+            val endOfMonth = today.withDayOfMonth(today.lengthOfMonth())
+            val perDay = if (status.leftMinor > 0) status.leftMinor / status.daysLeft else 0L
+            Text(
+                if (status.leftMinor > 0) {
+                    "${moneyText(perDay, "RWF")} a day keeps you on budget for the ${status.daysLeft} days left."
+                } else {
+                    "The budget is used up with ${status.daysLeft} days to go."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (status.projectedMinor > status.spentMinor) {
+                Text(
+                    "At this pace: ${moneyText(status.projectedMinor, "RWF")} by ${Format.dayMonth(endOfMonth)}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryBudgetRow(status: BudgetStatus, onClick: () -> Unit) {
+    val category = status.category ?: return
+    Row(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Change ${category.name} budget", onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CategoryAvatar(category, size = 40.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(category.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BudgetStateLabel(status.state)
+            }
+            Spacer(Modifier.height(8.dp))
+            Meter(status.used, status.state)
+            Spacer(Modifier.height(6.dp))
+            Row {
+                Text(
+                    "${moneyNumber(status.spentMinor)} of ${moneyText(status.limitMinor, "RWF")}",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
+                Text(
+                    if (status.leftMinor >= 0) "${moneyNumber(status.leftMinor)} left" else "${moneyNumber(-status.leftMinor)} over",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/** An RWF amount without its currency, for tight lines where the currency is said once. */
+@Composable
+private fun moneyNumber(minor: Long): String = if (LocalHideAmounts.current) "•••" else Money.number(minor, "RWF")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CandidateSheet(candidates: List<BudgetCandidate>, onPick: (BudgetCandidate) -> Unit, onDismiss: () -> Unit) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Text("Which category?", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp))
+        Text(
+            "Ordered by what you usually spend.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 24.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(Modifier.navigationBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(candidates, key = { it.category.key }) { c ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { onPick(c) }.padding(horizontal = 24.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CategoryAvatar(c.category, size = 40.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(c.category.name, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            c.averageMinor?.takeIf { it > 0 }?.let { "About ${roughMoneyText(it, "RWF")} a month" }
+                                ?: if (c.spentMinor > 0) "${moneyText(c.spentMinor, "RWF")} this month" else "Nothing spent recently",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

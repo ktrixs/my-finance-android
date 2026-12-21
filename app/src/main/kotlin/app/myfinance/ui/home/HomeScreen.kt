@@ -1,7 +1,7 @@
 package app.myfinance.ui.home
 
 import android.content.pm.PackageManager
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,24 +12,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,9 +33,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -47,67 +45,118 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.myfinance.data.Money
-import app.myfinance.data.WalletSummary
-import app.myfinance.parser.Wallet
-import app.myfinance.ui.Format
+import app.myfinance.insights.InsightKind
+import app.myfinance.ui.components.AmountText
+import app.myfinance.ui.components.AppCard
+import app.myfinance.ui.components.AppTopBar
+import app.myfinance.ui.components.CardGap
+import app.myfinance.ui.components.CategoryRankRow
+import app.myfinance.ui.components.CircleIconButton
+import app.myfinance.ui.components.DeltaChip
+import app.myfinance.ui.components.EmptyState
+import app.myfinance.ui.components.HueAvatar
+import app.myfinance.ui.components.InsightCard
+import app.myfinance.ui.components.LegendRow
+import app.myfinance.ui.components.LocalHideAmounts
+import app.myfinance.ui.components.MONTH
 import app.myfinance.ui.components.NoticeCard
+import app.myfinance.ui.components.PaceChart
+import app.myfinance.ui.components.RecurringRow
+import app.myfinance.ui.components.ScreenPadding
+import app.myfinance.ui.components.SectionHeader
+import app.myfinance.ui.components.Sparkline
+import app.myfinance.ui.components.TransactionRow
+import app.myfinance.ui.components.moneyText
+import app.myfinance.ui.components.roughMoneyText
+import app.myfinance.ui.components.walletHue
+import app.myfinance.ui.components.walletIcon
+import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.SystemSettings
-import app.myfinance.ui.theme.moneyInColor
-import java.time.ZoneId
+import app.myfinance.ui.theme.AppTheme
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Where Home's cards lead. Every action defaults to doing nothing, for previews and screenshots. */
+data class HomeActions(
+    val onToggleHide: () -> Unit = {},
+    val onTurnOnMomo: () -> Unit = {},
+    val onOpenReview: () -> Unit = {},
+    val onOpenSettings: () -> Unit = {},
+    val onOpenTransaction: (Long) -> Unit = {},
+    val onOpenCategory: (String) -> Unit = {},
+    val onOpenInsights: () -> Unit = {},
+    val onOpenActivity: () -> Unit = {},
+    val onOpenBudgets: () -> Unit = {},
+    val onOpenSort: () -> Unit = {},
+)
+
 @Composable
-fun HomeScreen(
-    onOpenTransaction: (Long) -> Unit,
-    onAddBinance: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenReview: () -> Unit,
-    viewModel: HomeViewModel = hiltViewModel(),
-) {
+fun HomeScreen(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     fun momoReadable() = SystemSettings.notificationAccessGranted(context) ||
         (viewModel.sms.available && viewModel.sms.permissions.all {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
         })
-    var momoAlertsOn by remember { mutableStateOf(momoReadable()) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { momoAlertsOn = momoReadable() }
+    var momoOn by remember { mutableStateOf(momoReadable()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { momoOn = momoReadable() }
+    HomeContent(
+        state = state,
+        momoAlertsOff = state.momoShown && !momoOn,
+        actions = actions.copy(onTurnOnMomo = { SystemSettings.openNotificationAccess(context) }),
+    )
+}
 
+private val TODAY = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
+
+private fun greeting(time: LocalTime) = when (time.hour) {
+    in 4..11 -> "Good morning"
+    in 12..17 -> "Good afternoon"
+    else -> "Good evening"
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeContent(state: HomeUiState, momoAlertsOff: Boolean, actions: HomeActions, now: LocalTime = LocalTime.now()) {
+    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
     Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = { Text("My Finance") },
-                actions = {
-                    IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
-                },
+            AppTopBar(
+                title = greeting(now),
+                subtitle = state.today.format(TODAY),
+                scrollBehavior = scroll,
+                actions = { CircleIconButton(AppIcons.Settings, "Settings", actions.onOpenSettings) },
             )
         },
-        floatingActionButton = {
-            if (state.binanceShown) {
-                ExtendedFloatingActionButton(
-                    onClick = onAddBinance,
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text("Binance entry") },
-                )
-            }
-        },
+        containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = padding.calculateTopPadding() + 4.dp,
-                bottom = padding.calculateBottomPadding() + 96.dp,
-            ),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+            verticalArrangement = Arrangement.spacedBy(CardGap),
         ) {
-            if (state.momoShown && !momoAlertsOn) {
+            item("hero") { BalanceCard(state, actions.onToggleHide, Modifier.padding(horizontal = ScreenPadding)) }
+            if (state.wallets.isNotEmpty()) {
+                item("wallets") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = ScreenPadding),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(state.wallets, key = { it.id }) { WalletCard(it) }
+                    }
+                }
+            }
+            if (momoAlertsOff) {
                 item("momo-off") {
                     NoticeCard(
                         title = "MoMo alerts are off",
                         text = "Turn on notification access so new MoMo SMS show up here within seconds.",
                         action = "Turn on",
-                        onAction = { SystemSettings.openNotificationAccess(context) },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        onAction = actions.onTurnOnMomo,
+                        icon = AppIcons.NotificationsActive,
+                        modifier = Modifier.padding(horizontal = ScreenPadding),
                     )
                 }
             }
@@ -115,132 +164,219 @@ fun HomeScreen(
                 item("review") {
                     NoticeCard(
                         title = "${state.reviewCount} alert${if (state.reviewCount == 1) "" else "s"} to look at",
-                        text = "These came from MoMo or I&M but in a layout the app doesn't know yet.",
+                        text = "These came from MoMo or I&M in a layout the app doesn't know yet.",
                         action = "Review",
-                        onAction = onOpenReview,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        onAction = actions.onOpenReview,
+                        icon = AppIcons.Info,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.padding(horizontal = ScreenPadding),
                     )
                 }
             }
-            item("wallets") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(state.wallets, key = { it.wallet.id }) { WalletCard(it) }
+            if (!state.loading && !state.hasTransactions) {
+                item("empty") {
+                    EmptyState(
+                        AppIcons.ReceiptLong,
+                        "Nothing here yet",
+                        if (state.momoShown) "Your next MoMo SMS or bank alert shows up here within seconds." else "Your transactions will show up here.",
+                    )
                 }
             }
-            if (state.filters.size > 2) {
-                item("filters") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(state.filters) { f ->
-                            FilterChip(
-                                selected = f == state.filter,
-                                onClick = { viewModel.setFilter(f) },
-                                label = { Text(f.label) },
-                            )
+            val summary = state.summary
+            if (state.hasTransactions && summary != null) {
+                item("month") { MonthCard(state, actions.onOpenInsights, Modifier.padding(horizontal = ScreenPadding)) }
+                if (state.insights.isNotEmpty()) {
+                    item("insights-title") {
+                        SectionHeader("Worth knowing", Modifier.padding(start = ScreenPadding + 4.dp, end = ScreenPadding, top = 8.dp))
+                    }
+                    item("insights") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = ScreenPadding),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(state.insights, key = { it.kind.name + it.title }) { insight ->
+                                InsightCard(insight, onClick = {
+                                    val key = insight.categoryKey
+                                    when {
+                                        insight.kind == InsightKind.UNSORTED -> actions.onOpenSort()
+                                        insight.kind == InsightKind.BUDGET && key == null -> actions.onOpenBudgets()
+                                        key != null -> actions.onOpenCategory(key)
+                                        else -> actions.onOpenInsights()
+                                    }
+                                })
+                            }
                         }
                     }
                 }
-            }
-            if (!state.loading && state.days.isEmpty()) {
-                item("empty") { EmptyState(state.momoShown) }
-            }
-            state.days.forEach { day ->
-                item("day-${day.title}") {
-                    Text(
-                        day.title,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
-                    )
+                if (state.topCategories.isNotEmpty()) {
+                    item("where") {
+                        AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 14.dp)) {
+                            SectionHeader(
+                                "Where it went",
+                                Modifier.padding(start = 20.dp, end = 8.dp),
+                                subtitle = summary.month.format(MONTH),
+                                action = "See all",
+                                onAction = actions.onOpenInsights,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            val max = state.topCategories.maxOf { it.amountMinor }
+                            state.topCategories.forEach { total ->
+                                CategoryRankRow(total, max, summary.currency, onClick = { actions.onOpenCategory(total.category.key) })
+                            }
+                        }
+                    }
                 }
-                items(day.rows, key = { it.id }) { row -> TransactionRow(row) { onOpenTransaction(row.id) } }
+                if (state.upcoming.isNotEmpty()) {
+                    item("upcoming") {
+                        AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 14.dp)) {
+                            SectionHeader(
+                                "Coming up",
+                                Modifier.padding(horizontal = 20.dp),
+                                subtitle = "Regular payments, about ${roughMoneyText(state.recurringMonthlyMinor, "RWF")} a month",
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            state.upcoming.forEach { RecurringRow(it, state.today, "RWF") }
+                        }
+                    }
+                }
+                item("recent") {
+                    AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 14.dp)) {
+                        SectionHeader("Recent", Modifier.padding(start = 20.dp, end = 8.dp), action = "See all", onAction = actions.onOpenActivity)
+                        Spacer(Modifier.height(4.dp))
+                        state.recent.forEach { item -> TransactionRow(item, onClick = { actions.onOpenTransaction(item.id) }) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The total across accounts on a green gradient, with its 30-day trend and this month's money in and out. */
+@Composable
+private fun BalanceCard(state: HomeUiState, onToggleHide: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = AppTheme.colors
+    val hidden = LocalHideAmounts.current
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(Brush.linearGradient(listOf(colors.heroStart, colors.heroEnd)))
+            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 20.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Total balance", style = MaterialTheme.typography.labelLarge, color = colors.onHeroMuted, modifier = Modifier.weight(1f))
+            IconButton(onClick = onToggleHide) {
+                Icon(
+                    if (hidden) AppIcons.VisibilityOff else AppIcons.Visibility,
+                    contentDescription = if (hidden) "Show amounts" else "Hide amounts",
+                    tint = colors.onHero,
+                )
+            }
+        }
+        Column(Modifier.padding(end = 12.dp)) {
+            if (state.totalMinor != null) {
+                AmountText(state.totalMinor, "RWF", style = MaterialTheme.typography.displayMedium, color = colors.onHero, currencyScale = 0.42f)
+            } else {
+                Text("—", style = MaterialTheme.typography.displayMedium, color = colors.onHero)
+            }
+            Text(state.totalNote, style = MaterialTheme.typography.bodySmall, color = colors.onHeroMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (state.trend.count { it != null } >= 2) {
+                Spacer(Modifier.height(8.dp))
+                Sparkline(state.trend, Color.White, height = 52.dp)
+            } else {
+                Spacer(Modifier.height(16.dp))
+            }
+            Spacer(Modifier.height(12.dp))
+            val summary = state.summary
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowPill("In this month", summary?.incomeMinor ?: 0, AppIcons.ArrowDownward, Modifier.weight(1f), signed = true)
+                FlowPill("Out this month", -(summary?.spentMinor ?: 0), AppIcons.ArrowUpward, Modifier.weight(1f), signed = true)
             }
         }
     }
 }
 
 @Composable
-private fun WalletCard(summary: WalletSummary) {
-    val wallet = summary.wallet
-    val (figure, note) = when {
-        wallet.type == Wallet.MOMO_ADVANCE -> {
-            val available = summary.overdraftAvailableMinor
-            (available?.let { Money.format(it, wallet.currency) } ?: "—") to
-                (summary.overdraftAt?.let { "still available, as of ${shortAt(it)}" } ?: "No overdraft use seen yet")
-        }
-        wallet.type == Wallet.BINANCE -> Money.format(summary.trackedMinor ?: 0, wallet.currency) to "From your entries"
-        summary.balanceMinor != null -> Money.format(summary.balanceMinor, wallet.currency) to
-            "Balance as of ${shortAt(summary.balanceAt ?: 0)}"
-        else -> "—" to "No alerts yet"
-    }
-    Card(
-        Modifier.width(220.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (wallet.type == Wallet.MOMO_ADVANCE) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                MaterialTheme.colorScheme.primaryContainer
-            },
-        ),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(wallet.displayName, style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(6.dp))
-            Text(figure, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Spacer(Modifier.height(4.dp))
-            Text(note, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-private fun shortAt(epochMs: Long): String {
-    val offset = ZoneId.systemDefault().rules.getOffset(java.time.Instant.ofEpochMilli(epochMs)).totalSeconds
-    return Format.dateTime(epochMs, offset)
-}
-
-@Composable
-private fun TransactionRow(row: TxRow, onClick: () -> Unit) {
+private fun FlowPill(label: String, minor: Long, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, signed: Boolean) {
+    val colors = AppTheme.colors
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier.clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.13f)).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(row.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                row.subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Box(Modifier.size(28.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = colors.onHero, modifier = Modifier.size(16.dp))
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = colors.onHeroMuted, maxLines = 1)
+            AmountText(minor, "RWF", style = MaterialTheme.typography.titleSmall, color = colors.onHero, signed = signed, tabular = true, currencyScale = 0.7f)
+        }
+    }
+}
+
+@Composable
+private fun WalletCard(card: WalletCardUi) {
+    AppCard(Modifier.width(172.dp), contentPadding = PaddingValues(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HueAvatar(walletIcon(card.type), walletHue(card.type), size = 32.dp)
+            Spacer(Modifier.width(10.dp))
+            Text(card.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(12.dp))
+        if (card.amountMinor != null) {
+            AmountText(
+                card.amountMinor,
+                card.currency,
+                style = MaterialTheme.typography.titleLarge,
+                tabular = true,
+                currencyScale = 0.6f,
+                color = if (card.amountMinor < 0) AppTheme.colors.critical else Color.Unspecified,
+            )
+        } else {
+            Text("—", style = MaterialTheme.typography.titleLarge)
+        }
         Text(
-            row.amount,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            color = if (row.moneyIn) moneyInColor() else MaterialTheme.colorScheme.onSurface,
+            card.note,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
+/** This month's spending so far, against last month at the same day, with the pace chart. */
 @Composable
-private fun EmptyState(momoShown: Boolean) {
-    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+private fun MonthCard(state: HomeUiState, onOpenInsights: () -> Unit, modifier: Modifier = Modifier) {
+    val summary = state.summary ?: return
+    val colors = AppTheme.colors
+    AppCard(modifier, onClick = onOpenInsights) {
         Text(
-            if (momoShown) {
-                "No transactions yet. Your next MoMo SMS will appear here within seconds."
-            } else {
-                "No transactions yet."
-            },
-            style = MaterialTheme.typography.bodyMedium,
+            "Spent in ${summary.month.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)} so far",
+            style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(2.dp))
+        AmountText(summary.spentMinor, summary.currency, style = MaterialTheme.typography.displaySmall, currencyScale = 0.5f)
+        state.comparison?.let {
+            Spacer(Modifier.height(8.dp))
+            DeltaChip(it.percent, it.text, upIsGood = false)
+        }
+        Spacer(Modifier.height(16.dp))
+        PaceChart(
+            daily = summary.dailySpent,
+            previousDaily = summary.previousDailySpent,
+            daysElapsed = summary.daysElapsed,
+            currency = summary.currency,
+            budgetMinor = state.overallBudget?.limitMinor,
+        )
+        Spacer(Modifier.height(10.dp))
+        LegendRow(
+            buildList {
+                add(colors.chart to "This month")
+                add(colors.chartMuted to "Last month")
+                if (state.overallBudget != null) add(MaterialTheme.colorScheme.onSurfaceVariant to "Budget")
+            },
         )
     }
 }

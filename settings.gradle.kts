@@ -17,4 +17,5 @@ dependencyResolutionManagement {
 rootProject.name = "my-finance-android"
 
 include(":core:parser")
+include(":core:insights")
 include(":app")

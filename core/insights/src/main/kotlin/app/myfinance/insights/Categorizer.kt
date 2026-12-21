@@ -1,0 +1,257 @@
+package app.myfinance.insights
+
+import app.myfinance.parser.Direction
+import app.myfinance.parser.SourceChannel
+import app.myfinance.parser.Template
+import app.myfinance.parser.TxKind
+
+/** Why a transaction has the category it has. */
+enum class CategorySource {
+    /** You picked it for this transaction. */
+    YOU,
+
+    /** A "use this every time" rule you made for this payee. */
+    RULE,
+
+    /** The app knew it from the message (cash-out, airtime, a supermarket...). */
+    AUTO,
+
+    /** The app had no good guess: it sits in "Other" until you sort it. */
+    UNSORTED,
+}
+
+data class Categorized(
+    val txn: Txn,
+    val category: Category,
+    val source: CategorySource,
+    /** Who the money went to or came from, as rules store it; null when the message names no one. */
+    val matchKey: String?,
+)
+
+/**
+ * Picks each transaction's category: your choice for that transaction first, then your rule for
+ * the payee, then what the app can tell from the message.
+ */
+class Categorizer(private val rules: Map<String, String> = emptyMap()) {
+    fun categorize(txn: Txn): Categorized {
+        val key = MatchKeys.of(txn)
+        Categories.byKey(txn.categoryOverride)?.let { return Categorized(txn, it, CategorySource.YOU, key) }
+        if (key != null) {
+            Categories.byKey(rules[key])?.takeIf { fits(it, txn) }?.let {
+                return Categorized(txn, it, CategorySource.RULE, key)
+            }
+        }
+        val (category, sure) = BuiltInRules.categorize(txn)
+        return Categorized(txn, category, if (sure) CategorySource.AUTO else CategorySource.UNSORTED, key)
+    }
+
+    fun categorizeAll(txns: List<Txn>): List<Categorized> = txns.map(::categorize)
+
+    companion object {
+        /**
+         * A rule made from a payment applies to payments, one made from money received applies to
+         * money received, so paying your landlord doesn't turn their transfers to you into rent.
+         */
+        fun fits(category: Category, txn: Txn): Boolean = when (category.type) {
+            CategoryType.TRANSFER -> true
+            CategoryType.SPENDING -> txn.direction == Direction.DEBIT || txn.kind == TxKind.REFUND
+            CategoryType.INCOME -> txn.direction == Direction.CREDIT
+        }
+    }
+}
+
+/** What the app can tell on its own, from the message layout and the payee's name. */
+internal object BuiltInRules {
+    fun categorize(t: Txn): Pair<Category, Boolean> {
+        if (t.kind == TxKind.INTERNAL_TRANSFER) return Categories.TRANSFERS to true
+        val text = searchText(t)
+        return when (t.template) {
+            Template.MOMO_ADVANCE_USED, Template.MOMO_ADVANCE_REPAID, Template.MOMO_BANK_DEPOSIT ->
+                Categories.TRANSFERS to true
+            Template.MOMO_CASH_OUT -> Categories.CASH to true
+            Template.MOMO_P2P_SENT, Template.MOMO_BANK_TRANSFER ->
+                (Keywords.match(text, Direction.DEBIT) ?: Categories.SENT_PEOPLE) to true
+            Template.MOMO_BILL_PAYMENT -> Keywords.match(text, Direction.DEBIT)?.let { it to true }
+                ?: (Categories.OTHER to false)
+            Template.MOMO_REQUEST_TO_PAY -> when {
+                // MTN's own company tops up its virtual Visa card this way.
+                text.contains("MOBILE MONEY RWANDA") -> Categories.CARD_PAYMENTS to true
+                else -> (Keywords.match(text, Direction.DEBIT) ?: Categories.ONLINE_PAYMENTS) to true
+            }
+            Template.MOMO_RECEIVED, Template.MOMO_RECEIVED_WITH_SENDER_INFO -> when {
+                // Money left on MoMo's virtual card coming back lowers card spending.
+                t.kind == TxKind.REFUND && text.contains("CARD OFFLOAD") -> Categories.CARD_PAYMENTS to true
+                t.kind == TxKind.REFUND -> Categories.REFUNDS to true
+                text.contains("WITHDRAWAL") -> Categories.OTHER_INCOME to true
+                else -> (Keywords.match(text, Direction.CREDIT) ?: Categories.FROM_PEOPLE) to true
+            }
+            Template.MOMO_MERCHANT_PAYMENT -> Keywords.match(text, Direction.DEBIT)?.let { it to true }
+                ?: (Categories.OTHER to false)
+            Template.IMBANK_EMAIL_ALERT, null -> generic(t, text)
+        }
+    }
+
+    private fun generic(t: Txn, text: String): Pair<Category, Boolean> {
+        if (t.direction == Direction.CREDIT) {
+            if (t.kind == TxKind.REFUND) return Categories.REFUNDS to true
+            Keywords.match(text, Direction.CREDIT)?.let { return it to true }
+            return if (t.counterparty != null) Categories.FROM_PEOPLE to true else Categories.OTHER_INCOME to false
+        }
+        Keywords.match(text, Direction.DEBIT)?.let { return it to true }
+        // "MB EKASH TO <name>" from I&M: money sent to someone's MoMo.
+        if (t.source == SourceChannel.EMAIL && t.counterparty != null) return Categories.SENT_PEOPLE to true
+        return Categories.OTHER to false
+    }
+
+    private fun searchText(t: Txn): String =
+        listOfNotNull(t.counterparty, t.description, t.counterpartyBank).joinToString(" ") { MatchKeys.normalize(it) }
+}
+
+/** Words in payee names and bank descriptions that give the category away. Whole words only. */
+internal object Keywords {
+    private class Entry(val category: Category, words: List<String>) {
+        val regex = Regex("""(?<![A-Z0-9])(""" + words.joinToString("|") { Regex.escape(it) } + """)(?![A-Z0-9])""")
+    }
+
+    // First match wins, so the narrower lists come first.
+    private val debit = listOf(
+        Entry(
+            Categories.FEES,
+            listOf(
+                "CHARGE", "CHARGES", "COMMISSION", "FEE", "FEES", "EXCISE", "LEDGER FEE", "SMS ALERT",
+                "MAINTENANCE", "SERVICE CHARGE", "STAMP DUTY",
+            ),
+        ),
+        Entry(Categories.CASH, listOf("ATM", "CASH WITHDRAWAL", "WITHDRAWAL")),
+        Entry(
+            Categories.SAVINGS,
+            listOf("BINANCE", "EJO HEZA", "SAVINGS", "SACCO", "INVESTMENT", "INVEST", "TREASURY BOND"),
+        ),
+        Entry(
+            Categories.UTILITIES,
+            listOf(
+                "CASH POWER", "CASHPOWER", "ELECTRICITY", "REG", "EUCL", "WASAC", "WATER", "BBOXX", "MOBISOL",
+                "ENGIE", "SOLAR",
+            ),
+        ),
+        Entry(
+            Categories.AIRTIME_DATA,
+            listOf(
+                "AIRTIME", "BUNDLE", "BUNDLES", "INTERNET", "DATA", "MTN", "AIRTEL", "WIFI", "FIBER", "FIBRE",
+                "CANALBOX", "LIQUID",
+            ),
+        ),
+        Entry(
+            Categories.TV_SUBSCRIPTIONS,
+            listOf(
+                "CANAL", "CANALPLUS", "CANAL PLUS", "DSTV", "GOTV", "STARTIMES", "STAR TIMES", "NETFLIX", "SHOWMAX",
+                "SPOTIFY", "YOUTUBE", "APPLE", "ICLOUD", "GOOGLE", "PRIME VIDEO", "DISNEY", "OPENAI", "CHATGPT",
+            ),
+        ),
+        Entry(
+            Categories.GROCERIES,
+            listOf(
+                "SUPERMARKET", "SUPERMARCHE", "SUPER MARKET", "MARKET", "MARCHE", "ALIMENTATION", "GROCERY",
+                "GROCERIES", "BUTCHERY", "BUTCHER", "BOUCHERIE", "MINIMARKET", "MINI MARKET", "SIMBA", "T2000",
+                "CARREFOUR", "FRESH", "DAIRY",
+            ),
+        ),
+        Entry(
+            Categories.EATING_OUT,
+            listOf(
+                "RESTAURANT", "RESTO", "CAFE", "COFFEE", "KAWA", "BAR", "PUB", "GRILL", "PIZZA", "PIZZERIA", "BURGER",
+                "BURGERS", "CHICKEN", "KFC", "JAVA HOUSE", "BAKERY", "PATISSERIE", "BOULANGERIE", "BISTRO",
+                "BRASSERIE", "LOUNGE", "CANTEEN", "CANTINE", "BROCHETTE", "KITCHEN", "EATERY", "SNACK", "SNACKS",
+                "FOOD", "FOODS", "ICE CREAM",
+            ),
+        ),
+        Entry(
+            Categories.TRANSPORT,
+            listOf(
+                "FUEL", "PETROL", "PETROLEUM", "SERVICE STATION", "FILLING STATION", "ENGEN", "KOBIL", "MERU",
+                "RUBIS", "TOTALENERGIES", "TOTAL ENERGIES", "GULF", "OILCOM", "TAXI", "CAB", "MOTO", "YEGO", "MOVE",
+                "UBER", "BOLT", "VOLKSWAGEN", "BUS", "RITCO", "VOLCANO", "TAP & GO", "TAP AND GO", "AC GROUP",
+                "PARKING", "CAR WASH", "GARAGE", "RWANDAIR", "AIRLINE", "AIRLINES", "AIRWAYS", "FLIGHT", "TRANSPORT",
+            ),
+        ),
+        Entry(
+            Categories.HEALTH,
+            listOf(
+                "PHARMACY", "PHARMACIE", "PHARMA", "CLINIC", "CLINIQUE", "HOSPITAL", "HOPITAL", "POLYCLINIC",
+                "POLYCLINIQUE", "DENTAL", "DENTIST", "MEDICAL", "HEALTH", "HEALTHCARE", "LABORATORY", "LABORATOIRE",
+                "OPTICAL", "OPTIQUE", "DOCTOR", "KING FAISAL", "CHUK",
+            ),
+        ),
+        Entry(
+            Categories.EDUCATION,
+            listOf(
+                "SCHOOL", "SCHOOLS", "ECOLE", "ACADEMY", "ACADEMIE", "UNIVERSITY", "UNIVERSITE", "COLLEGE", "INSTITUTE",
+                "INSTITUT", "TRAINING", "BOOKSHOP", "LIBRAIRIE", "BOOKS", "TUITION", "NURSERY", "KINDERGARTEN", "LYCEE",
+                "COURSERA", "UDEMY",
+            ),
+        ),
+        Entry(
+            Categories.PERSONAL_CARE,
+            listOf(
+                "SALON", "BARBER", "BARBERSHOP", "BEAUTY", "SPA", "COSMETICS", "COSMETIQUE", "GYM", "FITNESS",
+                "WELLNESS", "MASSAGE", "NAILS",
+            ),
+        ),
+        Entry(
+            Categories.ENTERTAINMENT,
+            listOf(
+                "CINEMA", "MOVIES", "GAMES", "GAMING", "BET", "BETTING", "BETPAWA", "SPORTYBET", "CASINO", "LOTTO",
+                "LOTTERY", "CLUB", "NIGHTCLUB", "EVENT", "EVENTS", "TICKET", "TICKETS", "CONCERT", "ZOO", "MUSEUM",
+                "PLAYSTATION", "STEAM",
+            ),
+        ),
+        Entry(
+            Categories.INSURANCE,
+            listOf(
+                "INSURANCE", "ASSURANCE", "ASSURANCES", "SANLAM", "RADIANT", "BRITAM", "SONARWA", "MUA", "MUTUELLE",
+                "RSSB", "OLD MUTUAL",
+            ),
+        ),
+        Entry(
+            Categories.TAXES_GOV,
+            listOf(
+                "IREMBO", "RRA", "REVENUE AUTHORITY", "TAX", "TAXES", "IMPOT", "GOVERNMENT", "MINISTRY", "DISTRICT",
+                "CITY OF KIGALI", "RURA", "NIDA", "PASSPORT", "IMMIGRATION", "POLICE", "COURT", "NOTARY",
+            ),
+        ),
+        Entry(
+            Categories.GIFTS,
+            listOf(
+                "CHURCH", "EGLISE", "PARISH", "PAROISSE", "MOSQUE", "DONATION", "DONATIONS", "CHARITY", "FOUNDATION",
+                "OFFERING", "TITHE", "WEDDING", "UBUKWE", "INKUNGA",
+            ),
+        ),
+        Entry(
+            Categories.HOME_RENT,
+            listOf(
+                "RENT", "LOYER", "RENTAL", "HOUSING", "REAL ESTATE", "ESTATE", "APARTMENT", "APARTMENTS", "PROPERTY",
+                "FURNITURE", "MEUBLES", "HARDWARE", "QUINCAILLERIE", "GAZ", "COOKING GAS", "LPG",
+            ),
+        ),
+        Entry(
+            Categories.SHOPPING,
+            listOf(
+                "BOUTIQUE", "SHOP", "SHOPS", "STORE", "STORES", "MALL", "FASHION", "CLOTHING", "CLOTHES", "SHOES",
+                "ELECTRONICS", "PHONES", "JUMIA", "AMAZON", "ALIEXPRESS", "SHEIN", "TEMU", "KIKUU", "IKEA",
+            ),
+        ),
+    )
+
+    private val credit = listOf(
+        Entry(Categories.SALARY, listOf("SALARY", "SALAIRE", "PAYROLL", "WAGES", "WAGE", "PAY", "STIPEND")),
+        Entry(Categories.REFUNDS, listOf("REFUND", "REVERSAL", "REVERSED", "CASHBACK")),
+        Entry(Categories.SAVINGS, listOf("BINANCE", "EJO HEZA", "SACCO")),
+    )
+
+    /** [text] must already be normalized (see [MatchKeys.normalize]). */
+    fun match(text: String, direction: Direction): Category? {
+        if (text.isBlank()) return null
+        val entries = if (direction == Direction.DEBIT) debit else credit
+        return entries.firstOrNull { it.regex.containsMatchIn(text) }?.category
+    }
+}

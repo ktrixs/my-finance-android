@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import app.myfinance.parser.Wallet
 import kotlinx.coroutines.flow.Flow
 
@@ -88,6 +89,15 @@ interface TransactionDao {
     @Query("UPDATE transactions SET status = 'VOID' WHERE id = :id")
     suspend fun markVoid(id: Long)
 
+    @Query("SELECT * FROM transactions WHERE status != 'VOID' ORDER BY occurred_at DESC, id DESC")
+    suspend fun allActive(): List<TransactionEntity>
+
+    @Query("UPDATE transactions SET category_key = :categoryKey WHERE id = :id")
+    suspend fun setCategory(id: Long, categoryKey: String?)
+
+    @Query("UPDATE transactions SET note = :note WHERE id = :id")
+    suspend fun setNote(id: Long, note: String?)
+
     @Query("SELECT COUNT(*) FROM transactions")
     suspend fun count(): Int
 }
@@ -105,4 +115,34 @@ interface ReviewItemDao {
 
     @Query("DELETE FROM review_items WHERE id = :id")
     suspend fun delete(id: Long)
+}
+
+@Dao
+interface CategoryRuleDao {
+    @Query("SELECT * FROM category_rules ORDER BY label COLLATE NOCASE")
+    fun observeAll(): Flow<List<CategoryRuleEntity>>
+
+    @Query("SELECT * FROM category_rules")
+    suspend fun all(): List<CategoryRuleEntity>
+
+    @Upsert
+    suspend fun upsert(rule: CategoryRuleEntity)
+
+    @Query("DELETE FROM category_rules WHERE match_key = :matchKey")
+    suspend fun delete(matchKey: String)
+}
+
+@Dao
+interface BudgetDao {
+    @Query("SELECT * FROM budgets ORDER BY created_at")
+    fun observeAll(): Flow<List<BudgetEntity>>
+
+    @Query("SELECT * FROM budgets ORDER BY created_at")
+    suspend fun all(): List<BudgetEntity>
+
+    @Upsert
+    suspend fun upsert(budget: BudgetEntity)
+
+    @Query("DELETE FROM budgets WHERE category_key = :categoryKey")
+    suspend fun delete(categoryKey: String)
 }
