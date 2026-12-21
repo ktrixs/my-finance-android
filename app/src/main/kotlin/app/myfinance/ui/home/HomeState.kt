@@ -13,6 +13,7 @@ import app.myfinance.insights.Comparison
 import app.myfinance.insights.Insight
 import app.myfinance.insights.InsightWriter
 import app.myfinance.insights.MonthSummary
+import app.myfinance.insights.OverdraftState
 import app.myfinance.insights.RecurringDetector
 import app.myfinance.insights.RecurringPayment
 import app.myfinance.parser.Wallet
@@ -24,16 +25,39 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 
+/** What tapping a card on Home does. */
+enum class CardAction { NONE, CONNECT_BANK }
+
 /** One account's card on Home. */
 data class WalletCardUi(
     val id: Long,
     val type: Wallet,
     val name: String,
-    /** The balance, or for the overdraft what is still available. Null when no alert has said yet. */
+    /** The balance; for the overdraft what is owed (negative) or available. Null when no alert has said yet. */
     val amountMinor: Long?,
     val currency: String,
     val note: String,
+    /** Words shown instead of an amount ("Nothing owed"). */
+    val headline: String? = null,
+    val action: CardAction = CardAction.NONE,
 )
+
+/** Whether the app can read I&M's alert emails, as Settings has it. */
+data class BankLink(val email: String?, val lastSyncMs: Long?, val error: String?) {
+    companion object {
+        val NONE = BankLink(null, null, null)
+    }
+}
+
+/** Why the bank balance is missing, when it is. */
+sealed interface BankNotice {
+    data object NotConnected : BankNotice
+
+    data class Failed(val message: String) : BankNotice
+}
+
+/** The loans card: what friends owe you and what you owe. */
+data class LoansCardUi(val owedToYouMinor: Long, val youOweMinor: Long, val people: Int)
 
 data class HomeUiState(
     val loading: Boolean = true,
@@ -44,6 +68,8 @@ data class HomeUiState(
     /** The RWF total at the end of each of the last 30 days. */
     val trend: List<Long?> = emptyList(),
     val wallets: List<WalletCardUi> = emptyList(),
+    val bankNotice: BankNotice? = null,
+    val loans: LoansCardUi? = null,
     val reviewCount: Int = 0,
     val momoShown: Boolean = false,
     val binanceShown: Boolean = false,
@@ -70,18 +96,35 @@ object HomeStateBuilder {
         today: LocalDate,
         hideAmounts: Boolean = false,
         zone: ZoneId = ZoneId.systemDefault(),
+        bank: BankLink,
     ): HomeUiState {
-        val wallets = summaries.map { card(it, today, zone) }
+        val overdraft = ledger.overdraft
+        val loans = ledger.loans
+        val money: (Long) -> String = { if (hideAmounts) "•••" else Money.format(it, CURRENCY) }
+        val wallets = summaries.map { card(it, overdraft, bank, money, today, zone) }
+        val loansCard = LoansCardUi(loans.owedToYou(CURRENCY), loans.youOwe(CURRENCY), loans.open.count { it.currency == CURRENCY })
+            .takeIf { it.people > 0 }
+
         val counted = summaries.filter {
             it.wallet.currency == CURRENCY && it.wallet.type != Wallet.MOMO_ADVANCE && it.wallet.type != Wallet.BINANCE &&
                 it.balanceMinor != null
         }
-        val total = counted.takeIf { it.isNotEmpty() }?.sumOf { it.balanceMinor!! }
+        // MoMo shows a balance of 0 while the overdraft is in use: what is owed comes off the total.
+        val owed = overdraft.owedMinor.takeIf { summaries.any { it.wallet.type == Wallet.MOMO_ADVANCE } } ?: 0L
+        val total = counted.takeIf { it.isNotEmpty() }?.sumOf { it.balanceMinor!! }?.minus(owed)
         val latest = counted.mapNotNull { it.balanceAt }.maxOrNull()
+        val bankMissing = summaries.any { it.wallet.type == Wallet.IM_BANK && it.balanceMinor == null }
         val totalNote = when {
             counted.isEmpty() -> "Shows once a MoMo SMS or bank alert states a balance"
             else -> counted.joinToString(" + ") { shortName(it.wallet.type) } +
-                (latest?.let { " · " + asOf(it, today, zone) } ?: "")
+                (if (owed > 0) " − overdraft" else "") +
+                (if (bankMissing) " · I&M not in yet" else latest?.let { " · " + asOf(it, today, zone) } ?: "")
+        }
+        val bankNotice = when {
+            summaries.none { it.wallet.type == Wallet.IM_BANK } -> null
+            bank.email == null -> BankNotice.NotConnected
+            bank.error != null -> BankNotice.Failed(bank.error)
+            else -> null
         }
 
         val categorized = ledger.categorized
@@ -97,6 +140,8 @@ object HomeStateBuilder {
             totalNote = totalNote,
             trend = BalanceHistory.daily(ledger.balances, today.minusDays(29), today),
             wallets = wallets,
+            bankNotice = bankNotice,
+            loans = loansCard,
             reviewCount = reviewCount,
             momoShown = summaries.any { it.wallet.type == Wallet.MOMO },
             binanceShown = summaries.any { it.wallet.type == Wallet.BINANCE },
@@ -112,17 +157,43 @@ object HomeStateBuilder {
         )
     }
 
-    private fun card(summary: WalletSummary, today: LocalDate, zone: ZoneId): WalletCardUi {
+    private fun card(
+        summary: WalletSummary,
+        overdraft: OverdraftState,
+        bank: BankLink,
+        money: (Long) -> String,
+        today: LocalDate,
+        zone: ZoneId,
+    ): WalletCardUi {
         val wallet = summary.wallet
-        val (amount, note) = when {
-            wallet.type == Wallet.MOMO_ADVANCE -> summary.overdraftAvailableMinor to
-                (summary.overdraftAt?.let { "Available · " + asOf(it, today, zone) } ?: "Not used yet")
-            wallet.type == Wallet.BINANCE -> (summary.trackedMinor ?: 0L) to "From your entries"
-            summary.balanceMinor != null -> summary.balanceMinor to asOf(summary.balanceAt ?: 0, today, zone).replaceFirstChar { it.uppercase() }
-            else -> null to "No alerts yet"
+        val base = WalletCardUi(wallet.id, wallet.type, wallet.displayName, null, wallet.currency, "")
+        return when {
+            wallet.type == Wallet.MOMO_ADVANCE -> overdraftCard(base.copy(name = "Overdraft"), overdraft, money)
+            wallet.type == Wallet.BINANCE -> base.copy(amountMinor = summary.trackedMinor ?: 0L, note = "From your entries")
+            summary.balanceMinor != null ->
+                base.copy(amountMinor = summary.balanceMinor, note = asOf(summary.balanceAt ?: 0, today, zone).replaceFirstChar { it.uppercase() })
+            wallet.type == Wallet.IM_BANK -> when {
+                bank.email == null -> base.copy(headline = "Not connected", note = "Tap to connect Gmail", action = CardAction.CONNECT_BANK)
+                bank.error != null -> base.copy(headline = "Can't read", note = "Gmail sign-in failed", action = CardAction.CONNECT_BANK)
+                bank.lastSyncMs == null -> base.copy(note = "Checking your Gmail…")
+                else -> base.copy(note = "No I&M alerts found yet", action = CardAction.CONNECT_BANK)
+            }
+            else -> base.copy(note = "No alerts yet")
         }
-        val name = if (wallet.type == Wallet.MOMO_ADVANCE) "Overdraft" else wallet.displayName
-        return WalletCardUi(wallet.id, wallet.type, name, amount, wallet.currency, note)
+    }
+
+    /** What is owed comes first; what is still available goes underneath. */
+    private fun overdraftCard(base: WalletCardUi, state: OverdraftState, money: (Long) -> String): WalletCardUi {
+        val available = state.availableMinor?.let(money)
+        return when {
+            !state.used -> base.copy(headline = "Not used", note = "Nothing owed")
+            state.owedMinor > 0 -> base.copy(
+                amountMinor = -state.owedMinor,
+                note = available?.let { "Owed · $it left" } ?: "Owed · repaid from new money",
+            )
+            available != null -> base.copy(headline = "Nothing owed", note = "$available available")
+            else -> base.copy(headline = "Nothing owed", note = "All paid back")
+        }
     }
 
     private fun shortName(type: Wallet) = when (type) {

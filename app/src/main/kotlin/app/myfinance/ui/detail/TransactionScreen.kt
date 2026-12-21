@@ -1,7 +1,11 @@
 package app.myfinance.ui.detail
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,13 +14,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.background
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -51,7 +53,9 @@ import app.myfinance.data.db.WalletEntity
 import app.myfinance.insights.Category
 import app.myfinance.insights.CategoryType
 import app.myfinance.insights.Hue
+import app.myfinance.insights.LoanAccount
 import app.myfinance.parser.Direction
+import app.myfinance.parser.Template
 import app.myfinance.ui.Format
 import app.myfinance.ui.TxText
 import app.myfinance.ui.components.AmountText
@@ -59,6 +63,7 @@ import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.CategoryPickerSheet
+import app.myfinance.ui.components.ChoicePill
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.LabelValueRow
 import app.myfinance.ui.components.ScreenPadding
@@ -67,16 +72,24 @@ import app.myfinance.ui.components.sourceText
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.LocalDate
+import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import javax.inject.Inject
 
 /** A transaction, its account, and (for accounts you show) the category it ended up in. */
-data class TransactionDetail(val tx: TransactionEntity, val wallet: WalletEntity?, val row: LedgerRow?)
+data class TransactionDetail(
+    val tx: TransactionEntity,
+    val wallet: WalletEntity?,
+    val row: LedgerRow?,
+    /** For a loan: everything with that person. */
+    val loan: LoanAccount? = null,
+    /** People you have loans with, to pick from when naming who a loan is with. */
+    val loanPeople: List<String> = emptyList(),
+)
 
 @HiltViewModel
 class TransactionViewModel @Inject constructor(
@@ -87,7 +100,15 @@ class TransactionViewModel @Inject constructor(
     private val id: Long = checkNotNull(savedState.get<Long>("id"))
 
     val detail: StateFlow<TransactionDetail?> = combine(ledger.transaction(id), ledger.wallets, analytics.ledger) { tx, wallets, book ->
-        tx?.let { TransactionDetail(it, wallets.firstOrNull { w -> w.id == it.walletId }, book?.rows?.firstOrNull { r -> r.id == it.id }) }
+        tx?.let {
+            TransactionDetail(
+                tx = it,
+                wallet = wallets.firstOrNull { w -> w.id == it.walletId },
+                row = book?.rows?.firstOrNull { r -> r.id == it.id },
+                loan = book?.loans?.accountFor(it.id),
+                loanPeople = book?.loans?.accounts.orEmpty().sortedByDescending { a -> a.lastAt }.map { a -> a.name }.distinct(),
+            )
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun setCategory(category: Category, everyTime: Boolean) {
@@ -99,6 +120,10 @@ class TransactionViewModel @Inject constructor(
         viewModelScope.launch { analytics.setNote(id, note) }
     }
 
+    fun setLoanWith(name: String?) {
+        viewModelScope.launch { analytics.setLoanWith(id, name) }
+    }
+
     fun remove(onDone: () -> Unit) {
         viewModelScope.launch {
             ledger.remove(id)
@@ -108,9 +133,17 @@ class TransactionViewModel @Inject constructor(
 }
 
 @Composable
-fun TransactionScreen(onBack: () -> Unit, viewModel: TransactionViewModel = hiltViewModel()) {
+fun TransactionScreen(onBack: () -> Unit, onOpenLoans: () -> Unit, viewModel: TransactionViewModel = hiltViewModel()) {
     val detail by viewModel.detail.collectAsStateWithLifecycle()
-    TransactionContent(detail, onBack, viewModel::setCategory, viewModel::setNote, onRemove = { viewModel.remove(onBack) })
+    TransactionContent(
+        detail,
+        onBack,
+        viewModel::setCategory,
+        viewModel::setNote,
+        onRemove = { viewModel.remove(onBack) },
+        onLoanWith = viewModel::setLoanWith,
+        onOpenLoans = onOpenLoans,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -121,11 +154,14 @@ fun TransactionContent(
     onCategory: (Category, Boolean) -> Unit = { _, _ -> },
     onNote: (String) -> Unit = {},
     onRemove: () -> Unit = {},
+    onLoanWith: (String?) -> Unit = {},
+    onOpenLoans: () -> Unit = {},
     today: LocalDate = LocalDate.now(),
 ) {
     var confirmRemove by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf(false) }
+    var namingLoan by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -158,7 +194,8 @@ fun TransactionContent(
                     signed = true,
                     currencyScale = 0.5f,
                     color = when {
-                        category?.type == CategoryType.TRANSFER -> MaterialTheme.colorScheme.onSurfaceVariant
+                        category?.type == CategoryType.TRANSFER || category?.type == CategoryType.LOAN ->
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         moneyIn -> AppTheme.colors.moneyIn
                         else -> MaterialTheme.colorScheme.onSurface
                     },
@@ -199,6 +236,10 @@ fun TransactionContent(
                 }
             }
 
+            if (category?.type == CategoryType.LOAN && row != null) {
+                LoanCard(current.loan, row.categorized.txn.id, onOpenLoans = onOpenLoans, onRename = { namingLoan = true })
+            }
+
             AppCard(onClick = { editingNote = true }, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     HueAvatar(AppIcons.EditNote, Hue.GRAY, size = 40.dp)
@@ -220,7 +261,7 @@ fun TransactionContent(
                         val fields = buildList {
                             add("Account" to current.wallet?.displayName)
                             add("When" to Format.dateTime(tx.occurredAt, tx.utcOffsetSeconds))
-                            add("Kind" to TxText.kind(tx.kind))
+                            add("Kind" to if (category?.type == CategoryType.LOAN) "Loan" else TxText.kind(tx.kind))
                             if (tx.feeMinor > 0) add("Fee" to Money.format(tx.feeMinor, tx.currency))
                             tx.balanceAfterMinor?.let { add("Balance after" to Money.format(it, tx.currency)) }
                             tx.overdraftAvailableMinor?.let { add("Overdraft still available" to Money.format(it, tx.currency)) }
@@ -252,8 +293,26 @@ fun TransactionContent(
                 onPick = { picked, everyTime ->
                     picking = false
                     onCategory(picked, everyTime)
+                    // Cash handed over, or a message that names no one: ask who the loan is with.
+                    if (picked.type == CategoryType.LOAN && tx.loanWith == null &&
+                        (tx.template == Template.MOMO_CASH_OUT || TxText.payee(tx) == null)
+                    ) {
+                        namingLoan = true
+                    }
                 },
                 onDismiss = { picking = false },
+            )
+        }
+        if (namingLoan) {
+            LoanPersonDialog(
+                current = tx.loanWith ?: current.loan?.name?.takeIf { tx.template != Template.MOMO_CASH_OUT }.orEmpty(),
+                payee = TxText.payee(tx)?.takeIf { tx.template != Template.MOMO_CASH_OUT },
+                people = current.loanPeople,
+                onDismiss = { namingLoan = false },
+                onSave = {
+                    namingLoan = false
+                    onLoanWith(it)
+                },
             )
         }
         if (editingNote) {
@@ -296,6 +355,75 @@ private fun NoteDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
             )
         },
         confirmButton = { TextButton(onClick = { onSave(text) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Who a loan is with and where it stands. */
+@Composable
+private fun LoanCard(loan: LoanAccount?, txnId: Long, onOpenLoans: () -> Unit, onRename: () -> Unit) {
+    val entry = loan?.entries?.firstOrNull { it.txnId == txnId }
+    AppCard(onClick = onOpenLoans, contentPadding = PaddingValues(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HueAvatar(AppIcons.Person, Hue.GREEN, size = 40.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Loan with", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(loan?.name ?: "Someone", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    when {
+                        loan == null -> ""
+                        loan.balanceMinor > 0 -> "Owes you ${moneyText(loan.balanceMinor, loan.currency)} now"
+                        loan.balanceMinor < 0 -> "You owe ${moneyText(-loan.balanceMinor, loan.currency)} now"
+                        else -> "All paid back"
+                    } + if (entry?.matched == true) " · matched by the app" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onRename) {
+                Icon(AppIcons.Edit, contentDescription = "Change who this loan is with", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
+/** Names the person a loan is with: one of your loan people, the payee, or someone typed in. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LoanPersonDialog(current: String, payee: String?, people: List<String>, onDismiss: () -> Unit, onSave: (String?) -> Unit) {
+    var text by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Who is this loan with?") },
+        text = {
+            Column {
+                Text(
+                    "Their payments back are matched by this name.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.take(60) },
+                    placeholder = { Text("Name, as MoMo shows it") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                val suggestions = (listOfNotNull(payee) + people).distinct().filter { it != text }.take(6)
+                if (suggestions.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        suggestions.forEach { name -> ChoicePill(name, selected = false, onClick = { text = name }) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(text.trim().takeIf { it.isNotEmpty() && it != payee }) }) { Text("Save") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

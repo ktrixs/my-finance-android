@@ -98,6 +98,9 @@ interface TransactionDao {
     @Query("UPDATE transactions SET note = :note WHERE id = :id")
     suspend fun setNote(id: Long, note: String?)
 
+    @Query("UPDATE transactions SET loan_with = :name WHERE id = :id")
+    suspend fun setLoanWith(id: Long, name: String?)
+
     @Query("SELECT COUNT(*) FROM transactions")
     suspend fun count(): Int
 }
@@ -145,4 +148,19 @@ interface BudgetDao {
 
     @Query("DELETE FROM budgets WHERE category_key = :categoryKey")
     suspend fun delete(categoryKey: String)
+}
+
+@Dao
+interface LoanSettlementDao {
+    @Query("SELECT * FROM loan_settlements ORDER BY settled_at")
+    fun observeAll(): Flow<List<LoanSettlementEntity>>
+
+    @Query("SELECT * FROM loan_settlements ORDER BY settled_at")
+    suspend fun all(): List<LoanSettlementEntity>
+
+    @Insert
+    suspend fun insert(settlement: LoanSettlementEntity): Long
+
+    @Query("DELETE FROM loan_settlements WHERE id = :id")
+    suspend fun delete(id: Long)
 }

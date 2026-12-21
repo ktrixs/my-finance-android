@@ -1,7 +1,10 @@
 package app.myfinance.insights
 
-/** What a category counts as in totals. Transfers count as neither spending nor income. */
-enum class CategoryType { SPENDING, INCOME, TRANSFER }
+/**
+ * What a category counts as in totals. Transfers count as neither spending nor income, and so do
+ * loans: money lent comes back, money borrowed goes back, and the app keeps count per person.
+ */
+enum class CategoryType { SPENDING, INCOME, TRANSFER, LOAN }
 
 /** The colour family of a category's icon. The app picks the light and dark shades. */
 enum class Hue { BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN, VIOLET, RED, GRAY }
@@ -49,12 +52,16 @@ object Categories {
     val TRANSFERS = Category("transfers", "Between my accounts", CategoryType.TRANSFER, Hue.BLUE)
     val SAVINGS = Category("savings", "Savings & crypto", CategoryType.TRANSFER, Hue.AQUA)
 
+    /** Money lent to or borrowed from someone, and paid back either way. */
+    val LOANS = Category("loans", "Loans", CategoryType.LOAN, Hue.GREEN)
+
     val all: List<Category> = listOf(
         GROCERIES, EATING_OUT, TRANSPORT, AIRTIME_DATA, UTILITIES, TV_SUBSCRIPTIONS, HOME_RENT, SHOPPING,
         CARD_PAYMENTS, ONLINE_PAYMENTS, HEALTH, PERSONAL_CARE, EDUCATION, ENTERTAINMENT, SENT_PEOPLE, GIFTS,
         INSURANCE, TAXES_GOV, CASH, FEES, OTHER,
         SALARY, FROM_PEOPLE, REFUNDS, OTHER_INCOME,
         TRANSFERS, SAVINGS,
+        LOANS,
     )
 
     private val byKey = all.associateBy { it.key }

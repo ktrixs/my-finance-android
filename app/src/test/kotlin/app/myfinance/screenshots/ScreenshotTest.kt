@@ -13,6 +13,8 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
+import app.myfinance.parser.Direction
+import app.myfinance.parser.Wallet
 import app.myfinance.ui.activity.ActivityContent
 import app.myfinance.ui.activity.ActivityStateBuilder
 import app.myfinance.ui.activity.FlowFilter
@@ -23,25 +25,29 @@ import app.myfinance.ui.category.CategoryContent
 import app.myfinance.ui.category.CategoryStateBuilder
 import app.myfinance.ui.detail.TransactionContent
 import app.myfinance.ui.detail.TransactionDetail
+import app.myfinance.ui.home.BankLink
 import app.myfinance.ui.home.HomeActions
 import app.myfinance.ui.home.HomeContent
 import app.myfinance.ui.home.HomeStateBuilder
 import app.myfinance.ui.insights.InsightsContent
 import app.myfinance.ui.insights.InsightsStateBuilder
+import app.myfinance.ui.loans.LoansContent
+import app.myfinance.ui.loans.LoansStateBuilder
+import app.myfinance.ui.loans.LoansUiState
 import app.myfinance.ui.rules.RulesContent
 import app.myfinance.ui.rules.RulesStateBuilder
 import app.myfinance.ui.sort.SortContent
 import app.myfinance.ui.sort.SortStateBuilder
 import app.myfinance.ui.theme.MyFinanceTheme
+import java.io.File
+import java.time.LocalTime
+import java.time.YearMonth
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.time.LocalTime
-import java.time.YearMonth
 
 /**
  * Renders each screen with made-up data. Every test checks the screen composes without crashing; with
@@ -72,7 +78,9 @@ class ScreenshotTest {
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun homeState() = HomeStateBuilder.build(data.summaries, data.ledger, data.budgets, 0, data.today, zone = data.offset)
+    private val bankConnected = BankLink("sample.owner@example.com", lastSyncMs = 0, error = null)
+
+    private fun homeState() = HomeStateBuilder.build(data.summaries, data.ledger, data.budgets, 0, data.today, zone = data.offset, bank = bankConnected)
 
     @Test fun home() = shoot("01-home") { HomeContent(homeState(), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30)) }
 
@@ -82,6 +90,13 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = TALL)
     fun homeFull() = shoot("01-home-full") { HomeContent(homeState(), momoAlertsOff = true, actions = HomeActions(), now = LocalTime.of(18, 30)) }
+
+    /** Before the Gmail that gets I&M's alerts is connected. */
+    @Test fun homeBankNotConnected() = shoot("01-home-bank-not-connected") {
+        val summaries = data.summaries.map { if (it.wallet.type == Wallet.IM_BANK) it.copy(balanceMinor = null, balanceAt = null) else it }
+        val state = HomeStateBuilder.build(summaries, data.ledger, data.budgets, 0, data.today, zone = data.offset, bank = BankLink.NONE)
+        HomeContent(state, momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(12, 57))
+    }
 
     private fun insightsState() = InsightsStateBuilder.build(data.ledger, data.budgets, december, "RWF", data.today)
 
@@ -132,6 +147,21 @@ class ScreenshotTest {
         val row = data.ledger.rows.first { it.entity.counterparty == "ERIC HABIMANA" }
         TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
     }
+
+    @Test fun transactionLoan() = shoot("06-transaction-loan") {
+        val row = data.ledger.rows.first { it.entity.counterparty == "PATRICK NSHUTI" && it.categorized.category.key == "loans" && it.entity.direction == Direction.DEBIT }
+        val loans = data.ledger.loans
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, loans.accountFor(row.id), loans.accounts.map { it.name }), today = data.today)
+    }
+
+    private fun loansState() = LoansStateBuilder.build(data.ledger)
+
+    @Test @Config(qualifiers = TALL)
+    fun loans() = shoot("09-loans") { LoansContent(loansState(), expandedKeys = setOf("n:PATRICK NSHUTI")) }
+
+    @Test fun loansDark() = shoot("09-loans-dark", dark = true) { LoansContent(loansState()) }
+
+    @Test fun loansEmpty() = shoot("09-loans-empty") { LoansContent(LoansUiState(loading = false)) }
 
     @Test fun sort() = shoot("07-sort") { SortContent(SortStateBuilder.build(data.ledger)) }
 

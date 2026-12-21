@@ -44,19 +44,20 @@ import app.myfinance.ui.home.HomeActions
 import app.myfinance.ui.home.HomeScreen
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.insights.InsightsScreen
+import app.myfinance.ui.loans.LoansScreen
 import app.myfinance.ui.review.ReviewScreen
 import app.myfinance.ui.rules.RulesScreen
 import app.myfinance.ui.settings.SettingsScreen
 import app.myfinance.ui.sort.SortScreen
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.YearMonth
+import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.YearMonth
-import javax.inject.Inject
 
 object Routes {
     const val HOME = "home"
@@ -70,6 +71,7 @@ object Routes {
     const val REVIEW = "review"
     const val SORT = "sort"
     const val RULES = "rules"
+    const val LOANS = "loans"
 
     fun transaction(id: Long) = "tx/$id"
 
@@ -165,6 +167,7 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                             onOpenActivity = { nav.openTab(Routes.ACTIVITY) },
                             onOpenBudgets = { nav.openTab(Routes.BUDGETS) },
                             onOpenSort = { nav.navigate(Routes.SORT) },
+                            onOpenLoans = { nav.navigate(Routes.LOANS) },
                         ),
                     )
                 }
@@ -179,13 +182,14 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                         onOpenCategory = { key, month, currency -> nav.navigate(Routes.category(key, month, currency)) },
                         onOpenSort = { nav.navigate(Routes.SORT) },
                         onOpenBudgets = { nav.openTab(Routes.BUDGETS) },
+                        onOpenLoans = { nav.navigate(Routes.LOANS) },
                     )
                 }
                 composable(Routes.BUDGETS) {
                     BudgetsScreen()
                 }
                 composable(Routes.TRANSACTION, arguments = listOf(navArgument("id") { type = NavType.LongType })) {
-                    TransactionScreen(onBack = { nav.popBackStack() })
+                    TransactionScreen(onBack = { nav.popBackStack() }, onOpenLoans = { nav.navigate(Routes.LOANS) })
                 }
                 composable(
                     Routes.CATEGORY,
@@ -213,6 +217,7 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                         onOpenReview = { nav.navigate(Routes.REVIEW) },
                         onOpenRules = { nav.navigate(Routes.RULES) },
                         onOpenSort = { nav.navigate(Routes.SORT) },
+                        onOpenLoans = { nav.navigate(Routes.LOANS) },
                     )
                 }
                 composable(Routes.REVIEW) {
@@ -223,6 +228,9 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                 }
                 composable(Routes.RULES) {
                     RulesScreen(onBack = { nav.popBackStack() })
+                }
+                composable(Routes.LOANS) {
+                    LoansScreen(onBack = { nav.popBackStack() }, onOpenTransaction = { nav.navigate(Routes.transaction(it)) })
                 }
             }
         }

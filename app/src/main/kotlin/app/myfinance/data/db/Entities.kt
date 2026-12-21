@@ -73,6 +73,8 @@ data class TransactionEntity(
     @ColumnInfo(name = "category_key") val categoryKey: String? = null,
     /** A note you wrote on it. */
     val note: String? = null,
+    /** For a loan: who it is with, when you named someone other than the payee. */
+    @ColumnInfo(name = "loan_with") val loanWith: String? = null,
 )
 
 /** "Every payment to this payee is <category>": made when you sort a transaction and keep the box ticked. */
@@ -98,6 +100,23 @@ data class BudgetEntity(
         const val ALL = "*"
     }
 }
+
+/**
+ * A loan cleared outside the accounts the app reads: paid back in cash, or forgiven. It moves that
+ * person's balance toward zero by [amountMinor].
+ */
+@Entity(tableName = "loan_settlements")
+data class LoanSettlementEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** The person, as the loan's transactions key them ("n:PATRICK NSHUTI"). */
+    @ColumnInfo(name = "person_key") val personKey: String,
+    @ColumnInfo(name = "person_name") val personName: String,
+    val currency: String,
+    @ColumnInfo(name = "amount_minor") val amountMinor: Long,
+    @ColumnInfo(name = "settled_at") val settledAt: Long,
+    @ColumnInfo(name = "utc_offset_seconds") val utcOffsetSeconds: Int,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
 
 /** An alert no layout matched. Kept (encrypted with the database) until you resolve it. */
 @Entity(tableName = "review_items", indices = [Index(value = ["fingerprint"], unique = true)])

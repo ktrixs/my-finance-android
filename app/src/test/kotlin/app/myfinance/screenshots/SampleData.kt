@@ -71,6 +71,8 @@ object SampleData {
             currency: String = "RWF",
             overdraftAvailable: Long? = null,
             note: String? = null,
+            categoryKey: String? = null,
+            loanWith: String? = null,
         ) {
             val delta = if (direction == Direction.CREDIT) amount else -(amount + fee)
             val balance = when (wallet) {
@@ -111,6 +113,8 @@ object SampleData {
                 token = null,
                 createdAt = 0,
                 note = note,
+                categoryKey = categoryKey,
+                loanWith = loanWith,
             )
         }
 
@@ -161,7 +165,11 @@ object SampleData {
             if (b.rnd(0, 34) == 0) b.pay(day, "Nova Shoes Store", b.round(b.rnd(18_000, 45_000), 1_000).toLong())
             if (b.rnd(0, 11) == 0) b.send(day, listOf("ALINE UWASE", "PATRICK NSHUTI", "GRACE INGABIRE")[b.rnd(0, 2)], b.round(b.rnd(5_000, 20_000), 1_000).toLong())
             if (d == 18) {
-                b.add(1, Direction.DEBIT, TxKind.EXPENSE, 40_000, b.at(day, 17, 40), Template.MOMO_CASH_OUT, counterparty = "JEAN KALISA", fee = 700)
+                val cashLoan = day.monthValue == 11
+                b.add(
+                    1, Direction.DEBIT, TxKind.EXPENSE, 40_000, b.at(day, 17, 40), Template.MOMO_CASH_OUT, counterparty = "JEAN KALISA", fee = 700,
+                    categoryKey = if (cashLoan) "loans" else null, loanWith = if (cashLoan) "David Manzi" else null,
+                )
             }
             if (d == 12 && day.monthValue % 2 == 0) {
                 b.add(1, Direction.CREDIT, TxKind.INCOME, 25_000, b.at(day), Template.MOMO_RECEIVED, counterparty = "PATRICK NSHUTI")
@@ -169,9 +177,28 @@ object SampleData {
             // Payees the app can't place, for "Sort your spending".
             if (day.monthValue >= 11 && (d == 9 || d == 19)) b.pay(day, "Kamaliza Trading", b.round(b.rnd(6_000, 15_000), 500).toLong())
             if (day.monthValue == 12 && (d == 6 || d == 16)) b.pay(day, "Inzozi Ltd", b.round(b.rnd(9_000, 22_000), 500).toLong())
-            // The overdraft, once, in December.
+            // The overdraft, once, in December, paid back by the next money in (limit 25,000).
             if (day == LocalDate.of(2026, 12, 14)) {
-                b.add(2, Direction.DEBIT, TxKind.INTERNAL_TRANSFER, 8_600, b.at(day, 19, 2), Template.MOMO_ADVANCE_USED, fee = 130, overdraftAvailable = 16_400)
+                b.add(2, Direction.DEBIT, TxKind.INTERNAL_TRANSFER, 8_600, b.at(day, 19, 2), Template.MOMO_ADVANCE_USED, fee = 130, overdraftAvailable = 16_270)
+            }
+            if (day == LocalDate.of(2026, 12, 15)) {
+                b.add(2, Direction.CREDIT, TxKind.INTERNAL_TRANSFER, 8_730, b.at(day, 8, 6), Template.MOMO_ADVANCE_REPAID)
+            }
+            // Loans: one paid back in September, one handed over in cash, one still open each way.
+            if (day == LocalDate.of(2026, 8, 22)) {
+                b.add(1, Direction.DEBIT, TxKind.EXPENSE, 15_000, b.at(day, 18, 10), Template.MOMO_P2P_SENT, counterparty = "ALINE UWASE", fee = 100, categoryKey = "loans")
+            }
+            if (day == LocalDate.of(2026, 9, 6)) {
+                b.add(1, Direction.CREDIT, TxKind.INCOME, 15_000, b.at(day, 12, 40), Template.MOMO_RECEIVED, counterparty = "ALINE UWASE")
+            }
+            if (day == LocalDate.of(2026, 11, 25)) {
+                b.add(1, Direction.CREDIT, TxKind.INCOME, 30_000, b.at(day, 9, 15), Template.MOMO_RECEIVED, counterparty = "GRACE INGABIRE", categoryKey = "loans")
+            }
+            if (day == LocalDate.of(2026, 12, 3)) {
+                b.add(1, Direction.DEBIT, TxKind.EXPENSE, 40_000, b.at(day, 20, 5), Template.MOMO_P2P_SENT, counterparty = "PATRICK NSHUTI", fee = 100, categoryKey = "loans")
+            }
+            if (day == LocalDate.of(2026, 12, 10)) {
+                b.add(1, Direction.DEBIT, TxKind.EXPENSE, 10_000, b.at(day, 13, 30), Template.MOMO_P2P_SENT, counterparty = "GRACE INGABIRE", fee = 100)
             }
             // Binance, typed in by hand.
             if (d == 10) {

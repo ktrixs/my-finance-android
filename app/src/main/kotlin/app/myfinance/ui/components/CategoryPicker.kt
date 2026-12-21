@@ -44,11 +44,13 @@ fun pickerSections(direction: Direction): List<Pair<String, List<Category>>> =
         listOf(
             "Spending" to Categories.of(CategoryType.SPENDING),
             "Not spending" to Categories.of(CategoryType.TRANSFER),
+            "Lent, or paying back" to Categories.of(CategoryType.LOAN),
         )
     } else {
         listOf(
             "Money in" to Categories.of(CategoryType.INCOME),
             "Not income" to Categories.of(CategoryType.TRANSFER),
+            "Borrowed, or paid back to you" to Categories.of(CategoryType.LOAN),
         )
     }
 
@@ -121,7 +123,9 @@ fun CategoryPickerSheet(
                     )
                 }
                 items(categories, key = { it.key }) { category ->
-                    CategoryTile(category, selected = category == current) { onPick(category, everyTime || forceEveryTime) }
+                    // A loan is one payment: what comes back is matched to it, so no rule for the person.
+                    val asRule = forceEveryTime || (everyTime && category.type != CategoryType.LOAN)
+                    CategoryTile(category, selected = category == current) { onPick(category, asRule) }
                 }
             }
         }

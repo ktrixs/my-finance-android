@@ -106,6 +106,7 @@ data class InsightsActions(
     val onOpenCategory: (key: String, month: YearMonth, currency: String) -> Unit = { _, _, _ -> },
     val onOpenSort: () -> Unit = {},
     val onOpenBudgets: () -> Unit = {},
+    val onOpenLoans: () -> Unit = {},
 )
 
 @Composable
@@ -113,12 +114,13 @@ fun InsightsScreen(
     onOpenCategory: (String, YearMonth, String) -> Unit,
     onOpenSort: () -> Unit,
     onOpenBudgets: () -> Unit,
+    onOpenLoans: () -> Unit,
     viewModel: InsightsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     InsightsContent(
         state,
-        InsightsActions(viewModel::setMonth, viewModel::setCurrency, onOpenCategory, onOpenSort, onOpenBudgets),
+        InsightsActions(viewModel::setMonth, viewModel::setCurrency, onOpenCategory, onOpenSort, onOpenBudgets, onOpenLoans),
     )
 }
 
@@ -264,6 +266,30 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
 
             if (state.flows.any { it.incomeMinor > 0 || it.spentMinor > 0 }) {
                 item("flow") { CashFlowCard(state, Modifier.padding(horizontal = ScreenPadding)) }
+            }
+
+            state.loans?.let { loans ->
+                item("loans") {
+                    AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 14.dp), onClick = actions.onOpenLoans) {
+                        SectionHeader(
+                            "Loans",
+                            Modifier.padding(horizontal = 20.dp),
+                            subtitle = "Not counted as spending or income",
+                            action = "See all",
+                            onAction = actions.onOpenLoans,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        if (loans.lentMinor > 0) AmountLine("You lent", loans.lentMinor, currency)
+                        if (loans.paidYouBackMinor > 0) AmountLine("Paid back to you", loans.paidYouBackMinor, currency)
+                        if (loans.borrowedMinor > 0) AmountLine("You borrowed", loans.borrowedMinor, currency)
+                        if (loans.youPaidBackMinor > 0) AmountLine("You paid back", loans.youPaidBackMinor, currency)
+                        HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), color = colors.grid)
+                        if (loans.owedToYouNowMinor > 0 || loans.youOweNowMinor == 0L) {
+                            AmountLine("Owed to you now", loans.owedToYouNowMinor, currency, strong = true)
+                        }
+                        if (loans.youOweNowMinor > 0) AmountLine("You owe now", loans.youOweNowMinor, currency, strong = true)
+                    }
+                }
             }
 
             if (state.recurring.isNotEmpty()) {

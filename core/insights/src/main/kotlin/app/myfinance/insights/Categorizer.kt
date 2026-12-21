@@ -18,6 +18,9 @@ enum class CategorySource {
 
     /** The app had no good guess: it sits in "Other" until you sort it. */
     UNSORTED,
+
+    /** Money to or from someone you have an open loan with, small enough to be paying it back. */
+    LOAN,
 }
 
 data class Categorized(
@@ -53,7 +56,8 @@ class Categorizer(private val rules: Map<String, String> = emptyMap()) {
          * money received, so paying your landlord doesn't turn their transfers to you into rent.
          */
         fun fits(category: Category, txn: Txn): Boolean = when (category.type) {
-            CategoryType.TRANSFER -> true
+            // Loans run both ways: what you lend comes back, what you borrow goes back.
+            CategoryType.TRANSFER, CategoryType.LOAN -> true
             CategoryType.SPENDING -> txn.direction == Direction.DEBIT || txn.kind == TxKind.REFUND
             CategoryType.INCOME -> txn.direction == Direction.CREDIT
         }

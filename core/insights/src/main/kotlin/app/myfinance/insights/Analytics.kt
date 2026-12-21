@@ -75,7 +75,7 @@ object Analytics {
         return when (c.category.type) {
             CategoryType.SPENDING -> Effect(spent = signed, income = 0, fee = t.feeMinor)
             CategoryType.INCOME -> Effect(spent = 0, income = -signed, fee = t.feeMinor)
-            CategoryType.TRANSFER -> Effect(spent = 0, income = 0, fee = t.feeMinor)
+            CategoryType.TRANSFER, CategoryType.LOAN -> Effect(spent = 0, income = 0, fee = t.feeMinor)
         }
     }
 

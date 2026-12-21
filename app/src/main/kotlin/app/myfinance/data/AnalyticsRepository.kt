@@ -4,6 +4,8 @@ import app.myfinance.data.db.BudgetDao
 import app.myfinance.data.db.BudgetEntity
 import app.myfinance.data.db.CategoryRuleDao
 import app.myfinance.data.db.CategoryRuleEntity
+import app.myfinance.data.db.LoanSettlementDao
+import app.myfinance.data.db.LoanSettlementEntity
 import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletDao
@@ -13,7 +15,12 @@ import app.myfinance.insights.BalancePoint
 import app.myfinance.insights.Budget
 import app.myfinance.insights.Categorized
 import app.myfinance.insights.Categorizer
+import app.myfinance.insights.LoanBook
+import app.myfinance.insights.LoanSettlement
+import app.myfinance.insights.Loans
 import app.myfinance.insights.Names
+import app.myfinance.insights.OverdraftState
+import app.myfinance.insights.OverdraftTracker
 import app.myfinance.insights.Txn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +32,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -35,7 +43,14 @@ data class LedgerRow(val entity: TransactionEntity, val wallet: WalletEntity, va
 }
 
 /** Everything the app knows, categorized: what the insights, budgets and lists are built from. */
-data class Ledger(val rows: List<LedgerRow>, val balances: List<BalancePoint>) {
+data class Ledger(
+    val rows: List<LedgerRow>,
+    val balances: List<BalancePoint>,
+    /** Money lent and borrowed, person by person. */
+    val loans: LoanBook = LoanBook.EMPTY,
+    /** What is owed on MoMo's overdraft. */
+    val overdraft: OverdraftState = OverdraftState.NEVER_USED,
+) {
     val categorized: List<Categorized> by lazy { rows.map { it.categorized } }
 }
 
@@ -45,6 +60,7 @@ class AnalyticsRepository @Inject constructor(
     private val walletDao: WalletDao,
     private val ruleDao: CategoryRuleDao,
     private val budgetDao: BudgetDao,
+    private val settlementDao: LoanSettlementDao,
     @ApplicationScope scope: CoroutineScope,
 ) {
     /** Newest first. Null until the first read finishes. Wallets you hid are left out. */
@@ -52,7 +68,8 @@ class AnalyticsRepository @Inject constructor(
         transactionDao.observeAll(),
         walletDao.observeAll(),
         ruleDao.observeAll(),
-    ) { txs, wallets, rules -> build(txs, wallets, rules) }
+        settlementDao.observeAll(),
+    ) { txs, wallets, rules, settlements -> build(txs, wallets, rules, settlements) }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.WhileSubscribed(30_000), null)
 
@@ -61,7 +78,7 @@ class AnalyticsRepository @Inject constructor(
     val rules: Flow<List<CategoryRuleEntity>> = ruleDao.observeAll()
 
     /** A one-off read, for work done outside the screens (budget alerts). */
-    suspend fun snapshot(): Ledger = build(transactionDao.allActive(), walletDao.all(), ruleDao.all())
+    suspend fun snapshot(): Ledger = build(transactionDao.allActive(), walletDao.all(), ruleDao.all(), settlementDao.all())
 
     suspend fun budgetsNow(): List<Budget> = budgetDao.all().map(::toBudget)
 
@@ -88,6 +105,25 @@ class AnalyticsRepository @Inject constructor(
 
     suspend fun setNote(id: Long, note: String?) = transactionDao.setNote(id, note?.trim()?.ifEmpty { null })
 
+    /** Says who a loan is with, when it isn't the payee; null goes back to the payee. */
+    suspend fun setLoanWith(id: Long, name: String?) = transactionDao.setLoanWith(id, name?.trim()?.ifEmpty { null })
+
+    /** Records [amountMinor] of a loan with [personKey] as paid back in cash or forgiven. */
+    suspend fun settleLoan(personKey: String, name: String, currency: String, amountMinor: Long, at: OffsetDateTime = OffsetDateTime.now()): Long =
+        settlementDao.insert(
+            LoanSettlementEntity(
+                personKey = personKey,
+                personName = name,
+                currency = currency,
+                amountMinor = amountMinor,
+                settledAt = at.toInstant().toEpochMilli(),
+                utcOffsetSeconds = at.offset.totalSeconds,
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+
+    suspend fun removeSettlement(id: Long) = settlementDao.delete(id)
+
     suspend fun setBudget(categoryKey: String?, limitMinor: Long, nowMs: Long = System.currentTimeMillis()) =
         budgetDao.upsert(BudgetEntity(categoryKey ?: BudgetEntity.ALL, "RWF", limitMinor, nowMs))
 
@@ -100,20 +136,38 @@ class AnalyticsRepository @Inject constructor(
     )
 
     companion object {
-        fun build(txs: List<TransactionEntity>, wallets: List<WalletEntity>, rules: List<CategoryRuleEntity>): Ledger {
+        fun build(
+            txs: List<TransactionEntity>,
+            wallets: List<WalletEntity>,
+            rules: List<CategoryRuleEntity>,
+            settlements: List<LoanSettlementEntity> = emptyList(),
+        ): Ledger {
             val walletById = wallets.associateBy { it.id }
             val categorizer = Categorizer(rules.associate { it.matchKey to it.categoryKey })
-            val rows = txs.mapNotNull { e ->
+            val first = txs.mapNotNull { e ->
                 val wallet = walletById[e.walletId]?.takeIf { it.enabled } ?: return@mapNotNull null
                 LedgerRow(e, wallet, categorizer.categorize(toTxn(e, wallet)))
             }
+            // Loans may re-file repayments, so they are worked out before anything is added up.
+            val loans = Loans.build(first.map { it.categorized }, settlements.map(::toSettlement))
+            val rows = first.mapIndexed { i, row -> row.copy(categorized = loans.categorized[i]) }
             val balances = rows.mapNotNull { row ->
                 val balance = row.entity.balanceAfterMinor ?: return@mapNotNull null
                 if (row.entity.currency != "RWF") return@mapNotNull null
                 BalancePoint(row.wallet.id, row.categorized.txn.at, balance)
             }
-            return Ledger(rows, balances)
+            val overdraft = OverdraftTracker.state(rows.map { it.categorized.txn })
+            return Ledger(rows, balances, loans, overdraft)
         }
+
+        private fun toSettlement(e: LoanSettlementEntity) = LoanSettlement(
+            id = e.id,
+            personKey = e.personKey,
+            name = e.personName,
+            currency = e.currency,
+            amountMinor = e.amountMinor,
+            at = Instant.ofEpochMilli(e.settledAt).atOffset(ZoneOffset.ofTotalSeconds(e.utcOffsetSeconds)).toLocalDateTime(),
+        )
 
         fun toTxn(e: TransactionEntity, wallet: WalletEntity) = Txn(
             id = e.id,
@@ -131,6 +185,9 @@ class AnalyticsRepository @Inject constructor(
             description = e.description,
             categoryOverride = e.categoryKey,
             note = e.note,
+            balanceAfterMinor = e.balanceAfterMinor,
+            overdraftAvailableMinor = e.overdraftAvailableMinor,
+            loanWith = e.loanWith,
         )
     }
 }

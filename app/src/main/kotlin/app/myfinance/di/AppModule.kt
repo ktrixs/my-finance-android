@@ -5,6 +5,7 @@ import androidx.room.Room
 import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.db.BudgetDao
 import app.myfinance.data.db.CategoryRuleDao
+import app.myfinance.data.db.LoanSettlementDao
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.WalletDao
@@ -49,6 +50,9 @@ object AppModule {
 
     @Provides
     fun budgets(db: AppDatabase): BudgetDao = db.budgets()
+
+    @Provides
+    fun loanSettlements(db: AppDatabase): LoanSettlementDao = db.loanSettlements()
 
     @Provides
     @Singleton

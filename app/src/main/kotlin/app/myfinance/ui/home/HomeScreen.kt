@@ -45,6 +45,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.myfinance.insights.Hue
 import app.myfinance.insights.InsightKind
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
@@ -89,6 +90,7 @@ data class HomeActions(
     val onOpenActivity: () -> Unit = {},
     val onOpenBudgets: () -> Unit = {},
     val onOpenSort: () -> Unit = {},
+    val onOpenLoans: () -> Unit = {},
 )
 
 @Composable
@@ -144,7 +146,15 @@ fun HomeContent(state: HomeUiState, momoAlertsOff: Boolean, actions: HomeActions
                         contentPadding = PaddingValues(horizontal = ScreenPadding),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(state.wallets, key = { it.id }) { WalletCard(it) }
+                        items(state.wallets, key = { it.id }) { card ->
+                            WalletCard(
+                                card,
+                                onClick = when (card.action) {
+                                    CardAction.NONE -> null
+                                    CardAction.CONNECT_BANK -> actions.onOpenSettings
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -159,6 +169,34 @@ fun HomeContent(state: HomeUiState, momoAlertsOff: Boolean, actions: HomeActions
                         modifier = Modifier.padding(horizontal = ScreenPadding),
                     )
                 }
+            }
+            state.loans?.let { loans ->
+                item("loans") { LoansCard(loans, actions.onOpenLoans, Modifier.padding(horizontal = ScreenPadding)) }
+            }
+            when (val notice = state.bankNotice) {
+                BankNotice.NotConnected -> item("bank") {
+                    NoticeCard(
+                        title = "See your I&M balance here",
+                        text = "I&M emails an alert for every transaction. Connect the Gmail that receives them, " +
+                            "and your bank balance and payments show up here.",
+                        action = "Connect Gmail",
+                        onAction = actions.onOpenSettings,
+                        icon = AppIcons.AccountBalance,
+                        modifier = Modifier.padding(horizontal = ScreenPadding),
+                    )
+                }
+                is BankNotice.Failed -> item("bank") {
+                    NoticeCard(
+                        title = "Can't read your I&M emails",
+                        text = notice.message + " Check the app password in Settings.",
+                        action = "Open Settings",
+                        onAction = actions.onOpenSettings,
+                        icon = AppIcons.Error,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = ScreenPadding),
+                    )
+                }
+                null -> Unit
             }
             if (state.reviewCount > 0) {
                 item("review") {
@@ -315,15 +353,17 @@ private fun FlowPill(label: String, minor: Long, icon: androidx.compose.ui.graph
 }
 
 @Composable
-private fun WalletCard(card: WalletCardUi) {
-    AppCard(Modifier.width(172.dp), contentPadding = PaddingValues(16.dp)) {
+private fun WalletCard(card: WalletCardUi, onClick: (() -> Unit)?) {
+    AppCard(Modifier.width(172.dp), onClick = onClick, contentPadding = PaddingValues(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             HueAvatar(walletIcon(card.type), walletHue(card.type), size = 32.dp)
             Spacer(Modifier.width(10.dp))
             Text(card.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.height(12.dp))
-        if (card.amountMinor != null) {
+        if (card.headline != null) {
+            Text(card.headline, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else if (card.amountMinor != null) {
             AmountText(
                 card.amountMinor,
                 card.currency,
@@ -342,6 +382,35 @@ private fun WalletCard(card: WalletCardUi) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/** What friends owe you and what you owe them, from the loans you marked. */
+@Composable
+private fun LoansCard(card: LoansCardUi, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    AppCard(modifier, onClick = onClick, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HueAvatar(AppIcons.Handshake, Hue.GREEN, size = 40.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Loans", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    (if (card.people == 1) "1 person" else "${card.people} people") + " · not counted as spending",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                if (card.owedToYouMinor > 0) {
+                    Text("Owed to you", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    AmountText(card.owedToYouMinor, "RWF", style = MaterialTheme.typography.titleSmall, color = AppTheme.colors.moneyIn, tabular = true, currencyScale = 0.7f)
+                }
+                if (card.youOweMinor > 0) {
+                    Text("You owe", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    AmountText(card.youOweMinor, "RWF", style = MaterialTheme.typography.titleSmall, tabular = true, currencyScale = 0.7f)
+                }
+            }
+        }
     }
 }
 

@@ -48,6 +48,7 @@ fun categoryIcon(category: Category): ImageVector = when (category.key) {
     Categories.OTHER_INCOME.key -> AppIcons.AttachMoney
     Categories.TRANSFERS.key -> AppIcons.SwapHoriz
     Categories.SAVINGS.key -> AppIcons.Savings
+    Categories.LOANS.key -> AppIcons.Handshake
     else -> AppIcons.MoreHoriz
 }
 
@@ -88,4 +89,5 @@ fun sourceText(source: CategorySource, payee: String?): String = when (source) {
     CategorySource.RULE -> if (payee != null) "Your rule for $payee" else "Your rule"
     CategorySource.AUTO -> "Set automatically"
     CategorySource.UNSORTED -> "Not sorted yet"
+    CategorySource.LOAN -> "Matched to an open loan"
 }

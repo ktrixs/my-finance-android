@@ -29,6 +29,12 @@ data class Txn(
     /** The category you picked for this one transaction, if any. */
     val categoryOverride: String? = null,
     val note: String? = null,
+    /** The wallet's balance after this transaction, as the message stated it. */
+    val balanceAfterMinor: Long? = null,
+    /** For an overdraft use: what MoMoAdvance said is still available afterwards. */
+    val overdraftAvailableMinor: Long? = null,
+    /** Who a loan is with, when you named someone other than the payee (cash handed over, a repayment from a relative). */
+    val loanWith: String? = null,
 ) {
     val date: LocalDate get() = at.toLocalDate()
 }

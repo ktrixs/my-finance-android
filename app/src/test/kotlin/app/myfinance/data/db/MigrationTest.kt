@@ -28,7 +28,7 @@ class MigrationTest {
     private val context: Application = RuntimeEnvironment.getApplication()
 
     @Test
-    fun `an update from version 1 keeps wallets and transactions`() = runBlocking {
+    fun `an update from version 1 keeps wallets and transactions, and adds what later versions need`() = runBlocking {
         val name = "migration-test.db"
         context.deleteDatabase(name)
         val file = context.getDatabasePath(name).apply { parentFile?.mkdirs() }
@@ -75,6 +75,12 @@ class MigrationTest {
             assertEquals(1, room.budgets().all().size)
             room.transactions().setCategory(txs.single().id, "groceries")
             assertEquals("groceries", room.transactions().allActive().single().categoryKey)
+            // Version 3: loans.
+            assertNull(txs.single().loanWith)
+            room.transactions().setLoanWith(txs.single().id, "Sample Friend")
+            assertEquals("Sample Friend", room.transactions().allActive().single().loanWith)
+            room.loanSettlements().insert(LoanSettlementEntity(personKey = "n:SAMPLE FRIEND", personName = "Sample Friend", currency = "RWF", amountMinor = 5_000, settledAt = 0, utcOffsetSeconds = 7_200, createdAt = 0))
+            assertEquals(1, room.loanSettlements().all().size)
         } finally {
             room.close()
             context.deleteDatabase(name)

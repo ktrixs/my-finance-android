@@ -64,6 +64,7 @@ fun SettingsScreen(
     onOpenReview: () -> Unit,
     onOpenRules: () -> Unit,
     onOpenSort: () -> Unit,
+    onOpenLoans: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -106,6 +107,7 @@ fun SettingsScreen(
             SectionCard("Categories and budgets") {
                 LinkRow("Category rules", if (ruleCount == 1) "1 rule" else "$ruleCount rules", onOpenRules)
                 LinkRow("Sort unsorted spending", "Payees the app doesn't know yet", onOpenSort)
+                LinkRow("Loans", "Who owes you, and who you owe", onOpenLoans)
                 SwitchRow("Budget alerts", "A notification at 80% and when a budget runs out", current.budgetAlerts) { on ->
                     val needsPermission = on && Build.VERSION.SDK_INT >= 33 &&
                         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

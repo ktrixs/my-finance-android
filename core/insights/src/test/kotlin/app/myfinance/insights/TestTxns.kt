@@ -27,6 +27,9 @@ object TestTxns {
         currency: String = "RWF",
         override: String? = null,
         time: LocalTime = LocalTime.NOON,
+        balanceAfter: Long? = null,
+        overdraftAvailable: Long? = null,
+        loanWith: String? = null,
     ) = Txn(
         id = nextId++,
         wallet = wallet,
@@ -41,6 +44,9 @@ object TestTxns {
         counterparty = counterparty,
         description = description,
         categoryOverride = override,
+        balanceAfterMinor = balanceAfter,
+        overdraftAvailableMinor = overdraftAvailable,
+        loanWith = loanWith,
     )
 
     fun categorize(vararg txns: Txn, rules: Map<String, String> = emptyMap()): List<Categorized> =

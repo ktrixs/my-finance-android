@@ -6,6 +6,7 @@ import androidx.room.RoomDatabase
 
 /**
  * Version 2 adds categories (your pick per transaction, your rules per payee), notes and budgets.
+ * Version 3 adds loans: who a loan is with, and loans settled outside the app's accounts.
  * Every change so far only adds, so Room migrates from the schema files in app/schemas.
  */
 @Database(
@@ -15,10 +16,11 @@ import androidx.room.RoomDatabase
         ReviewItemEntity::class,
         CategoryRuleEntity::class,
         BudgetEntity::class,
+        LoanSettlementEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun wallets(): WalletDao
@@ -30,4 +32,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun categoryRules(): CategoryRuleDao
 
     abstract fun budgets(): BudgetDao
+
+    abstract fun loanSettlements(): LoanSettlementDao
 }

@@ -33,9 +33,9 @@ class HomeViewModel @Inject constructor(
         analytics.ledger.filterNotNull(),
         analytics.budgets,
         reviewItems.observeCount(),
-        settings.settings.map { it.hideAmounts }.distinctUntilChanged(),
-    ) { summaries, book, budgets, reviewCount, hide ->
-        HomeStateBuilder.build(summaries, book, budgets, reviewCount, LocalDate.now(), hideAmounts = hide)
+        settings.settings.map { it.hideAmounts to BankLink(it.imapEmail, it.imapLastSyncMs, it.imapLastError) }.distinctUntilChanged(),
+    ) { summaries, book, budgets, reviewCount, (hide, bank) ->
+        HomeStateBuilder.build(summaries, book, budgets, reviewCount, LocalDate.now(), hideAmounts = hide, bank = bank)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())

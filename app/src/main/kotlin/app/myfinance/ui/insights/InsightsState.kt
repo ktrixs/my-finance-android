@@ -9,12 +9,23 @@ import app.myfinance.insights.BudgetStatus
 import app.myfinance.insights.Comparison
 import app.myfinance.insights.Insight
 import app.myfinance.insights.InsightWriter
+import app.myfinance.insights.LoanStep
 import app.myfinance.insights.MonthFlow
 import app.myfinance.insights.MonthSummary
 import app.myfinance.insights.RecurringDetector
 import app.myfinance.insights.RecurringPayment
 import java.time.LocalDate
 import java.time.YearMonth
+
+/** Loans in the chosen month: kept out of spending and income, so shown on their own. */
+data class LoanMonthUi(
+    val lentMinor: Long,
+    val paidYouBackMinor: Long,
+    val borrowedMinor: Long,
+    val youPaidBackMinor: Long,
+    val owedToYouNowMinor: Long,
+    val youOweNowMinor: Long,
+)
 
 data class InsightsUiState(
     val loading: Boolean = true,
@@ -32,6 +43,7 @@ data class InsightsUiState(
     /** Regular payments, shown for the current month. */
     val recurring: List<RecurringPayment> = emptyList(),
     val recurringMonthlyMinor: Long = 0,
+    val loans: LoanMonthUi? = null,
 )
 
 object InsightsStateBuilder {
@@ -66,6 +78,23 @@ object InsightsStateBuilder {
             flows = Analytics.cashFlow(all, shownMonth, 6, chosen),
             recurring = recurring.sortedBy { it.nextDate },
             recurringMonthlyMinor = recurring.sumOf { it.monthlyMinor },
+            loans = loanMonth(ledger, shownMonth, chosen),
+        )
+    }
+
+    private fun loanMonth(ledger: Ledger, month: YearMonth, currency: String): LoanMonthUi? {
+        val steps = ledger.loans.accounts.filter { it.currency == currency }
+            .flatMap { it.entries }
+            .filter { YearMonth.from(it.at) == month }
+        if (steps.isEmpty()) return null
+        fun sum(step: LoanStep) = steps.filter { it.step == step }.sumOf { it.amountMinor }
+        return LoanMonthUi(
+            lentMinor = sum(LoanStep.LENT),
+            paidYouBackMinor = sum(LoanStep.PAID_YOU_BACK),
+            borrowedMinor = sum(LoanStep.BORROWED),
+            youPaidBackMinor = sum(LoanStep.YOU_PAID_BACK),
+            owedToYouNowMinor = ledger.loans.owedToYou(currency),
+            youOweNowMinor = ledger.loans.youOwe(currency),
         )
     }
 }
