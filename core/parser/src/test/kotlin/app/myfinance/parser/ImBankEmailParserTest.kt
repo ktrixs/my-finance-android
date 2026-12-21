@@ -30,11 +30,13 @@ class ImBankEmailParserTest {
         assertEquals(TxKind.EXPENSE, tx.kind)
         assertEquals(0, BigDecimal("25900").compareTo(tx.amount))
         assertEquals("RWF", tx.currency)
-        assertEquals("2004*****02", tx.accountMasked)
+        assertEquals("1234*****56", tx.accountMasked)
         assertEquals("2010 / 0269191", tx.externalId)
         assertEquals("IM_BANK:id:2010/0269191", tx.dedupKey)
         assertEquals("KIGALI HQ", tx.branch)
-        assertEquals("MB EKASH TO GRACE KEZA PDF", tx.description)
+        assertEquals("MB EKASH TO ALICE UWASE PDF", tx.description)
+        assertEquals("ALICE UWASE", tx.counterparty)
+        assertEquals(java.time.LocalDate.of(2026, 12, 15), tx.valueDate)
         assertEquals(OffsetDateTime.parse("2026-12-15T19:04+02:00"), tx.timestamp)
         assertEquals(0, BigDecimal("35").compareTo(tx.balanceAfter))
     }
@@ -49,6 +51,7 @@ class ImBankEmailParserTest {
         assertEquals("2004*****17", tx.accountMasked)
         assertEquals("KIGALI HQ", tx.branch)
         assertEquals("INWARD TRF FROM ACME LTD", tx.description)
+        assertEquals("INWARD TRF FROM ACME LTD", tx.counterparty)
         assertEquals(OffsetDateTime.parse("2026-12-16T09:15+02:00"), tx.timestamp)
         assertEquals(0, BigDecimal("4010.75").compareTo(tx.balanceAfter))
     }

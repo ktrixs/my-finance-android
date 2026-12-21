@@ -6,6 +6,7 @@ import org.jsoup.nodes.Document
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -19,6 +20,9 @@ import java.util.Locale
  *
  * Labels are matched case-insensitively and tolerate a trailing colon, extra
  * whitespace and label/value pairs laid out several to a row.
+ *
+ * Checked against 50 real alerts (Sep to Dec 2026). Pass the email's Date header as
+ * [RawMessage.receivedAt]: it is needed for the right transaction date.
  */
 class ImBankEmailParser : MessageParser {
 
@@ -52,29 +56,25 @@ class ImBankEmailParser : MessageParser {
 
         val valueDate = fields["value date"]?.let { DATE_RE.find(it)?.value }
             ?.let { LocalDate.parse(it, DATE_FORMAT) }
-            ?: return ParseResult.Unrecognized(Wallet.IM_BANK, "no value date: $subject")
-        val time = BALANCE_TIME.find(text)?.groupValues?.get(1)
+        val asAt = BALANCE_TIME.find(text)?.groupValues?.get(1)
             ?.let { LocalTime.parse(it.padStart(5, '0'), DateTimeFormatter.ofPattern("HH:mm")) }
-        // Without the "as at HH:mm" line, fall back to when the email arrived, then to midnight.
-        val timestamp = when {
-            time != null -> valueDate.atTime(time).atZone(context.zone).toOffsetDateTime()
-            message.receivedAt != null -> message.receivedAt
-            else -> valueDate.atStartOfDay(context.zone).toOffsetDateTime()
-        }
+        val timestamp = timestampOf(message.receivedAt, asAt, valueDate, context)
+            ?: return ParseResult.Unrecognized(Wallet.IM_BANK, "no date: $subject")
 
         val balance = (fields["current balance"] ?: fields["available balance"])
             ?.let { AMOUNT_RE.find(it)?.value }
             ?.let(ParseUtils::amount)
         val reference = fields["transaction reference"]?.let(ParseUtils::normalizeSpaces)?.ifEmpty { null }
         val amount = ParseUtils.amount(amountText)
-        val description = fields["description"]
+        val description = fields["description"]?.let(ParseUtils::normalizeSpaces)?.ifEmpty { null }
+        val meaning = describe(direction, description, context)
 
         return ParseResult.Parsed(
             ParsedTransaction(
                 wallet = Wallet.IM_BANK,
                 template = Template.IMBANK_EMAIL_ALERT,
                 direction = direction,
-                kind = if (direction == Direction.DEBIT) TxKind.EXPENSE else TxKind.INCOME,
+                kind = meaning.kind,
                 amount = amount,
                 currency = currency.uppercase(Locale.ROOT),
                 fee = BigDecimal.ZERO,
@@ -83,12 +83,98 @@ class ImBankEmailParser : MessageParser {
                 externalId = reference,
                 dedupKey = reference?.let { ParseUtils.idKey(Wallet.IM_BANK, it.replace(" ", "")) }
                     ?: ParseUtils.hashKey(Wallet.IM_BANK, timestamp, amount, description, balance),
+                counterparty = meaning.counterparty,
+                counterpartyWallet = meaning.counterpartyWallet,
+                linkedExternalId = meaning.linkedExternalId,
                 description = description,
-                counterparty = description,
                 accountMasked = fields["account"],
                 branch = fields["branch"],
+                valueDate = valueDate,
             ),
         )
+    }
+
+    /**
+     * When the money moved. The "as at HH:mm" balance time is the transaction time, but its
+     * date is NOT the value date: a Saturday transfer carries Monday's value date. So the date
+     * comes from when the email arrived, stepping back a day if the email crossed midnight.
+     * The value date is only a fallback when the arrival time is unknown.
+     */
+    private fun timestampOf(
+        receivedAt: OffsetDateTime?,
+        asAt: LocalTime?,
+        valueDate: LocalDate?,
+        context: ParserContext,
+    ): OffsetDateTime? {
+        if (receivedAt != null) {
+            if (asAt == null) return receivedAt
+            val received = receivedAt.atZoneSameInstant(context.zone)
+            var candidate = received.toLocalDate().atTime(asAt).atZone(context.zone)
+            if (candidate.isAfter(received.plusMinutes(MAX_ALERT_DELAY_AHEAD_MINUTES))) candidate = candidate.minusDays(1)
+            return candidate.toOffsetDateTime()
+        }
+        if (valueDate == null) return null
+        return (if (asAt != null) valueDate.atTime(asAt) else valueDate.atStartOfDay())
+            .atZone(context.zone).toOffsetDateTime()
+    }
+
+    private data class Meaning(
+        val kind: TxKind,
+        val counterparty: String?,
+        val counterpartyWallet: Wallet? = null,
+        val linkedExternalId: String? = null,
+    )
+
+    /** Reads the Description line: eKash transfers to and from MoMo, reversals, payroll credits. */
+    private fun describe(direction: Direction, description: String?, context: ParserContext): Meaning {
+        val default = Meaning(if (direction == Direction.DEBIT) TxKind.EXPENSE else TxKind.INCOME, description)
+        if (description == null) return default
+
+        // A credit that gives back a failed outgoing transfer: not income.
+        if (direction == Direction.CREDIT) {
+            REVERSED.matchEntire(description)?.let { m ->
+                val original = m.groupValues[1].trim()
+                val name = EKASH_OUT.matchEntire(original)?.let { stripTrailingCode(it.groupValues[1]) }
+                return Meaning(TxKind.REFUND, name ?: original.ifEmpty { null })
+            }
+        }
+
+        if (direction == Direction.DEBIT) {
+            EKASH_OUT.matchEntire(description)?.let { m ->
+                val raw = m.groupValues[1].trim()
+                val toSelf = ParseUtils.isOwnerName(raw, context.ownerName)
+                return Meaning(
+                    kind = if (toSelf) TxKind.INTERNAL_TRANSFER else TxKind.EXPENSE,
+                    counterparty = stripTrailingCode(raw),
+                    // eKash sends to a mobile money number; for the owner that is their own MoMo wallet.
+                    counterpartyWallet = if (toSelf) Wallet.MOMO else null,
+                )
+            }
+            return default
+        }
+
+        EKASH_IN.matchEntire(description)?.let { m ->
+            val ref = m.groupValues[1]
+            val name = m.groupValues[2].trim()
+            val fromSelf = ParseUtils.isOwnerName(name, context.ownerName)
+            val momoTxId = MOMO_TX_ID.matches(ref)
+            return Meaning(
+                kind = if (fromSelf) TxKind.INTERNAL_TRANSFER else TxKind.INCOME,
+                counterparty = name,
+                counterpartyWallet = if (fromSelf && momoTxId) Wallet.MOMO else null,
+                linkedExternalId = ref,
+            )
+        }
+        PAYER_AFTER_SLASH.matchEntire(description)?.let { m ->
+            return Meaning(TxKind.INCOME, m.groupValues[1].trim())
+        }
+        return default
+    }
+
+    /** "ANGEL RUSARO PAY" -> "ANGEL RUSARO": I&M appends a short code to eKash names. */
+    private fun stripTrailingCode(name: String): String {
+        val words = ParseUtils.normalizeSpaces(name).split(' ')
+        return if (words.size >= 3 && words.last().length in 2..4) words.dropLast(1).joinToString(" ") else words.joinToString(" ")
     }
 
     /** Collects label -> value from table rows, keyed by lower-case label without colon. */
@@ -139,5 +225,23 @@ class ImBankEmailParser : MessageParser {
             "currency", "value date", "current balance", "available balance",
         )
         val INLINE_PAIR = Regex("""([A-Za-z ]+?)\s*:\s*(.+)""")
+
+        /** "EKASH 32602282630 FROM JEAN MUGISHA" or "EKASH FTCM26335UP2FJ7QY FROM ACME LTD". */
+        val EKASH_IN = Regex("""EKASH\s+(\S+)\s+FROM\s+(.+)""", OPT)
+
+        /** "MB EKASH TO ANGEL RUSARO PAY". */
+        val EKASH_OUT = Regex("""MB\s+EKASH\s+TO\s+(.+)""", OPT)
+
+        /** "REVERSED : MB EKASH TO ..." */
+        val REVERSED = Regex("""REVERSED\s*:\s*(.*)""", OPT)
+
+        /** Payroll credits such as "17 261218 December 2026 Pay/ACME LTD". */
+        val PAYER_AFTER_SLASH = Regex(""".+/\s*([^/]*[A-Za-z][^/]*)""")
+
+        /** MoMo transaction ids are all digits (11 so far). */
+        val MOMO_TX_ID = Regex("""\d{8,}""")
+
+        /** An alert can arrive a little before the bank's "as at" clock (clock skew). */
+        const val MAX_ALERT_DELAY_AHEAD_MINUTES = 10L
     }
 }

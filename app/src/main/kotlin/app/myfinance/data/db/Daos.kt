@@ -1,0 +1,108 @@
+package app.myfinance.data.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import app.myfinance.parser.Wallet
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface WalletDao {
+    @Query("SELECT * FROM wallets ORDER BY id")
+    fun observeAll(): Flow<List<WalletEntity>>
+
+    @Query("SELECT * FROM wallets ORDER BY id")
+    suspend fun all(): List<WalletEntity>
+
+    @Query("SELECT * FROM wallets WHERE type = :type AND currency = :currency LIMIT 1")
+    suspend fun find(type: Wallet, currency: String): WalletEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(wallet: WalletEntity): Long
+
+    @Query("UPDATE wallets SET enabled = :enabled WHERE type = :type")
+    suspend fun setEnabled(type: Wallet, enabled: Boolean)
+}
+
+/** The newest stated balance of a wallet, or the overdraft still available. */
+data class WalletFigure(
+    @androidx.room.ColumnInfo(name = "wallet_id") val walletId: Long,
+    @androidx.room.ColumnInfo(name = "value_minor") val valueMinor: Long,
+    @androidx.room.ColumnInfo(name = "occurred_at") val occurredAt: Long,
+)
+
+/** Money in minus money out (fees included) per wallet, for wallets without stated balances. */
+data class WalletNet(
+    @androidx.room.ColumnInfo(name = "wallet_id") val walletId: Long,
+    @androidx.room.ColumnInfo(name = "net_minor") val netMinor: Long,
+)
+
+@Dao
+interface TransactionDao {
+    /** Returns the new row id, or -1 when the same alert was already saved. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(tx: TransactionEntity): Long
+
+    @Query("SELECT * FROM transactions WHERE status != 'VOID' ORDER BY occurred_at DESC, id DESC")
+    fun observeAll(): Flow<List<TransactionEntity>>
+
+    @Query("SELECT * FROM transactions WHERE id = :id")
+    fun observe(id: Long): Flow<TransactionEntity?>
+
+    @Query(
+        """
+        SELECT t.wallet_id AS wallet_id, t.balance_after_minor AS value_minor, t.occurred_at AS occurred_at
+        FROM transactions t
+        WHERE t.status != 'VOID' AND t.id = (
+            SELECT t2.id FROM transactions t2
+            WHERE t2.wallet_id = t.wallet_id AND t2.balance_after_minor IS NOT NULL AND t2.status != 'VOID'
+            ORDER BY t2.occurred_at DESC, t2.id DESC LIMIT 1
+        )
+        """,
+    )
+    fun observeLatestBalances(): Flow<List<WalletFigure>>
+
+    @Query(
+        """
+        SELECT t.wallet_id AS wallet_id, t.overdraft_available_minor AS value_minor, t.occurred_at AS occurred_at
+        FROM transactions t
+        WHERE t.status != 'VOID' AND t.id = (
+            SELECT t2.id FROM transactions t2
+            WHERE t2.wallet_id = t.wallet_id AND t2.overdraft_available_minor IS NOT NULL AND t2.status != 'VOID'
+            ORDER BY t2.occurred_at DESC, t2.id DESC LIMIT 1
+        )
+        """,
+    )
+    fun observeLatestOverdraftAvailable(): Flow<List<WalletFigure>>
+
+    @Query(
+        """
+        SELECT wallet_id,
+               SUM(CASE WHEN direction = 'CREDIT' THEN amount_minor ELSE -(amount_minor + fee_minor) END) AS net_minor
+        FROM transactions WHERE status != 'VOID' GROUP BY wallet_id
+        """,
+    )
+    fun observeNetByWallet(): Flow<List<WalletNet>>
+
+    @Query("UPDATE transactions SET status = 'VOID' WHERE id = :id")
+    suspend fun markVoid(id: Long)
+
+    @Query("SELECT COUNT(*) FROM transactions")
+    suspend fun count(): Int
+}
+
+@Dao
+interface ReviewItemDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(item: ReviewItemEntity): Long
+
+    @Query("SELECT * FROM review_items ORDER BY received_at DESC")
+    fun observeAll(): Flow<List<ReviewItemEntity>>
+
+    @Query("SELECT COUNT(*) FROM review_items")
+    fun observeCount(): Flow<Int>
+
+    @Query("DELETE FROM review_items WHERE id = :id")
+    suspend fun delete(id: Long)
+}

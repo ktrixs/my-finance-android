@@ -38,10 +38,22 @@ internal object ParseUtils {
 
     fun normalizeSpaces(text: String): String = text.replace(' ', ' ').replace(SPACES, " ").trim()
 
-    fun sameName(a: String?, b: String?): Boolean {
-        if (a.isNullOrBlank() || b.isNullOrBlank()) return false
-        fun norm(s: String) = normalizeSpaces(s).lowercase(Locale.ROOT)
-        return norm(a) == norm(b)
+    private fun nameTokens(s: String): Set<String> =
+        normalizeSpaces(s).uppercase(Locale.ROOT).split(' ')
+            .map { it.trim('.', ',') }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
+    /**
+     * True when [candidate] names the owner. Word order and case are ignored, because banks
+     * write "MUGISHA JEAN" in one place and "JEAN MUGISHA" in another. One extra word
+     * is allowed for the short code I&M appends to eKash descriptions ("... JEAN MUGISHA PFZ").
+     */
+    fun isOwnerName(candidate: String?, ownerName: String?): Boolean {
+        if (candidate.isNullOrBlank() || ownerName.isNullOrBlank()) return false
+        val owner = nameTokens(ownerName)
+        val cand = nameTokens(candidate)
+        return owner.isNotEmpty() && cand.containsAll(owner) && cand.size - owner.size <= 1
     }
 
     private val LOCAL_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")

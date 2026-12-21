@@ -1,0 +1,53 @@
+package app.myfinance.di
+
+import android.content.Context
+import androidx.room.Room
+import app.myfinance.data.db.AppDatabase
+import app.myfinance.data.db.ReviewItemDao
+import app.myfinance.data.db.TransactionDao
+import app.myfinance.data.db.WalletDao
+import app.myfinance.data.security.SecretStore
+import app.myfinance.parser.ParserEngine
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object AppModule {
+    /** The database is encrypted with SQLCipher; its random key is wrapped by the Android Keystore. */
+    @Provides
+    @Singleton
+    fun database(@ApplicationContext context: Context, secrets: SecretStore): AppDatabase {
+        System.loadLibrary("sqlcipher")
+        val key = secrets.getOrCreateRandom(SecretStore.DB_KEY)
+        return Room.databaseBuilder(context, AppDatabase::class.java, "myfinance.db")
+            .openHelperFactory(SupportOpenHelperFactory(key))
+            .build()
+    }
+
+    @Provides
+    fun wallets(db: AppDatabase): WalletDao = db.wallets()
+
+    @Provides
+    fun transactions(db: AppDatabase): TransactionDao = db.transactions()
+
+    @Provides
+    fun reviewItems(db: AppDatabase): ReviewItemDao = db.reviewItems()
+
+    @Provides
+    @Singleton
+    fun parserEngine(): ParserEngine = ParserEngine.default()
+
+    @Provides
+    @Singleton
+    @ApplicationScope
+    fun applicationScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+}

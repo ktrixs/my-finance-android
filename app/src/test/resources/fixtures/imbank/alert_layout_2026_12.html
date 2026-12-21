@@ -1,0 +1,52 @@
+<!--
+  I&M Bank (Rwanda) alert layout as sent since about October 2026 (7bit HTML).
+  Tags, label text and row order copied from real alerts read on 2026-12-19; attributes
+  simplified and footer trimmed. Every {{VALUE}} is filled by the test with made-up data.
+-->
+<html>
+<head>
+<title>IMBank RW transaction Alert</title>
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<style>
+body{ background-color: #ffffff; }
+td { font-family: Tahoma, Geneva, Verdana, Arial, Helvetica, sans-serif; font-size:12px; color: #231f20; }
+img { max-width: 99%; display:block; height: auto; }
+.blue{ color: #133379; font-weight: bold; }
+.lineshome { min-height:20px; border: 1px solid #e5e5e5; border-radius: 0px 10px 0px 10px; }
+</style>
+</head>
+<body>
+<table width="600" border="0" cellspacing="0" cellpadding="0" align="center">
+  <tr>
+    <td><img src="cid:logo" alt="I&amp;M Bank"></td>
+  </tr>
+  <tr>
+    <td class="phone" align="center">Account {{BANNER}} Notification </td>
+  </tr>
+  <tr>
+    <td>
+      Dear <b>{{GREETING_NAME}}</b>, this alert was generated to notify you of a recent activity on your account.
+      <br>
+      <br>
+      Detailed information on this transaction is shown below:
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <table width="100%" border="0" cellspacing="4" cellpadding="2">
+        <tr><td align="right">Account</td><td class="lineshome blue"> {{ACCOUNT}}</td></tr>
+        <tr><td align="right">Transaction reference</td><td class="lineshome blue">{{REFERENCE}}</td></tr>
+        <tr><td align="right">Branch</td><td class="lineshome blue">{{BRANCH}} </td></tr>
+        <tr><td align="right">Description</td><td class="lineshome blue">{{DESCRIPTION}} </td></tr>
+        <tr><td align="right">Amount</td><td class="lineshome blue"> {{AMOUNT}} </td></tr>
+        <tr><td align="right">Currency</td><td class="lineshome blue"> {{CURRENCY}} </td></tr>
+        <tr><td align="right">Value Date</td><td class="lineshome blue"> {{VALUE_DATE}} </td></tr>
+        <tr><td colspan="2" class="lineshome">The balances on this account as at {{AS_AT}} are as follows:</td></tr>
+        <tr><td align="right">Current Balance</td><td class="lineshome blue"> {{BALANCE}} {{CURRENCY}} </td></tr>
+        <tr><td colspan="2">If you require any clarification on this transaction or any of our services, please do not hesitate to reach out to us or visit any of our branches for assistance. <BR> <BR></td></tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>
