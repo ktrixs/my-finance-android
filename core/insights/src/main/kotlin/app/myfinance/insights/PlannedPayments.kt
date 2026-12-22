@@ -59,7 +59,7 @@ class PlannedBook(
     fun forMonth(month: YearMonth): List<PlannedStatus> = payments.mapNotNull { p ->
         if (month.isBefore(YearMonth.from(p.addedAt))) return@mapNotNull null
         val txs = linked[p.id].orEmpty()
-        val inMonth = txs.filter { YearMonth.from(it.date) == month }
+        val inMonth = txs.filter { it.isIn(month) }
         val due = if (p.monthly) {
             p.amountMinor
         } else {

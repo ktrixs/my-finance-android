@@ -221,12 +221,10 @@ internal object BuiltInRules {
 
 /** Words in payee names and bank descriptions that give the category away. Whole words only. */
 internal object Keywords {
-    private class Entry(val category: Category, words: List<String>) {
-        val regex = Regex("""(?<![A-Z0-9])(""" + words.joinToString("|") { Regex.escape(it) } + """)(?![A-Z0-9])""")
-    }
+    internal class Entry(val category: Category, val words: List<String>)
 
     // First match wins, so the narrower lists come first.
-    private val debit = listOf(
+    internal val debit = listOf(
         Entry(
             Categories.FEES,
             listOf(
@@ -354,16 +352,49 @@ internal object Keywords {
         ),
     )
 
-    private val credit = listOf(
+    internal val credit = listOf(
         Entry(Categories.SALARY, listOf("SALARY", "SALAIRE", "PAYROLL", "WAGES", "WAGE", "PAY", "STIPEND")),
         Entry(Categories.REFUNDS, listOf("REFUND", "REVERSAL", "REVERSED", "CASHBACK")),
         Entry(Categories.SAVINGS, listOf("BINANCE", "EJO HEZA", "SACCO")),
     )
 
+    private val debitIndex = Index(debit)
+    private val creditIndex = Index(credit)
+
     /** [text] must already be normalized (see [MatchKeys.normalize]). */
-    fun match(text: String, direction: Direction): Category? {
-        if (text.isBlank()) return null
-        val entries = if (direction == Direction.DEBIT) debit else credit
-        return entries.firstOrNull { it.regex.containsMatchIn(text) }?.category
+    fun match(text: String, direction: Direction): Category? =
+        (if (direction == Direction.DEBIT) debitIndex else creditIndex).match(text)
+
+    /** The words of [entries] by their first word, so a text is read once however many words there are. */
+    private class Index(private val entries: List<Entry>) {
+        /** A word or phrase, and the place of its category in the list. */
+        private class Phrase(val text: String, val place: Int)
+
+        private val byFirstWord: Map<String, List<Phrase>> = entries
+            .flatMapIndexed { place, entry -> entry.words.map { Phrase(it, place) } }
+            .groupBy { phrase -> phrase.text.takeWhile(MatchKeys::isKeyLetter) }
+
+        fun match(text: String): Category? {
+            var best = entries.size
+            var start = 0
+            while (start < text.length) {
+                if (!MatchKeys.isKeyLetter(text[start])) {
+                    start++
+                    continue
+                }
+                var end = start + 1
+                while (end < text.length && MatchKeys.isKeyLetter(text[end])) end++
+                byFirstWord[text.substring(start, end)]?.forEach { phrase ->
+                    if (phrase.place < best && phrase.isAt(text, start)) best = phrase.place
+                }
+                start = end
+            }
+            return entries.getOrNull(best)?.category
+        }
+
+        private fun Phrase.isAt(whole: String, start: Int): Boolean {
+            val end = start + text.length
+            return whole.startsWith(text, start) && (end == whole.length || !MatchKeys.isKeyLetter(whole[end]))
+        }
     }
 }

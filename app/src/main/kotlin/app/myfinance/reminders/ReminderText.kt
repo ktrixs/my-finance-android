@@ -68,7 +68,7 @@ object ReminderText {
         val summary = Analytics.month(all, month, CURRENCY, month.atEndOfMonth())
         val saved = all.filter {
             it.category == Categories.SAVINGS && it.txn.direction == Direction.DEBIT && it.txn.currency == CURRENCY &&
-                it.txn.wallet != Wallet.BINANCE && YearMonth.from(it.txn.date) == month
+                it.txn.wallet != Wallet.BINANCE && it.txn.isIn(month)
         }.sumOf { it.txn.amountMinor }
         if (summary.spentMinor == 0L && summary.incomeMinor == 0L && saved == 0L) return null
 

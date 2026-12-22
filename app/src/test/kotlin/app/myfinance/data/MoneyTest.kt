@@ -4,6 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.math.BigDecimal
+import java.math.RoundingMode
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.Locale
+import kotlin.random.Random
 
 class MoneyTest {
     @Test
@@ -53,6 +58,51 @@ class MoneyTest {
         assertEquals("250M", Money.compact(250_000_000L, "RWF"))
         assertEquals("1.5B", Money.compact(1_500_000_000L, "RWF"))
         assertEquals("0", Money.compact(0L, "RWF"))
+        assertEquals("12K", Money.compact(12_040L, "RWF"))
+    }
+
+    @Test
+    fun `amounts are written as Java's own formatting writes them`() {
+        val symbols = DecimalFormatSymbols(Locale.US)
+        val patterns = mapOf("RWF" to "#,##0", "USD" to "#,##0.00", "USDT" to "#,##0.00####")
+        patterns.forEach { (currency, pattern) ->
+            val java = DecimalFormat(pattern, symbols)
+            amounts().forEach { minor ->
+                val digits = java.format(Money.fromMinor(minor, currency).abs())
+                val minus = if (minor < 0) "\u2212" else ""
+                assertEquals("$minus$digits", Money.number(minor, currency))
+                assertEquals(if (minor > 0) "+$digits" else "$minus$digits", Money.number(minor, currency, signed = true))
+            }
+        }
+    }
+
+    @Test
+    fun `short amounts are rounded like exact arithmetic`() {
+        listOf("RWF", "USD", "USDT").forEach { currency ->
+            amounts().filter { it > 0 }.forEach { minor ->
+                val value = Money.fromMinor(minor, currency)
+                val (unit, letter) = when {
+                    value >= BigDecimal(1_000_000_000) -> BigDecimal(1_000_000_000) to "B"
+                    value >= BigDecimal(1_000_000) -> BigDecimal(1_000_000) to "M"
+                    value >= BigDecimal(10_000) -> BigDecimal(1_000) to "K"
+                    else -> BigDecimal.ONE to ""
+                }
+                val scaled = value.divide(unit)
+                val decimals = if (scaled >= BigDecimal(100)) 0 else 1
+                val text = scaled.setScale(decimals, RoundingMode.HALF_UP).toPlainString().removeSuffix(".0")
+                val grouped = if (letter.isEmpty() && value >= BigDecimal(1_000)) "${text.dropLast(3)},${text.takeLast(3)}" else text
+                assertEquals("$minor $currency", grouped + letter, Money.compact(minor, currency))
+                assertEquals("\u2212$grouped$letter", Money.compact(-minor, currency))
+            }
+        }
+    }
+
+    /** Zero, the numbers around each power of ten, and a few thousand made-up ones of every length. */
+    private fun amounts(): List<Long> {
+        val random = Random(2026)
+        val edges = generateSequence(1L) { it * 10 }.take(15).flatMap { listOf(it - 1, it, it + 1, it * 5, it * 995 / 100) }
+        val others = generateSequence { random.nextLong(1, listOf(1_000L, 1_000_000L, 1_000_000_000L, 1_000_000_000_000L, 1_000_000_000_000_000L).random(random)) }
+        return (edges + others.take(5_000)).flatMap { listOf(it, -it) }.toList()
     }
 
     @Test

@@ -2,16 +2,18 @@ package app.myfinance.data
 
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.text.DecimalFormat
-import java.text.DecimalFormatSymbols
 import java.util.Locale
 
-/** Amounts are stored as whole numbers of each currency's smallest unit. */
+/**
+ * Amounts are stored as whole numbers of each currency's smallest unit. Every figure on screen, in a chart or
+ * in the search goes through here, so the digits are written directly instead of with a DecimalFormat, which
+ * is slow to set up on Android.
+ */
 object Money {
     /** Decimal places kept per currency: RWF has none, USDT is kept to 6. */
-    fun scale(currency: String): Int = when (currency.uppercase(Locale.ROOT)) {
-        "RWF" -> 0
-        "USDT" -> 6
+    fun scale(currency: String): Int = when {
+        currency.equals("RWF", ignoreCase = true) -> 0
+        currency.equals("USDT", ignoreCase = true) -> 6
         else -> 2
     }
 
@@ -28,20 +30,15 @@ object Money {
 
     /** The amount without its currency: "12,345", "+12,345", "−500", "1,234.50". */
     fun number(minor: Long, currency: String, signed: Boolean = false): String {
-        val value = fromMinor(minor, currency)
-        val digits = scale(currency)
-        val pattern = when {
-            digits == 0 -> "#,##0"
-            currency.equals("USDT", ignoreCase = true) -> "#,##0.00####"
-            else -> "#,##0." + "0".repeat(digits)
-        }
-        val text = DecimalFormat(pattern, DecimalFormatSymbols(Locale.US)).format(value.abs())
-        val sign = when {
-            value.signum() < 0 -> "\u2212"
-            signed && value.signum() > 0 -> "+"
-            else -> ""
-        }
-        return "$sign$text"
+        val decimals = scale(currency)
+        val digits = magnitude(minor).toString().padStart(decimals + 1, '0')
+        val whole = digits.length - decimals
+        val sign = if (minor < 0) MINUS else if (signed && minor > 0) "+" else ""
+        if (decimals == 0) return sign + grouped(digits)
+        // Two decimals at least; USDT's other four only as far as they aren't zero.
+        var end = digits.length
+        while (end > whole + 2 && digits[end - 1] == '0') end--
+        return sign + grouped(digits.substring(0, whole)) + "." + digits.substring(whole, end)
     }
 
     /**
@@ -64,32 +61,61 @@ object Money {
 
     /** A large amount in words, for figures nobody needs to the franc: "191 million RWF", "4.7 million RWF". */
     fun about(minor: Long, currency: String): String {
-        val value = fromMinor(minor, currency).toDouble()
-        val abs = kotlin.math.abs(value)
-        val (scaled, word) = when {
-            abs >= 999_500_000 -> value / 1_000_000_000 to "billion"
-            abs >= 1_000_000 -> value / 1_000_000 to "million"
+        val one = tenTo(scale(currency))
+        val amount = magnitude(minor)
+        val (unit, word) = when {
+            amount >= 999_500_000 * one -> 1_000_000_000 * one to "billion"
+            amount >= 1_000_000 * one -> 1_000_000 * one to "million"
             else -> return format(rough(minor, currency), currency)
         }
-        val digits = if (kotlin.math.abs(scaled) < 9.95) "#,##0.#" else "#,##0"
-        val text = DecimalFormat(digits, DecimalFormatSymbols(Locale.US)).apply { roundingMode = RoundingMode.HALF_UP }.format(kotlin.math.abs(scaled))
-        return "${if (value < 0) "\u2212" else ""}$text $word $currency"
+        val tenths = rounded(amount * 10, unit)
+        val text = if (tenths < 100) oneDecimal(tenths) else grouped(rounded(amount, unit).toString())
+        return "${if (minor < 0) MINUS else ""}$text $word $currency"
     }
 
     /** Short form for chart axes and tight spaces: "950", "12.5K", "1.2M", "1.5B". */
     fun compact(minor: Long, currency: String): String {
-        val value = fromMinor(minor, currency).toDouble()
-        val sign = if (value < 0) "\u2212" else ""
-        val abs = kotlin.math.abs(value)
-        fun trim(x: Double) = if (x >= 100 || x == kotlin.math.floor(x)) "%.0f".format(Locale.US, x) else "%.1f".format(Locale.US, x)
-        return sign + when {
-            abs >= 1_000_000_000 -> trim(abs / 1_000_000_000) + "B"
-            abs >= 1_000_000 -> trim(abs / 1_000_000) + "M"
-            abs >= 10_000 -> trim(abs / 1_000) + "K"
-            abs >= 1_000 -> DecimalFormat("#,##0", DecimalFormatSymbols(Locale.US)).format(abs)
-            else -> trim(abs)
+        val one = tenTo(scale(currency))
+        val amount = magnitude(minor)
+        val text = when {
+            amount >= 1_000_000_000 * one -> short(amount, 1_000_000_000 * one) + "B"
+            amount >= 1_000_000 * one -> short(amount, 1_000_000 * one) + "M"
+            amount >= 10_000 * one -> short(amount, 1_000 * one) + "K"
+            amount >= 1_000 * one -> grouped(rounded(amount, one).toString())
+            else -> short(amount, one)
+        }
+        return if (minor < 0) MINUS + text else text
+    }
+
+    /** [amount] counted in [unit]s, with one decimal while that says something: "250", "12.5", "12". */
+    private fun short(amount: Long, unit: Long): String =
+        if (amount >= 100 * unit) rounded(amount, unit).toString() else oneDecimal(rounded(amount * 10, unit))
+
+    /** 47 tenths is "4.7", and 50 is "5". */
+    private fun oneDecimal(tenths: Long): String = if (tenths % 10 == 0L) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
+
+    /** "1234567" is "1,234,567". */
+    private fun grouped(digits: String): String {
+        if (digits.length <= 3) return digits
+        return buildString(digits.length + digits.length / 3) {
+            digits.forEachIndexed { i, digit ->
+                if (i > 0 && (digits.length - i) % 3 == 0) append(',')
+                append(digit)
+            }
         }
     }
+
+    private fun rounded(amount: Long, unit: Long): Long = (amount + unit / 2) / unit
+
+    private fun magnitude(minor: Long): Long = if (minor < 0) -minor else minor
+
+    private fun tenTo(power: Int): Long {
+        var value = 1L
+        repeat(power) { value *= 10 }
+        return value
+    }
+
+    private const val MINUS = "\u2212"
 
     /** Reads what a person typed: "1,500", "12.5". Null when it is not a positive number. */
     fun parseInput(text: String): BigDecimal? =

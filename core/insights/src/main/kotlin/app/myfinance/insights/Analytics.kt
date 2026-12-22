@@ -85,9 +85,9 @@ object Analytics {
 
     fun month(all: List<Categorized>, month: YearMonth, currency: String, today: LocalDate): MonthSummary {
         val mine = all.filter { it.txn.currency == currency }
-        val current = mine.filter { YearMonth.from(it.txn.date) == month }
+        val current = mine.filter { it.txn.isIn(month) }
         val previousMonth = month.minusMonths(1)
-        val previous = mine.filter { YearMonth.from(it.txn.date) == previousMonth }
+        val previous = mine.filter { it.txn.isIn(previousMonth) }
         val thisMonth = YearMonth.from(today)
         val isCurrent = month == thisMonth
         val daysElapsed = when {
@@ -246,7 +246,7 @@ object Analytics {
 
     /** What went into Savings & crypto in [month], less what came back out; never below 0. */
     fun savedIn(all: List<Categorized>, month: YearMonth, currency: String): Long = all
-        .filter { it.category == Categories.SAVINGS && it.txn.currency == currency && YearMonth.from(it.txn.date) == month }
+        .filter { it.category == Categories.SAVINGS && it.txn.currency == currency && it.txn.isIn(month) }
         .sumOf { if (it.txn.direction == Direction.DEBIT) it.txn.amountMinor else -it.txn.amountMinor }
         .coerceAtLeast(0)
 
@@ -261,7 +261,7 @@ object Analytics {
         val mine = all.filter { it.txn.currency == currency }
         return (count - 1 downTo 0).map { back ->
             val month = end.minusMonths(back.toLong())
-            val list = mine.filter { YearMonth.from(it.txn.date) == month }
+            val list = mine.filter { it.txn.isIn(month) }
             month to (spendingByCategory(list)[Categories.byKey(categoryKey)]?.first ?: 0L)
         }
     }
@@ -276,7 +276,7 @@ object Analytics {
         val counted = (1..months).map { month.minusMonths(it.toLong()) }.filter { !it.isBefore(YearMonth.from(first)) }
         if (counted.isEmpty()) return null
         val totals = counted.map { m ->
-            val byCategory = spendingByCategory(mine.filter { YearMonth.from(it.txn.date) == m })
+            val byCategory = spendingByCategory(mine.filter { it.txn.isIn(m) })
             if (categoryKey == null) byCategory.values.sumOf { it.first } else byCategory[Categories.byKey(categoryKey)]?.first ?: 0L
         }
         return totals.sum() / counted.size

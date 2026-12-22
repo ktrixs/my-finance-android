@@ -48,7 +48,7 @@ object CategoryStateBuilder {
         val current = YearMonth.from(today)
         val summary = Analytics.month(all, month, currency, today)
         val total = (summary.categories + summary.incomeCategories).firstOrNull { it.category.key == key }
-        val inMonth = ledger.rows.filter { it.entity.currency == currency && YearMonth.from(it.categorized.txn.date) == month }
+        val inMonth = ledger.rows.filter { it.entity.currency == currency && it.categorized.txn.isIn(month) }
         val isFees = key == Categories.FEES.key
         val rows: List<LedgerRow> = inMonth.filter { it.categorized.category.key == key || (isFees && it.entity.feeMinor > 0) }
         val spending = category.type == CategoryType.SPENDING
