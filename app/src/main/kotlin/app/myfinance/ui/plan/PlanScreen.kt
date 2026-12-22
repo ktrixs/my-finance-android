@@ -56,7 +56,6 @@ import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.Ledger
 import app.myfinance.data.Money
 import app.myfinance.data.settings.SettingsRepository
-import app.myfinance.parser.Direction
 import app.myfinance.insights.Category
 import app.myfinance.insights.FoundSalary
 import app.myfinance.insights.Names
@@ -103,20 +102,14 @@ data class PlanBasis(
     val unsortedMinor: Long = 0,
 ) {
     companion object {
-        /** From this amount up, an earlier payment of exactly a planned amount is taken to be the same payment. */
-        private const val SAME_PAYMENT_FROM = 10_000L
-
         fun from(ledger: Ledger, today: LocalDate): PlanBasis {
             // Payments to make are planned on their own, so they don't also count as usual spending: neither
             // the ones linked to them, nor earlier payments of the same amount (last term's school fees).
             val planned = ledger.planned
-            val amounts = planned.payments.map { it.amountMinor }.filter { it >= SAME_PAYMENT_FROM }.toSet()
             val history = if (planned.payments.isEmpty()) {
                 ledger.categorized
             } else {
-                ledger.rows
-                    .filter { row -> row.planned == null && !(row.entity.direction == Direction.DEBIT && row.entity.amountMinor in amounts) }
-                    .map { it.categorized }
+                ledger.rows.filterNot(ledger::paysPlanned).map { it.categorized }
             }
             val usual = SalaryPlanner.usualSpending(history, today)
             return PlanBasis(
@@ -225,6 +218,7 @@ fun PlanScreen(
     onBack: () -> Unit,
     onOpenCategory: (key: String, month: YearMonth) -> Unit = { _, _ -> },
     onOpenSort: () -> Unit = {},
+    onOpenIndependence: (sharePercent: Int) -> Unit = {},
     viewModel: PlanViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -240,6 +234,7 @@ fun PlanScreen(
         // "Usually" comes from the last full months, so a category opens on last month.
         onOpenCategory = { onOpenCategory(it.key, YearMonth.now().minusMonths(1)) },
         onOpenSort = onOpenSort,
+        onOpenIndependence = onOpenIndependence,
     )
 }
 
@@ -271,6 +266,7 @@ fun PlanContent(
     onRemovePayment: (Long) -> Unit = {},
     onOpenCategory: (Category) -> Unit = {},
     onOpenSort: () -> Unit = {},
+    onOpenIndependence: (sharePercent: Int) -> Unit = {},
 ) {
     var confirming by remember { mutableStateOf(false) }
     var addingPayment by remember { mutableStateOf(false) }
@@ -286,7 +282,7 @@ fun PlanContent(
         ) {
             SalaryCard(state, onSalary)
             PaymentsCard(state.payments, onAdd = { addingPayment = true }, onEdit = { editingPayment = it })
-            SaveCard(state, onSavePercent)
+            SaveCard(state, onSavePercent, onOpenIndependence)
             val plan = state.plan
             if (plan != null) {
                 PlanSummaryCard(plan, state.unsortedMinor, onOpenSort)
@@ -417,7 +413,7 @@ private fun SalaryCard(state: PlanUiState, onSalary: (String) -> Unit) {
 }
 
 @Composable
-private fun SaveCard(state: PlanUiState, onSavePercent: (Int) -> Unit) {
+private fun SaveCard(state: PlanUiState, onSavePercent: (Int) -> Unit, onOpenIndependence: (Int) -> Unit) {
     AppCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Save each month", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -443,6 +439,11 @@ private fun SaveCard(state: PlanUiState, onSavePercent: (Int) -> Unit) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (state.savePercent > 0) {
+            TextButton(onClick = { onOpenIndependence(state.savePercent) }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                Text("When could I live off ${state.savePercent}% saved?")
+            }
+        }
     }
 }
 

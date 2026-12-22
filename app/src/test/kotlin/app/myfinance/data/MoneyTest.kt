@@ -35,6 +35,27 @@ class MoneyTest {
     }
 
     @Test
+    fun `large amounts are said in millions`() {
+        assertEquals("191 million RWF", Money.about(190_926_900L, "RWF"))
+        assertEquals("4.7 million RWF", Money.about(4_690_000L, "RWF"))
+        assertEquals("5 million RWF", Money.about(4_990_000L, "RWF"))
+        assertEquals("10 million RWF", Money.about(9_960_000L, "RWF"))
+        assertEquals("1.2 billion RWF", Money.about(1_200_000_000L, "RWF"))
+        assertEquals("1 billion RWF", Money.about(999_900_000L, "RWF"))
+        assertEquals("640,000 RWF", Money.about(640_423L, "RWF"))
+        assertEquals("\u22122.5 million RWF", Money.about(-2_500_000L, "RWF"))
+    }
+
+    @Test
+    fun `short amounts for chart axes`() {
+        assertEquals("950", Money.compact(950L, "RWF"))
+        assertEquals("12.5K", Money.compact(12_500L, "RWF"))
+        assertEquals("250M", Money.compact(250_000_000L, "RWF"))
+        assertEquals("1.5B", Money.compact(1_500_000_000L, "RWF"))
+        assertEquals("0", Money.compact(0L, "RWF"))
+    }
+
+    @Test
     fun `reads what a person types`() {
         assertEquals(BigDecimal("1500"), Money.parseInput("1,500"))
         assertEquals(BigDecimal("12.5"), Money.parseInput(" 12.5 "))

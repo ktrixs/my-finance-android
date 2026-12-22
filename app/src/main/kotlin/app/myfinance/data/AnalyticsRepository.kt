@@ -34,6 +34,7 @@ import app.myfinance.insights.PlannedPayment
 import app.myfinance.insights.PlannedPayments
 import app.myfinance.insights.SalaryPlan
 import app.myfinance.insights.Txn
+import app.myfinance.parser.Direction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -80,9 +81,25 @@ data class Ledger(
         if (planned.links.isEmpty()) categorized else rows.filter { it.planned == null }.map { it.categorized }
     }
 
+    private val plannedAmounts: Set<Long> by lazy {
+        planned.payments.map { it.amountMinor }.filter { it >= SAME_PAYMENT_FROM }.toSet()
+    }
+
+    /**
+     * Whether a transaction pays a payment to make: it is linked to one, or it is an earlier payment of
+     * exactly the same amount, from before you added it (last term's school fees).
+     */
+    fun paysPlanned(row: LedgerRow): Boolean =
+        row.planned != null || (row.entity.direction == Direction.DEBIT && row.entity.amountMinor in plannedAmounts)
+
     /** [month] as your budgets see it. [everything], the month with nothing left out, is reused when it can be. */
     fun budgetMonth(month: YearMonth, currency: String, today: LocalDate, everything: MonthSummary? = null): MonthSummary =
         if (planned.links.isEmpty() && everything != null) everything else Analytics.month(budgetable, month, currency, today)
+
+    private companion object {
+        /** From this amount up, a payment of exactly a planned amount is taken to be the same payment. */
+        const val SAME_PAYMENT_FROM = 10_000L
+    }
 }
 
 @Singleton

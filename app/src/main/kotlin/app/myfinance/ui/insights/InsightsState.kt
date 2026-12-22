@@ -1,5 +1,6 @@
 package app.myfinance.ui.insights
 
+import app.myfinance.data.IndependenceInputs
 import app.myfinance.data.Ledger
 import app.myfinance.data.Money
 import app.myfinance.insights.Analytics
@@ -14,6 +15,7 @@ import app.myfinance.insights.MonthFlow
 import app.myfinance.insights.MonthSummary
 import app.myfinance.insights.RecurringDetector
 import app.myfinance.insights.RecurringPayment
+import app.myfinance.ui.independence.IndependenceText
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -46,7 +48,12 @@ data class InsightsUiState(
     val recurring: List<RecurringPayment> = emptyList(),
     val recurringMonthlyMinor: Long = 0,
     val loans: LoanMonthUi? = null,
+    /** How long until your savings could pay for your life; shown with the current month, in RWF. */
+    val independence: IndependenceUi? = null,
 )
+
+/** The way into "Live off your savings": its answer, and what that is based on. */
+data class IndependenceUi(val headline: String, val note: String)
 
 object InsightsStateBuilder {
     fun build(
@@ -56,6 +63,7 @@ object InsightsStateBuilder {
         currency: String,
         today: LocalDate,
         hideAmounts: Boolean = false,
+        independence: IndependenceInputs? = null,
     ): InsightsUiState {
         val all = ledger.categorized
         val currencies = Analytics.currencies(all).ifEmpty { listOf("RWF") }
@@ -83,7 +91,14 @@ object InsightsStateBuilder {
             recurring = recurring.sortedBy { it.nextDate },
             recurringMonthlyMinor = recurring.sumOf { it.monthlyMinor },
             loans = loanMonth(ledger, shownMonth, chosen),
+            independence = independence?.takeIf { shownMonth == current && chosen == "RWF" }?.let(::independence),
         )
+    }
+
+    private fun independence(inputs: IndependenceInputs): IndependenceUi? {
+        val start = inputs.start ?: return null
+        val keeping = if (inputs.basis.keptPercent != null) "if you keep saving" else "if you saved"
+        return IndependenceUi(IndependenceText.headline(start.years), "$keeping ${start.percent}% of what comes in")
     }
 
     private fun loanMonth(ledger: Ledger, month: YearMonth, currency: String): LoanMonthUi? {

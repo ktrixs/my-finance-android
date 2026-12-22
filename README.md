@@ -8,6 +8,7 @@ Everything stays on the phone, in an SQLCipher-encrypted database, behind a PIN.
 | Module | What it is |
 |---|---|
 | `core:parser` | Pure Kotlin parser engine (one strategy per provider) with JUnit 5 tests. No Android dependency. |
+| `core:insights` | Pure Kotlin money logic: categories, loans, budgets, the salary plan, safe to spend, living off savings. |
 | `app` | The Android app: Jetpack Compose (Material 3), Hilt, Room on SQLCipher, WorkManager. |
 
 ## How data gets in
@@ -17,7 +18,7 @@ Everything stays on the phone, in an SQLCipher-encrypted database, behind a PIN.
 | MoMo SMS | Notification access: the SMS app's notifications, only from the `M-Money` sender | `app/.../ingest/MomoNotificationListener.kt` |
 | MoMo SMS (`sms` build only) | `RECEIVE_SMS` broadcast and a one-off inbox import, `READ_SMS` | `app/src/sms/` |
 | I&M alerts | Gmail over IMAP with an app password, every 30 minutes; only mail from `imbank.co.rw` is fetched | `app/.../ingest/imap/` |
-| Binance | Typed in by hand | `app/.../ui/binance/` |
+| Binance | Its API every 6 hours, with a read-only key (a key that can trade, withdraw or transfer is refused); or typed in by hand | `app/.../ingest/binance/` |
 
 Every source goes through `MessageIngestor`: parse, find or create the wallet, save once (a unique
 dedup key per transaction). Alerts from MoMo or I&M in an unknown layout go to a review list.
@@ -32,7 +33,7 @@ dedup key per transaction). Alerts from MoMo or I&M in an unknown layout go to a
 Needs JDK 17+ and an Android SDK with platform `android-37.2` (set `sdk.dir` in `local.properties`).
 
 ```
-./gradlew :core:parser:test :app:testNotifDebugUnitTest   # unit tests
+./gradlew :core:parser:test :core:insights:test :app:testNotifDebugUnitTest   # unit tests
 ./gradlew :app:assembleNotifDebug                         # app/build/outputs/apk/notif/debug/
 ```
 
@@ -44,6 +45,6 @@ USD alert has been seen yet. Tests never use real names, phone numbers or accoun
 ## Security notes
 
 - Database key: 32 random bytes, encrypted by an AES key in the Android Keystore, kept in no-backup storage.
-- The Gmail app password is stored the same way.
+- The Gmail app password and the Binance key are stored the same way.
 - PIN: PBKDF2-HMAC-SHA256, 120,000 iterations, random salt. The app locks after a minute in the background.
 - Backups and device-to-device transfer are off (`allowBackup=false`, `data_extraction_rules.xml`).

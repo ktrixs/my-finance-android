@@ -3,8 +3,19 @@ package app.myfinance.screenshots
 import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxSize
+import app.myfinance.data.IndependenceInputs
+import app.myfinance.data.IndependenceSettings
+import app.myfinance.insights.IndependenceBasis
+import app.myfinance.insights.UsualFlow
+import app.myfinance.ui.components.LocalHideAmounts
+import app.myfinance.ui.independence.IndependenceActions
+import app.myfinance.ui.independence.IndependenceContent
+import app.myfinance.ui.independence.IndependenceStateBuilder
 import app.myfinance.widget.WidgetViews
 import app.myfinance.widget.WidgetContent
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -170,7 +181,7 @@ class ScreenshotTest {
         HomeContent(state, momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(12, 57))
     }
 
-    private fun insightsState() = InsightsStateBuilder.build(data.ledger, data.budgets, december, "RWF", data.today)
+    private fun insightsState() = InsightsStateBuilder.build(data.ledger, data.budgets, december, "RWF", data.today, independence = independenceInputs())
 
     @Test fun insights() = shoot("02-insights") { InsightsContent(insightsState()) }
 
@@ -617,6 +628,79 @@ class ScreenshotTest {
                 modifier = Modifier.padding(top = 24.dp),
             )
         }
+    }
+
+    /** The sample's own months, with its salary in the plan and Home's total to start from. */
+    private fun independenceInputs() = IndependenceInputs.from(
+        data.binanceLedger, data.summaries, data.binanceState, IndependenceSettings(salaryMinor = 865_000, planPercent = 20), data.today,
+    )
+
+    private fun independenceState(percent: Int? = null, growth: Int? = null, inputs: IndependenceInputs = independenceInputs()) =
+        IndependenceStateBuilder.build(inputs, percent, growth, data.today)
+
+    @Test fun independence() = shoot("15-independence") { IndependenceContent(independenceState()) }
+
+    @Test fun independenceDark() = shoot("15-independence-dark", dark = true) { IndependenceContent(independenceState()) }
+
+    @Test @Config(qualifiers = TALL)
+    fun independenceFull() = shoot("15-independence-full") { IndependenceContent(independenceState()) }
+
+    @Test @Config(qualifiers = TALL)
+    fun independenceSavingMore() = shoot("15-independence-saving-more-dark", dark = true) { IndependenceContent(independenceState(percent = 45, growth = 3)) }
+
+    /**
+     * Spending more than comes in, with payments to make that are new: it starts from the plan's share and
+     * says why. Made-up amounts, shaped like the plan of [heavyBasis].
+     */
+    private fun shortInputs(): IndependenceInputs {
+        val sample = independenceInputs()
+        val months = sample.basis.usual!!.months
+        return IndependenceInputs(
+            basis = IndependenceBasis(UsualFlow(months, 1_230_000, 1_412_300, 14_600, 402_000, 88_000), salaryMinor = 1_200_000, planPercent = 20, haveMinor = 412_350),
+            payments = heavyBasis.payments.map { it.payment },
+            paymentsSeenMinor = 350_000,
+        )
+    }
+
+    @Test @Config(qualifiers = TALL)
+    fun independenceNothingKept() = shoot("15-independence-nothing-kept") { IndependenceContent(independenceState(percent = 40, inputs = shortInputs())) }
+
+    @Test fun independenceHidden() = shoot("15-independence-hidden") {
+        CompositionLocalProvider(LocalHideAmounts provides true) { IndependenceContent(independenceState(growth = 0)) }
+    }
+
+    /** No salary seen and none typed: it asks for one, and still explains itself. */
+    @Test fun independenceNoIncome() = shoot("15-independence-no-income") {
+        IndependenceContent(independenceState(inputs = IndependenceInputs(IndependenceBasis(null, null, 20, 64_000))))
+    }
+
+    @Test fun independenceSlidersAndList() {
+        val shares = mutableListOf<Int?>()
+        val growths = mutableListOf<Int>()
+        var kept = 0
+        compose.setContent {
+            MyFinanceTheme {
+                IndependenceContent(independenceState(percent = 45), IndependenceActions(onShare = { shares += it }, onGrowth = { growths += it }, onGrowthDone = { kept++ }))
+            }
+        }
+        compose.onNodeWithContentDescription("Share of what comes in that you save").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(33.4f) }
+        assertEquals(listOf<Int?>(33), shares)
+        compose.onNodeWithContentDescription("Growth of your savings a year, after inflation").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(2.8f) }
+        assertEquals(listOf(3), growths)
+        assertEquals(1, kept)
+        compose.onNodeWithText("30%").performScrollTo().performClick()
+        // Back to your own share, not to a number.
+        compose.onNodeWithText("Back to the", substring = true).performScrollTo().performClick()
+        assertEquals(listOf(33, 30, null), shares)
+    }
+
+    @Test fun planAndInsightsLeadToIndependence() {
+        var share = 0
+        compose.setContent { MyFinanceTheme { PlanContent(planState("865000"), onOpenIndependence = { share = it }) } }
+        compose.onNodeWithText("When could I live off 20% saved?").performScrollTo().performClick()
+        assertEquals(20, share)
     }
 
     /** The home screen widget as Android draws it from its RemoteViews, on a made-up wallpaper. */

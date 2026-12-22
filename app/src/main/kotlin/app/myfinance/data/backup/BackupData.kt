@@ -33,6 +33,8 @@ data class BackupSettings(
     val fareMaxMinor: Long? = null,
     val salaryMinor: Long? = null,
     val savePercent: Int? = null,
+    /** The growth chosen for living off your savings, in percent a year. */
+    val growthPercent: Int? = null,
     /** RWF per USDT as typed, and when. */
     val usdtRate: String? = null,
     val usdtRateAtMs: Long? = null,
@@ -345,6 +347,7 @@ object BackupJson {
         .putNullable("fare_max_minor", s.fareMaxMinor)
         .putNullable("salary_minor", s.salaryMinor)
         .putNullable("save_percent", s.savePercent)
+        .putNullable("growth_percent", s.growthPercent)
         .putNullable("usdt_rate", s.usdtRate)
         .putNullable("usdt_rate_at_ms", s.usdtRateAtMs)
 
@@ -357,7 +360,8 @@ object BackupJson {
         fareMinMinor = o.long("fare_min_minor"),
         fareMaxMinor = o.long("fare_max_minor"),
         salaryMinor = o.long("salary_minor"),
-        savePercent = if (o.isNull("save_percent")) null else o.getInt("save_percent"),
+        savePercent = o.int("save_percent"),
+        growthPercent = o.int("growth_percent"),
         usdtRate = if (o.has("usdt_rate")) o.str("usdt_rate") else null,
         usdtRateAtMs = if (o.has("usdt_rate_at_ms")) o.long("usdt_rate_at_ms") else null,
     )
@@ -368,4 +372,6 @@ object BackupJson {
     private fun JSONObject.str(name: String): String? = if (isNull(name)) null else getString(name)
 
     private fun JSONObject.long(name: String): Long? = if (isNull(name)) null else getLong(name)
+
+    private fun JSONObject.int(name: String): Int? = if (isNull(name)) null else getInt(name)
 }

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.myfinance.data.backup.BackupSettings
 import app.myfinance.insights.CategorizerSettings
+import app.myfinance.insights.Independence
 import app.myfinance.insights.Names
 import app.myfinance.insights.SalaryPlanner
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -65,6 +66,8 @@ data class AppSettings(
     val salaryMinor: Long? = null,
     /** The share of the salary your plan saves, in percent. */
     val savePercent: Int = SalaryPlanner.DEFAULT_SAVE_PERCENT,
+    /** How much your savings grow a year after inflation, in percent, for living off them; null until you choose. */
+    val growthPercent: Int? = null,
     /** RWF per USDT as you typed it, and when; your latest buy wins when it is newer. */
     val usdtRate: BigDecimal? = null,
     val usdtRateAtMs: Long? = null,
@@ -119,6 +122,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val LAST_BACKUP = longPreferencesKey("last_backup_ms")
         val SALARY = longPreferencesKey("salary_minor")
         val SAVE_PERCENT = intPreferencesKey("save_percent")
+        val GROWTH_PERCENT = intPreferencesKey("growth_percent")
         val USDT_RATE = stringPreferencesKey("usdt_rate")
         val USDT_RATE_AT = longPreferencesKey("usdt_rate_at_ms")
         val USDT_RATE_P2P = booleanPreferencesKey("usdt_rate_p2p")
@@ -164,6 +168,11 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         it[Keys.SAVE_PERCENT] = savePercent.coerceIn(0, SalaryPlanner.MAX_SAVE_PERCENT)
     }
 
+    /** The growth a year, after inflation, that living off your savings is worked out with. */
+    suspend fun setGrowthPercent(percent: Int) = edit {
+        it[Keys.GROWTH_PERCENT] = percent.coerceIn(0, Independence.MAX_GROWTH_PERCENT)
+    }
+
     /**
      * Takes the settings a backup carries. Your name on this phone stays if you already typed one;
      * names learned from I&M are added to. The PIN, fingerprint and Gmail stay as they are here.
@@ -190,6 +199,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         if (backup.salaryMinor != null && prefs[Keys.SALARY] == null) {
             prefs[Keys.SALARY] = backup.salaryMinor
             backup.savePercent?.let { prefs[Keys.SAVE_PERCENT] = it.coerceIn(0, SalaryPlanner.MAX_SAVE_PERCENT) }
+        }
+        if (backup.growthPercent != null && prefs[Keys.GROWTH_PERCENT] == null) {
+            prefs[Keys.GROWTH_PERCENT] = backup.growthPercent.coerceIn(0, Independence.MAX_GROWTH_PERCENT)
         }
     }
 
@@ -330,6 +342,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         lastBackupMs = this[Keys.LAST_BACKUP],
         salaryMinor = this[Keys.SALARY],
         savePercent = this[Keys.SAVE_PERCENT] ?: SalaryPlanner.DEFAULT_SAVE_PERCENT,
+        growthPercent = this[Keys.GROWTH_PERCENT],
         usdtRate = this[Keys.USDT_RATE]?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 },
         usdtRateAtMs = this[Keys.USDT_RATE_AT],
         usdtRateFromP2p = this[Keys.USDT_RATE_P2P] ?: false,

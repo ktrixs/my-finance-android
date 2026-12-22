@@ -244,6 +244,12 @@ object Analytics {
         }
     }
 
+    /** What went into Savings & crypto in [month], less what came back out; never below 0. */
+    fun savedIn(all: List<Categorized>, month: YearMonth, currency: String): Long = all
+        .filter { it.category == Categories.SAVINGS && it.txn.currency == currency && YearMonth.from(it.txn.date) == month }
+        .sumOf { if (it.txn.direction == Direction.DEBIT) it.txn.amountMinor else -it.txn.amountMinor }
+        .coerceAtLeast(0)
+
     /** One category's spending for each of the [count] months ending with [end]. */
     fun categoryByMonth(
         all: List<Categorized>,

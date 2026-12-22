@@ -51,6 +51,7 @@ import app.myfinance.ui.detail.TransactionScreen
 import app.myfinance.ui.home.HomeActions
 import app.myfinance.ui.home.HomeScreen
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.independence.IndependenceScreen
 import app.myfinance.ui.insights.InsightsScreen
 import app.myfinance.ui.loans.LoansScreen
 import app.myfinance.ui.plan.PlanScreen
@@ -85,6 +86,7 @@ object Routes {
     const val RULES = "rules"
     const val LOANS = "loans"
     const val PLAN = "plan"
+    const val INDEPENDENCE = "independence?share={share}"
 
     fun transaction(id: Long) = "tx/$id"
 
@@ -94,6 +96,9 @@ object Routes {
 
     /** Picks the MoMo or I&M payment for a P2P buy that Binance told the app about. */
     fun payForUsdt(usdtTxId: Long) = "buy-usdt?usdt=$usdtTxId"
+
+    /** Living off your savings, at the share you keep now or at [sharePercent]. */
+    fun independence(sharePercent: Int? = null) = if (sharePercent == null) "independence" else "independence?share=$sharePercent"
 
     fun category(key: String, month: YearMonth? = null, currency: String = "RWF") =
         "category/$key?month=${month ?: YearMonth.now()}&currency=$currency"
@@ -213,6 +218,7 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                         onOpenSort = { nav.navigate(Routes.SORT) },
                         onOpenBudgets = { nav.openTab(Routes.BUDGETS) },
                         onOpenLoans = { nav.navigate(Routes.LOANS) },
+                        onOpenIndependence = { nav.navigate(Routes.independence()) },
                     )
                 }
                 composable(Routes.BUDGETS) {
@@ -310,6 +316,22 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                     PlanScreen(
                         onBack = { nav.popBackStack() },
                         onOpenCategory = { key, month -> nav.navigate(Routes.category(key, month)) },
+                        onOpenSort = { nav.navigate(Routes.SORT) },
+                        onOpenIndependence = { nav.navigate(Routes.independence(it)) },
+                    )
+                }
+                composable(
+                    Routes.INDEPENDENCE,
+                    arguments = listOf(
+                        navArgument("share") {
+                            type = NavType.IntType
+                            defaultValue = 0
+                        },
+                    ),
+                ) {
+                    IndependenceScreen(
+                        onBack = { nav.popBackStack() },
+                        onOpenPlan = { nav.navigate(Routes.PLAN) },
                         onOpenSort = { nav.navigate(Routes.SORT) },
                     )
                 }

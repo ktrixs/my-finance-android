@@ -322,7 +322,7 @@ class BackupTest {
         reviewItems = listOf(ReviewItemEntity(id = 5, rawText = "Some new layout", channel = SourceChannel.NOTIFICATION, sender = null, receivedAt = 6, reason = "unknown", fingerprint = "f")),
         settings = BackupSettings(
             ownerName = "Sample Owner", learnedNames = setOf("OWNER SAMPLE"), hideAmounts = true, fareGuess = false,
-            fareMinMinor = 600, fareMaxMinor = 2_500, salaryMinor = 850_000, savePercent = 15,
+            fareMinMinor = 600, fareMaxMinor = 2_500, salaryMinor = 850_000, savePercent = 15, growthPercent = 3,
             usdtRate = "1459.85", usdtRateAtMs = 1_766_350_000_000,
         ),
         plannedPayments = listOf(
@@ -344,7 +344,7 @@ class BackupTest {
         assertEquals(
             setOf(
                 "owner_name", "learned_names", "budget_alerts", "hide_amounts", "fare_guess", "fare_min_minor", "fare_max_minor",
-                "salary_minor", "save_percent", "usdt_rate", "usdt_rate_at_ms",
+                "salary_minor", "save_percent", "growth_percent", "usdt_rate", "usdt_rate_at_ms",
             ),
             settings.keys().asSequence().toSet(),
         )

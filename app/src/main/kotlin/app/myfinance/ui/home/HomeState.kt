@@ -3,6 +3,8 @@ package app.myfinance.ui.home
 import app.myfinance.data.BinanceState
 import app.myfinance.data.Ledger
 import app.myfinance.data.Money
+import app.myfinance.data.MoneyShare
+import app.myfinance.data.MoneyTotal
 import app.myfinance.data.WalletSummary
 import app.myfinance.insights.Analytics
 import app.myfinance.insights.BalanceHistory
@@ -54,9 +56,6 @@ data class WalletCardUi(
     /** Its share of the total, in percent; null when it isn't in the total. */
     val sharePercent: Int? = null,
 )
-
-/** One account's part of the total, in RWF, for the bar on Home. */
-data class MoneyShare(val type: Wallet, val rwfMinor: Long)
 
 /** Whether the app can read I&M's alert emails, as Settings has it. */
 data class BankLink(
@@ -169,16 +168,11 @@ object HomeStateBuilder {
         val loansCard = LoansCardUi(loans.owedToYou(CURRENCY), loans.youOwe(CURRENCY), loans.open.count { it.currency == CURRENCY })
             .takeIf { it.people > 0 }
 
-        val counted = summaries.filter {
-            it.wallet.currency == CURRENCY && it.wallet.type in RWF_WALLETS && it.balanceMinor != null
-        }
+        val counted = MoneyTotal.stated(summaries)
         val binanceShown = binance != null && summaries.any { it.wallet.type == Wallet.BINANCE }
-        val binanceRwf = binance?.rwfMinor?.takeIf { binanceShown }
-        val shares = counted.map { MoneyShare(it.wallet.type, it.balanceMinor!!) } +
-            listOfNotNull(binanceRwf?.let { MoneyShare(Wallet.BINANCE, it) })
-        // MoMo shows a balance of 0 while the overdraft is in use: what is owed comes off the total.
-        val owed = overdraft.owedMinor.takeIf { summaries.any { it.wallet.type == Wallet.MOMO_ADVANCE } } ?: 0L
-        val total = shares.takeIf { it.isNotEmpty() }?.sumOf { it.rwfMinor }?.minus(owed)
+        val total = MoneyTotal.of(summaries, overdraft, binance)
+        val shares = total.shares
+        val owed = total.owedMinor
         val latest = counted.mapNotNull { it.balanceAt }.maxOrNull()
         val bankMissing = summaries.any { it.wallet.type == Wallet.IM_BANK && it.balanceMinor == null }
         val binanceNeedsRate = binanceShown && binance.rate == null && binance.balance.usdtMinor != 0L
@@ -192,7 +186,7 @@ object HomeStateBuilder {
         val positive = shares.filter { it.rwfMinor > 0 }.sumOf { it.rwfMinor }
         val shareOf = { minor: Long? -> minor?.takeIf { positive > 0 && it > 0 }?.let { ((it * 100.0) / positive).roundToInt() } }
         val wallets = summaries.map { card(it, overdraft, bank, imAlerts, binance, money, today, zone) }
-            .map { card -> card.copy(sharePercent = if (card.type == Wallet.BINANCE) shareOf(card.rwfMinor) else shareOf(card.amountMinor.takeIf { card.type in RWF_WALLETS })) }
+            .map { card -> card.copy(sharePercent = if (card.type == Wallet.BINANCE) shareOf(card.rwfMinor) else shareOf(card.amountMinor.takeIf { card.type in MoneyTotal.RWF_WALLETS })) }
         val bankNotice = when {
             summaries.none { it.wallet.type == Wallet.IM_BANK } -> null
             bank.email == null -> BankNotice.NotConnected
@@ -223,7 +217,7 @@ object HomeStateBuilder {
         return HomeUiState(
             loading = false,
             today = today,
-            totalMinor = total,
+            totalMinor = total.totalMinor,
             totalNote = totalNote,
             shares = shares,
             trend = trend(ledger, binance?.takeIf { binanceShown }, today),
@@ -340,7 +334,4 @@ object HomeStateBuilder {
             else -> Format.dayMonth(at.toLocalDate())
         }
     }
-
-    /** Accounts whose alerts state a balance in RWF. */
-    private val RWF_WALLETS = setOf(Wallet.MOMO, Wallet.IM_BANK)
 }

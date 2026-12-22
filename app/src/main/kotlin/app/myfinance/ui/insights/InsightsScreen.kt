@@ -1,6 +1,7 @@
 package app.myfinance.ui.insights
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -30,8 +32,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
+import app.myfinance.data.IndependenceRepository
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.insights.Categories
+import app.myfinance.insights.Hue
 import app.myfinance.insights.InsightKind
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
@@ -43,6 +47,7 @@ import app.myfinance.ui.components.ChoicePill
 import app.myfinance.ui.components.DailyBars
 import app.myfinance.ui.components.DeltaChip
 import app.myfinance.ui.components.EmptyState
+import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.InsightRow
 import app.myfinance.ui.components.LegendRow
 import app.myfinance.ui.components.MONTH
@@ -76,7 +81,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 @HiltViewModel
-class InsightsViewModel @Inject constructor(analytics: AnalyticsRepository, settings: SettingsRepository) : ViewModel() {
+class InsightsViewModel @Inject constructor(
+    analytics: AnalyticsRepository,
+    settings: SettingsRepository,
+    independence: IndependenceRepository,
+) : ViewModel() {
     private val month = MutableStateFlow(YearMonth.now())
     private val currency = MutableStateFlow("RWF")
 
@@ -85,8 +94,8 @@ class InsightsViewModel @Inject constructor(analytics: AnalyticsRepository, sett
         analytics.budgets,
         month,
         currency,
-        settings.settings.map { it.hideAmounts }.distinctUntilChanged(),
-    ) { book, budgets, m, c, hide -> InsightsStateBuilder.build(book, budgets, m, c, LocalDate.now(), hide) }
+        combine(settings.settings.map { it.hideAmounts }.distinctUntilChanged(), independence.inputs, ::Pair),
+    ) { book, budgets, m, c, (hide, inputs) -> InsightsStateBuilder.build(book, budgets, m, c, LocalDate.now(), hide, inputs) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InsightsUiState())
 
@@ -107,6 +116,7 @@ data class InsightsActions(
     val onOpenSort: () -> Unit = {},
     val onOpenBudgets: () -> Unit = {},
     val onOpenLoans: () -> Unit = {},
+    val onOpenIndependence: () -> Unit = {},
 )
 
 @Composable
@@ -115,12 +125,13 @@ fun InsightsScreen(
     onOpenSort: () -> Unit,
     onOpenBudgets: () -> Unit,
     onOpenLoans: () -> Unit,
+    onOpenIndependence: () -> Unit,
     viewModel: InsightsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     InsightsContent(
         state,
-        InsightsActions(viewModel::setMonth, viewModel::setCurrency, onOpenCategory, onOpenSort, onOpenBudgets, onOpenLoans),
+        InsightsActions(viewModel::setMonth, viewModel::setCurrency, onOpenCategory, onOpenSort, onOpenBudgets, onOpenLoans, onOpenIndependence),
     )
 }
 
@@ -278,6 +289,35 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
 
             if (state.flows.any { it.incomeMinor > 0 || it.spentMinor > 0 }) {
                 item("flow") { CashFlowCard(state, Modifier.padding(horizontal = ScreenPadding)) }
+            }
+
+            state.independence?.let { independence ->
+                item("independence") {
+                    AppCard(Modifier.padding(horizontal = ScreenPadding), onClick = actions.onOpenIndependence) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            HueAvatar(AppIcons.Savings, Hue.AQUA, size = 44.dp)
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Until you could live off your savings",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(independence.headline, style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    independence.note,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Icon(
+                                AppIcons.ChevronRight,
+                                contentDescription = "See how",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
 
             state.loans?.let { loans ->

@@ -62,13 +62,28 @@ object Money {
         return toMinor(rounded, currency)
     }
 
-    /** Short form for chart axes and tight spaces: "950", "12.5K", "1.2M". */
+    /** A large amount in words, for figures nobody needs to the franc: "191 million RWF", "4.7 million RWF". */
+    fun about(minor: Long, currency: String): String {
+        val value = fromMinor(minor, currency).toDouble()
+        val abs = kotlin.math.abs(value)
+        val (scaled, word) = when {
+            abs >= 999_500_000 -> value / 1_000_000_000 to "billion"
+            abs >= 1_000_000 -> value / 1_000_000 to "million"
+            else -> return format(rough(minor, currency), currency)
+        }
+        val digits = if (kotlin.math.abs(scaled) < 9.95) "#,##0.#" else "#,##0"
+        val text = DecimalFormat(digits, DecimalFormatSymbols(Locale.US)).apply { roundingMode = RoundingMode.HALF_UP }.format(kotlin.math.abs(scaled))
+        return "${if (value < 0) "\u2212" else ""}$text $word $currency"
+    }
+
+    /** Short form for chart axes and tight spaces: "950", "12.5K", "1.2M", "1.5B". */
     fun compact(minor: Long, currency: String): String {
         val value = fromMinor(minor, currency).toDouble()
         val sign = if (value < 0) "\u2212" else ""
         val abs = kotlin.math.abs(value)
         fun trim(x: Double) = if (x >= 100 || x == kotlin.math.floor(x)) "%.0f".format(Locale.US, x) else "%.1f".format(Locale.US, x)
         return sign + when {
+            abs >= 1_000_000_000 -> trim(abs / 1_000_000_000) + "B"
             abs >= 1_000_000 -> trim(abs / 1_000_000) + "M"
             abs >= 10_000 -> trim(abs / 1_000) + "K"
             abs >= 1_000 -> DecimalFormat("#,##0", DecimalFormatSymbols(Locale.US)).format(abs)

@@ -55,11 +55,13 @@ import androidx.compose.ui.unit.sp
 import app.myfinance.data.Money
 import app.myfinance.insights.BudgetState
 import app.myfinance.insights.MonthFlow
+import app.myfinance.insights.SavingsPoint
 import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.Inter
 import java.time.YearMonth
 import java.time.format.TextStyle as JavaTextStyle
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.max
@@ -109,6 +111,16 @@ private fun DrawScope.label(measurer: TextMeasurer, text: String, style: TextSty
         else -> x
     }
     drawText(layout, topLeft = Offset(left.coerceIn(0f, max(0f, size.width - layout.size.width)), y))
+}
+
+/** The box at the top of a chart that says what the line at [x] shows. */
+private fun DrawScope.tooltip(measurer: TextMeasurer, text: String, style: TextStyle, x: Float, surface: Color, border: Color) {
+    val layout = measurer.measure(text, style)
+    val box = Size(layout.size.width + 16.dp.toPx(), layout.size.height + 8.dp.toPx())
+    val left = (x - box.width / 2).coerceIn(0f, max(0f, size.width - box.width))
+    drawRoundRect(surface, Offset(left, 0f), box, CornerRadius(8.dp.toPx()))
+    drawRoundRect(border, Offset(left, 0f), box, CornerRadius(8.dp.toPx()), style = Stroke(1.dp.toPx()))
+    drawText(layout, topLeft = Offset(left + 8.dp.toPx(), 4.dp.toPx()))
 }
 
 private fun columnPath(left: Float, top: Float, right: Float, bottom: Float, radius: Float): Path {
@@ -249,13 +261,115 @@ fun PaceChart(
                 thisValue?.let { append(" · ${compactOrHidden(hide, it, currency)}") }
                 lastValue?.let { append(" · last month ${compactOrHidden(hide, it, currency)}") }
             }
-            val layout = measurer.measure(text, axis.copy(color = ink, fontWeight = FontWeight.Medium))
-            val boxW = layout.size.width + 16.dp.toPx()
-            val boxH = layout.size.height + 8.dp.toPx()
-            val bx = (sx - boxW / 2).coerceIn(0f, size.width - boxW)
-            drawRoundRect(surface, Offset(bx, 0f), Size(boxW, boxH), CornerRadius(8.dp.toPx()))
-            drawRoundRect(colors.axis, Offset(bx, 0f), Size(boxW, boxH), CornerRadius(8.dp.toPx()), style = Stroke(1.dp.toPx()))
-            drawText(layout, topLeft = Offset(bx + 8.dp.toPx(), 4.dp.toPx()))
+            tooltip(measurer, text, axis.copy(color = ink, fontWeight = FontWeight.Medium), sx, surface, colors.axis)
+        }
+    }
+}
+
+/**
+ * Savings growing towards a goal over the years (the accent line), against what was put in without the growth
+ * (grey), with the goal as a dashed line and a dot where the savings reach it. Tap a year to read it.
+ */
+@Composable
+fun SavingsPathChart(
+    path: List<SavingsPoint>,
+    goalMinor: Long,
+    reached: Boolean,
+    currency: String,
+    /** The calendar year some years from now. */
+    yearIn: (Double) -> Int,
+    modifier: Modifier = Modifier,
+    height: Dp = 168.dp,
+) {
+    val colors = AppTheme.colors
+    val hide = LocalHideAmounts.current
+    val measurer = rememberTextMeasurer()
+    val axis = axisTextStyle()
+    val surface = colors.card
+    val ink = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val end = path.lastOrNull()?.years ?: 0.0
+    val grows = remember(path) { path.any { it.savingsMinor > it.putInMinor } }
+    var selected by remember(path) { mutableStateOf<Int?>(null) }
+    // Drawn in once: moving a slider redraws the line where it is.
+    val reveal = rememberReveal(Unit)
+    val top = niceCeil(maxOf(goalMinor, path.maxOfOrNull { it.savingsMinor } ?: 0).toDouble() * 1.05)
+    val description = buildString {
+        append("Your savings from now to ${yearIn(end)}")
+        if (!hide && path.isNotEmpty()) append(": from ${Money.about(path.first().savingsMinor, currency)} to ${Money.about(path.last().savingsMinor, currency)}")
+        append(if (reached) ", when they reach the goal" else ", still short of the goal")
+        append(if (hide) "." else " of ${Money.about(goalMinor, currency)}.")
+    }
+
+    Canvas(
+        modifier.fillMaxWidth().height(height)
+            .semantics { contentDescription = description }
+            .pointerInput(path) {
+                detectTapGestures { offset ->
+                    if (end <= 0) return@detectTapGestures
+                    val at = (offset.x / (size.width - 44.dp.toPx()) * end).coerceIn(0.0, end)
+                    val nearest = path.indices.minBy { abs(path[it].years - at) }
+                    selected = if (selected == nearest) null else nearest
+                }
+            },
+    ) {
+        if (path.size < 2) return@Canvas
+        val labelBand = 20.dp.toPx()
+        val right = size.width - 44.dp.toPx()
+        val plotTop = 14.dp.toPx()
+        val bottom = size.height - labelBand
+        val plotHeight = bottom - plotTop
+        fun x(years: Double) = (right * years / end).toFloat()
+        fun y(value: Long) = bottom - (value / top * plotHeight).toFloat()
+
+        for (i in 0..2) {
+            val v = top * i / 2
+            val gy = bottom - (v / top * plotHeight).toFloat()
+            drawLine(if (i == 0) colors.axis else colors.grid, Offset(0f, gy), Offset(right, gy), strokeWidth = 1.dp.toPx())
+            label(measurer, compactOrHidden(hide, v.toLong(), currency), axis, size.width, gy - 7.dp.toPx(), alignRight = true)
+        }
+        // The first year, the middle one and the last, once each: a short path has fewer.
+        val years = listOf(0.0, end / 2, end).map { yearIn(it) to x(it) }.distinctBy { it.first }
+        years.forEach { (year, at) -> label(measurer, "$year", axis, at, bottom + 4.dp.toPx(), center = true) }
+
+        val goalY = y(goalMinor)
+        drawLine(
+            muted, Offset(0f, goalY), Offset(right, goalY), strokeWidth = 1.5.dp.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
+        )
+        label(measurer, "Goal", axis.copy(fontWeight = FontWeight.Medium), 2.dp.toPx(), goalY - 16.dp.toPx())
+
+        fun line(points: List<SavingsPoint>, value: (SavingsPoint) -> Long) = Path().apply {
+            points.forEachIndexed { i, p -> if (i == 0) moveTo(x(p.years), y(value(p))) else lineTo(x(p.years), y(value(p))) }
+        }
+        if (grows) drawPath(line(path) { it.putInMinor }, colors.chartMuted, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val shown = path.take((path.size * reveal).roundToInt().coerceIn(1, path.size))
+        val savings = line(shown) { it.savingsMinor }
+        val area = Path().apply {
+            addPath(savings)
+            lineTo(x(shown.last().years), bottom)
+            lineTo(x(0.0), bottom)
+            close()
+        }
+        drawPath(area, Brush.verticalGradient(listOf(colors.chart.copy(alpha = 0.16f), colors.chart.copy(alpha = 0.02f)), startY = plotTop, endY = bottom))
+        drawPath(savings, colors.chart, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val last = Offset(x(shown.last().years), y(shown.last().savingsMinor))
+        drawCircle(surface, 6.dp.toPx(), last)
+        drawCircle(colors.chart, 4.dp.toPx(), last)
+
+        selected?.let(path::getOrNull)?.let { point ->
+            val sx = x(point.years)
+            drawLine(colors.axis, Offset(sx, plotTop), Offset(sx, bottom), strokeWidth = 1.dp.toPx())
+            val dots = listOfNotNull((point.putInMinor to colors.chartMuted).takeIf { grows }, point.savingsMinor to colors.chart)
+            dots.forEach { (value, color) ->
+                drawCircle(surface, 6.dp.toPx(), Offset(sx, y(value)))
+                drawCircle(color, 4.dp.toPx(), Offset(sx, y(value)))
+            }
+            val text = buildString {
+                append("${yearIn(point.years)} · ${compactOrHidden(hide, point.savingsMinor, currency)}")
+                if (grows) append(" · put in ${compactOrHidden(hide, point.putInMinor, currency)}")
+            }
+            tooltip(measurer, text, axis.copy(color = ink, fontWeight = FontWeight.Medium), sx, surface, colors.axis)
         }
     }
 }
@@ -497,13 +611,20 @@ fun Meter(used: Double, state: BudgetState, modifier: Modifier = Modifier, heigh
 
 /**
  * A thin horizontal bar for ranked lists: square where it starts, rounded at its end. One colour for
- * every row; the length is the only thing that changes.
+ * every row; the length is the only thing that changes. With [track], the full length shows behind it,
+ * for a part of a whole.
  */
 @Composable
-fun RankBar(fraction: Float, modifier: Modifier = Modifier, color: Color = AppTheme.colors.chart, height: Dp = 6.dp) {
+fun RankBar(
+    fraction: Float,
+    modifier: Modifier = Modifier,
+    color: Color = AppTheme.colors.chart,
+    height: Dp = 6.dp,
+    track: Boolean = false,
+) {
     val animated by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(700, easing = FastOutSlowInEasing), label = "rank")
     val f = if (LocalInspectionMode.current) fraction.coerceIn(0f, 1f) else animated
-    Canvas(modifier.fillMaxWidth().height(height)) {
+    Canvas(modifier.fillMaxWidth().height(height).then(if (track) Modifier.clip(CircleShape).background(color.copy(alpha = 0.16f)) else Modifier)) {
         val w = (size.width * f).coerceAtLeast(if (fraction > 0f) 2.dp.toPx() else 0f)
         if (w <= 0f) return@Canvas
         val r = minOf(size.height / 2, w)

@@ -52,6 +52,7 @@ class BackupRepository @Inject constructor(
                 fareMaxMinor = s.fareMaxMinor,
                 salaryMinor = s.salaryMinor,
                 savePercent = s.salaryMinor?.let { s.savePercent },
+                growthPercent = s.growthPercent,
                 usdtRate = s.usdtRate?.toPlainString(),
                 usdtRateAtMs = s.usdtRate?.let { s.usdtRateAtMs },
             ),

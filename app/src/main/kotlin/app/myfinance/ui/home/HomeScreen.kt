@@ -54,6 +54,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.myfinance.data.MoneyShare
 import app.myfinance.insights.Hue
 import app.myfinance.insights.InsightKind
 import app.myfinance.insights.SafeToSpend
