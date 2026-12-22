@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -113,14 +114,29 @@ class AnalyticsRepository @Inject constructor(
     private val settingsRepository: SettingsRepository,
     @ApplicationScope scope: CoroutineScope,
 ) {
-    /** Newest first. Null until the first read finishes. Wallets you hid are left out. */
+    /** Everything [ledger] is worked out from, as last read. */
+    private class Read(
+        val transactions: List<TransactionEntity>,
+        val wallets: List<WalletEntity>,
+        val rules: List<CategoryRuleEntity>,
+        val settlements: List<LoanSettlementEntity>,
+        val planned: List<PlannedPaymentEntity>,
+        val settings: CategorizerSettings,
+    )
+
+    /**
+     * Newest first. Null until the first read finishes. Wallets you hid are left out. While an import saves
+     * one batch after another, the rows in between are skipped and only the latest are worked through.
+     */
     val ledger: StateFlow<Ledger?> = combine(
-        transactionDao.observeAll(),
-        walletDao.observeAll(),
-        ruleDao.observeAll(),
-        combine(settlementDao.observeAll(), plannedDao.observeAll(), ::Pair),
+        transactionDao.observeAll().distinctUntilChanged(),
+        walletDao.observeAll().distinctUntilChanged(),
+        ruleDao.observeAll().distinctUntilChanged(),
+        combine(settlementDao.observeAll().distinctUntilChanged(), plannedDao.observeAll().distinctUntilChanged(), ::Pair),
         settingsRepository.settings.map { it.categorizerSettings() }.distinctUntilChanged(),
-    ) { txs, wallets, rules, (settlements, planned), settings -> build(txs, wallets, rules, settlements, settings, planned) }
+    ) { transactions, wallets, rules, (settlements, planned), settings -> Read(transactions, wallets, rules, settlements, planned, settings) }
+        .conflate()
+        .map { build(it.transactions, it.wallets, it.rules, it.settlements, it.settings, it.planned) }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.WhileSubscribed(30_000), null)
 

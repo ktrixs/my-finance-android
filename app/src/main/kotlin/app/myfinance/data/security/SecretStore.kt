@@ -6,7 +6,6 @@ import android.security.keystore.KeyProperties
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.security.KeyStore
-import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -14,21 +13,28 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** Small secrets by name. */
+interface Secrets {
+    fun get(name: String): ByteArray?
+
+    fun put(name: String, value: ByteArray)
+}
+
 /**
  * Small secrets (the database key, the Gmail app password, the Binance read-only key) encrypted with an AES key that
  * never leaves the phone's Android Keystore. Files live in no-backup storage.
  */
 @Singleton
-class SecretStore @Inject constructor(@ApplicationContext context: Context) {
+class SecretStore @Inject constructor(@ApplicationContext context: Context) : Secrets {
     private val dir = File(context.noBackupFilesDir, "secrets").apply { mkdirs() }
 
-    fun get(name: String): ByteArray? {
+    override fun get(name: String): ByteArray? {
         val file = File(dir, name)
         if (!file.isFile) return null
         return decrypt(file.readBytes())
     }
 
-    fun put(name: String, value: ByteArray) {
+    override fun put(name: String, value: ByteArray) {
         val file = File(dir, name)
         val tmp = File(dir, "$name.tmp")
         tmp.writeBytes(encrypt(value))
@@ -45,11 +51,6 @@ class SecretStore @Inject constructor(@ApplicationContext context: Context) {
     fun getString(name: String): String? = get(name)?.toString(Charsets.UTF_8)
 
     fun putString(name: String, value: String) = put(name, value.toByteArray(Charsets.UTF_8))
-
-    /** The secret stored under [name], created from [size] random bytes the first time. */
-    @Synchronized
-    fun getOrCreateRandom(name: String, size: Int = 32): ByteArray =
-        get(name) ?: ByteArray(size).also { SecureRandom().nextBytes(it); put(name, it) }
 
     private fun key(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
@@ -81,7 +82,6 @@ class SecretStore @Inject constructor(@ApplicationContext context: Context) {
     }
 
     companion object {
-        const val DB_KEY = "db_key"
         const val IMAP_PASSWORD = "imap_password"
         const val BINANCE_API_KEY = "binance_api_key"
         const val BINANCE_API_SECRET = "binance_api_secret"

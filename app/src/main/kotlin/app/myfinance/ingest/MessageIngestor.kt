@@ -1,6 +1,8 @@
 package app.myfinance.ingest
 
+import androidx.room.withTransaction
 import app.myfinance.budget.BudgetWatcher
+import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.db.ReviewItemEntity
 import app.myfinance.data.db.TransactionDao
@@ -15,9 +17,7 @@ import app.myfinance.parser.RawMessage
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Wallet
 import app.myfinance.widget.WidgetUpdater
-import kotlinx.coroutines.sync.Mutex
 import org.jsoup.Jsoup
-import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
 import java.util.Locale
 import javax.inject.Inject
@@ -62,6 +62,7 @@ data class IngestSummary(
  */
 @Singleton
 class MessageIngestor @Inject constructor(
+    private val db: AppDatabase,
     private val engine: ParserEngine,
     private val settings: SettingsRepository,
     private val wallets: WalletDao,
@@ -71,7 +72,9 @@ class MessageIngestor @Inject constructor(
     // Lazy: the widget reads the ledger, which uses this class.
     private val widgets: dagger.Lazy<WidgetUpdater>,
 ) {
-    private val walletLock = Mutex()
+    private companion object {
+        const val BATCH = 50
+    }
 
     /** With [checkBudgets], a saved transaction also triggers the budget alerts check. */
     suspend fun ingest(
@@ -128,22 +131,31 @@ class MessageIngestor @Inject constructor(
         }
     }
 
-    /** Imports a batch, then checks the budgets once rather than after every message. */
+    /**
+     * Imports a batch, then checks the budgets once rather than after every message. Saved [BATCH] at a time:
+     * writing them together is much faster, and the screens catch up once per batch instead of once per message.
+     */
     suspend fun ingestAll(messages: List<RawMessage>): IngestSummary {
-        val summary = messages.fold(IngestSummary()) { summary, message -> summary + ingest(message, checkBudgets = false) }
+        val summary = messages.chunked(BATCH).fold(IngestSummary()) { before, batch ->
+            db.withTransaction { batch.fold(before) { summary, message -> summary + ingest(message, checkBudgets = false) } }
+        }
         if (summary.saved > 0) budgets.checkSoon()
         if (summary.saved > 0 || summary.completed > 0) widgets.get().refresh()
         return summary
     }
 
-    /** The id of the wallet row for [type] in [currency], created the first time it is needed. */
-    suspend fun walletId(type: Wallet, currency: String): Long = walletLock.withLock {
+    /**
+     * The id of the wallet row for [type] in [currency], created the first time it is needed. The table keeps
+     * the row unique, so no lock is needed here. One would freeze both sides if a message held it while waiting
+     * for an import to finish writing, and that import came to its own first message from the same wallet.
+     */
+    suspend fun walletId(type: Wallet, currency: String): Long {
         val code = currency.uppercase(Locale.ROOT)
-        wallets.find(type, code)?.let { return@withLock it.id }
+        wallets.find(type, code)?.let { return it.id }
         val id = wallets.insert(
             WalletEntity(type = type, currency = code, displayName = TransactionMapper.walletDisplayName(type, code)),
         )
-        if (id != -1L) id else requireNotNull(wallets.find(type, code)).id
+        return if (id != -1L) id else requireNotNull(wallets.find(type, code)).id
     }
 
     /** What the review screen shows: an email's subject and text without its HTML. */
