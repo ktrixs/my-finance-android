@@ -106,4 +106,55 @@ class BinanceTest {
         val picked = TestTxns.categorize(payment.copy(conversionId = got.id, categoryOverride = Categories.SHOPPING.key)).single()
         assertEquals(Categories.SHOPPING, picked.category)
     }
+
+    @Test
+    fun `a sale pairs the USDT that left Binance with the money that came in for it`() {
+        val sold = binance("20", Direction.DEBIT, TxKind.INTERNAL_TRANSFER, fee = "0.05")
+        val received = txn(day, 29_400, template = Template.MOMO_RECEIVED, direction = Direction.CREDIT, kind = TxKind.INCOME, counterparty = "PAUL NDAYISABA")
+        val sales = BinanceBook.sales(listOf(sold.copy(conversionId = received.id), received.copy(conversionId = sold.id)))
+        assertEquals(1, sales.size)
+        assertEquals(29_400L, sales[0].rwfMinor)
+        assertEquals(usdt("20"), sales[0].usdtMinor)
+        assertEquals(Wallet.MOMO, sales[0].paidTo)
+        // Unlinked, there is no sale; and the sale is not a buy.
+        assertEquals(0, BinanceBook.sales(listOf(sold, received)).size)
+        assertEquals(0, BinanceBook.buys(listOf(sold.copy(conversionId = received.id), received.copy(conversionId = sold.id))).size)
+    }
+
+    @Test
+    fun `money from selling USDT is your savings coming back, not income`() {
+        val sold = binance("20", Direction.DEBIT, TxKind.INTERNAL_TRANSFER)
+        val received = txn(day, 29_400, template = Template.MOMO_RECEIVED, direction = Direction.CREDIT, kind = TxKind.INCOME, counterparty = "PAUL NDAYISABA")
+        val (back) = TestTxns.categorize(received.copy(conversionId = sold.id))
+        assertEquals(Categories.SAVINGS, back.category)
+        assertEquals(CategoryType.TRANSFER, back.category.type)
+        val (plain) = TestTxns.categorize(received)
+        assertEquals(CategoryType.INCOME, plain.category.type)
+    }
+
+    @Test
+    fun `the rate from your latest P2P order wins over an older buy and over a buy at the same moment`() {
+        val at = LocalDateTime.of(day, LocalTime.NOON)
+        val payment = txn(day, 14_610, template = Template.MOMO_CASH_OUT, counterparty = "CORNER AGENT 12")
+        val got = binance("10", Direction.CREDIT, TxKind.INTERNAL_TRANSFER)
+        val buys = BinanceBook.buys(listOf(payment.copy(conversionId = got.id), got.copy(conversionId = payment.id)))
+        val sameTime = UsdtRate(BigDecimal("1460"), RateSource.P2P, at)
+        assertEquals(RateSource.P2P, BinanceBook.rate(buys, sameTime)!!.source)
+        val later = UsdtRate(BigDecimal("1470"), RateSource.P2P, at.plusDays(1))
+        assertEquals(BigDecimal("1470"), BinanceBook.rate(buys, later)!!.rwfPerUsdt)
+        val earlier = UsdtRate(BigDecimal("1440"), RateSource.P2P, at.minusDays(1))
+        assertEquals(RateSource.YOUR_BUY, BinanceBook.rate(buys, earlier)!!.source)
+    }
+
+    @Test
+    fun `a synced balance is a check like any other and entries after it move it`() {
+        val synced = BalanceCheck(-1, LocalDateTime.of(day, LocalTime.of(10, 30)), usdt("300"), synced = true)
+        val typedBefore = BalanceCheck(1, LocalDateTime.of(day, LocalTime.of(8, 0)), usdt("250"))
+        val spentAfter = binance("12.5", Direction.DEBIT, time = LocalTime.of(14, 0))
+        val spentBefore = binance("5", Direction.DEBIT, time = LocalTime.of(9, 0))
+        val balance = BinanceBook.balance(listOf(spentAfter, spentBefore), listOf(typedBefore, synced))
+        assertEquals(usdt("287.5"), balance.usdtMinor)
+        assertEquals(true, balance.check?.synced)
+        assertEquals(1, balance.entriesSince)
+    }
 }

@@ -123,7 +123,7 @@ object SalaryPlanner {
     fun plan(salaryMinor: Long, savePercent: Int, usual: Map<Category, Long>, monthsOfHistory: Int, paymentsMinor: Long = 0): SalaryPlan {
         val salary = salaryMinor.coerceAtLeast(0)
         val percent = savePercent.coerceIn(0, MAX_SAVE_PERCENT)
-        val save = roundSave(salary * percent / 100)
+        val save = saving(salary, percent)
         val payments = paymentsMinor.coerceAtLeast(0)
         val spend = (salary - save - payments).coerceAtLeast(0)
         val spending = usual.filter { (category, amount) -> category.type == CategoryType.SPENDING && amount > 0 }
@@ -216,6 +216,10 @@ object SalaryPlanner {
         val months = (1..MONTHS).map { thisMonth.minusMonths(it.toLong()) }.filter { !it.isBefore(firstMonth) }
         return if (first.dayOfMonth > 5 && months.size > 1) months - firstMonth else months
     }
+
+    /** What a month's plan saves from [salaryMinor] at [savePercent], rounded as the plan rounds it. */
+    fun saving(salaryMinor: Long, savePercent: Int): Long =
+        roundSave(salaryMinor.coerceAtLeast(0) * savePercent.coerceIn(0, MAX_SAVE_PERCENT) / 100)
 
     /** Your salary from the alerts: credits filed as Salary in the last four months. */
     fun findSalary(all: List<Categorized>, today: LocalDate, currency: String = "RWF"): FoundSalary? {

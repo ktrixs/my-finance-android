@@ -19,7 +19,15 @@ enum class Wallet {
 }
 
 /** Where a raw message came from. */
-enum class SourceChannel { SMS, NOTIFICATION, EMAIL, MANUAL }
+enum class SourceChannel {
+    SMS,
+    NOTIFICATION,
+    EMAIL,
+    MANUAL,
+
+    /** Read from an account's own API: Binance P2P orders, with a read-only key. */
+    API,
+}
 
 /** Money left the wallet (DEBIT) or came in (CREDIT). */
 enum class Direction { DEBIT, CREDIT }

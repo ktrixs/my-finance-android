@@ -67,6 +67,7 @@ import app.myfinance.insights.PlannedPayment
 import app.myfinance.insights.PlannedPayments
 import app.myfinance.insights.UsdtBuy
 import app.myfinance.parser.Direction
+import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
@@ -118,6 +119,10 @@ data class TransactionDetail(
     val buy: UsdtBuy? = null,
     /** A MoMo or I&M payment that could have bought USDT on Binance and isn't linked to any yet. */
     val canRecordBuy: Boolean = false,
+    /** A P2P buy read from Binance with no MoMo or I&M payment paired with it. */
+    val syncedBuyUnpaired: Boolean = false,
+    /** The USDT side of [buy] was read from Binance rather than typed in. */
+    val buySynced: Boolean = false,
 )
 
 @HiltViewModel
@@ -135,6 +140,7 @@ class TransactionViewModel @Inject constructor(
                 val person = personName(it)
                 val wallet = wallets.firstOrNull { w -> w.id == it.walletId }
                 val row = book?.rows?.firstOrNull { r -> r.id == it.id }
+                val buy = usdt?.buys?.firstOrNull { b -> b.paymentId == it.id || b.usdtTxId == it.id }
                 TransactionDetail(
                     tx = it,
                     wallet = wallet,
@@ -147,8 +153,11 @@ class TransactionViewModel @Inject constructor(
                     planned = book?.planned?.paymentFor(it.id),
                     plannedByYou = book?.planned?.linkedByYou(it.id) == true,
                     plannedOptions = book?.planned?.payments.orEmpty(),
-                    buy = usdt?.buys?.firstOrNull { b -> b.paymentId == it.id || b.usdtTxId == it.id },
+                    buy = buy,
                     canRecordBuy = row != null && BinanceStateBuilder.couldPayForUsdt(it, wallet?.type, row.categorized.category),
+                    syncedBuyUnpaired = buy == null && it.source == SourceChannel.API && it.direction == Direction.CREDIT &&
+                        (it.conversionId == null || it.conversionId == it.id),
+                    buySynced = buy != null && book?.rows?.firstOrNull { r -> r.id == buy.usdtTxId }?.entity?.source == SourceChannel.API,
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -209,6 +218,7 @@ fun TransactionScreen(
     onBoughtUsdt: (Long) -> Unit = {},
     onOpenBinance: () -> Unit = {},
     onOpenTransaction: (Long) -> Unit = {},
+    onPickPayment: (Long) -> Unit = {},
     viewModel: TransactionViewModel = hiltViewModel(),
 ) {
     val detail by viewModel.detail.collectAsStateWithLifecycle()
@@ -226,6 +236,7 @@ fun TransactionScreen(
         onOpenBinance = onOpenBinance,
         onOpenTransaction = onOpenTransaction,
         onUndoBuy = viewModel::undoBuy,
+        onPickPayment = onPickPayment,
     )
 }
 
@@ -245,6 +256,7 @@ fun TransactionContent(
     onOpenBinance: () -> Unit = {},
     onOpenTransaction: (Long) -> Unit = {},
     onUndoBuy: () -> Unit = {},
+    onPickPayment: (Long) -> Unit = {},
     today: LocalDate = LocalDate.now(),
 ) {
     var confirmRemove by remember { mutableStateOf(false) }
@@ -351,6 +363,9 @@ fun TransactionContent(
             if (current.buy == null && current.canRecordBuy) {
                 RecordBuyCard(saved = category?.key == Categories.SAVINGS.key, onClick = { onBoughtUsdt(tx.id) })
             }
+            if (current.syncedBuyUnpaired) {
+                PickPaymentCard(saidNone = tx.conversionId == tx.id, onClick = { onPickPayment(tx.id) })
+            }
 
             if (tx.direction == Direction.DEBIT && category?.type != CategoryType.TRANSFER && (current.planned != null || current.plannedOptions.isNotEmpty())) {
                 PlannedCard(current, onClick = { pickingPlanned = true })
@@ -455,7 +470,15 @@ fun TransactionContent(
         AlertDialog(
             onDismissRequest = { confirmUndoBuy = false },
             title = { Text("Undo this buy?") },
-            text = { Text("The USDT entry is removed from Binance, and the payment counts as it did before, under its own category.") },
+            text = {
+                Text(
+                    if (detail?.buySynced == true) {
+                        "The payment counts as it did before, under its own category. The P2P buy stays on Binance, as Binance reported it."
+                    } else {
+                        "The USDT entry is removed from Binance, and the payment counts as it did before, under its own category."
+                    },
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmUndoBuy = false
@@ -537,6 +560,35 @@ private fun RecordBuyCard(saved: Boolean, onClick: () -> Unit) {
                         "Say how much USDT it bought, and your Binance balance and rate follow."
                     } else {
                         "Say how much USDT it bought: it counts as saved instead of spent, and adds to Binance."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(AppIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** For a P2P buy read from Binance: which MoMo or I&M payment paid for it. */
+@Composable
+private fun PickPaymentCard(saidNone: Boolean, onClick: () -> Unit) {
+    AppCard(onClick = onClick, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HueAvatar(AppIcons.CurrencyExchange, Hue.AQUA, size = 40.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Paid with", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (saidNone) "Not from MoMo or I&M" else "Which payment paid for this?",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (saidNone) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    if (saidNone) {
+                        "You said no MoMo or I&M payment went with it. Tap to pick one after all."
+                    } else {
+                        "No MoMo or I&M payment of that amount came near it. Pick it, and it counts as saved, not spent."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -2,4 +2,10 @@
 <resources>
     <string name="app_name">My Finance</string>
     <string name="notification_listener_label">My Finance: MoMo alerts</string>
+    <string name="widget_label">Your money</string>
+    <string name="widget_description">Your total, what\'s safe to spend a day until payday, and this month\'s spending</string>
+    <string name="widget_title">Your money</string>
+    <string name="widget_waiting">…</string>
+    <string name="widget_safe">Safe to spend</string>
+    <string name="widget_spent">Spent this month</string>
 </resources>

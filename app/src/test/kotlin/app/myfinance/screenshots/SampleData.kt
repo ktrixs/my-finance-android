@@ -1,6 +1,8 @@
 package app.myfinance.screenshots
 
 import app.myfinance.data.AnalyticsRepository
+import app.myfinance.data.BinanceLink
+import app.myfinance.data.BinanceSettings
 import app.myfinance.data.BinanceState
 import app.myfinance.data.BinanceStateBuilder
 import app.myfinance.data.Ledger
@@ -10,6 +12,7 @@ import app.myfinance.data.db.CategoryRuleEntity
 import app.myfinance.data.db.PlannedPaymentEntity
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletEntity
+import app.myfinance.data.settings.SyncedBalance
 import app.myfinance.insights.Budget
 import app.myfinance.insights.CategorizerSettings
 import app.myfinance.parser.Direction
@@ -17,6 +20,7 @@ import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
+import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -370,6 +374,59 @@ object SampleData {
     )
 
     val binanceState: BinanceState by lazy { BinanceStateBuilder.build(binanceLedger, binanceChecks, null, null, today, shown = true) }
+
+    /** A P2P buy read from Binance on 19 December that no MoMo or I&M payment went with. */
+    val syncedBuy: TransactionEntity by lazy {
+        decemberUsdt.copy(
+            id = 100_004,
+            kind = TxKind.INTERNAL_TRANSFER,
+            amountMinor = 25_000_000,
+            occurredAt = LocalDateTime.of(2026, 12, 19, 17, 45).toInstant(offset).toEpochMilli(),
+            counterparty = "CryptoKigali",
+            description = "Paid 36,625 RWF, 1,465 RWF per USDT",
+            source = SourceChannel.API,
+            template = null,
+            externalId = "22874120055501",
+            dedupKey = "BINANCE:p2p:22874120055501",
+            conversionId = null,
+            categoryKey = null,
+        )
+    }
+
+    /** The half year with Binance connected: the synced P2P buy joins the entries. */
+    val syncedLedger: Ledger by lazy {
+        val linked = transactions.map { if (it.id == decemberUsdt.id) it.copy(conversionId = usdtPayment.id) else it }
+        val all = (linked + schoolFees + savingsMove + usdtPayment + binanceCardSpend + syncedBuy)
+            .sortedWith(compareByDescending<TransactionEntity> { it.occurredAt }.thenByDescending { it.id })
+        AnalyticsRepository.build(all, wallets, rules, settings = settings, planned = plannedPayments)
+    }
+
+    /** Binance connected with a read-only key, last synced this morning at 10:32. */
+    val binanceSync: BinanceSettings by lazy {
+        BinanceSettings(
+            rate = BigDecimal("1465"),
+            rateAtMs = syncedBuy.occurredAt,
+            rateFromP2p = true,
+            link = BinanceLink(
+                keyHint = "\u2026Q7x2",
+                lastSyncAt = LocalDateTime.of(2026, 12, 21, 10, 32),
+                error = null,
+                wallets = linkedMapOf("Funding" to 280_120_000L, "Spot" to 8_800_000L, "Earn" to 7_480_000L),
+                orders = 3,
+                matched = 2,
+            ),
+            synced = listOf(
+                SyncedBalance(LocalDateTime.of(2026, 12, 20, 20, 15).toInstant(offset).toEpochMilli(), 283_100_000),
+                SyncedBalance(LocalDateTime.of(2026, 12, 21, 10, 32).toInstant(offset).toEpochMilli(), 296_400_000),
+            ),
+        )
+    }
+
+    val binanceSyncedState: BinanceState by lazy {
+        BinanceStateBuilder.build(
+            syncedLedger, binanceChecks, binanceSync.rate, binanceSync.rateAtMs, today, shown = true, settings = binanceSync, zone = offset,
+        )
+    }
 
     val summaries: List<WalletSummary> by lazy {
         wallets.map { wallet ->

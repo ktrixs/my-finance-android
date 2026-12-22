@@ -65,8 +65,12 @@ object TxText {
         Template.MOMO_ADVANCE_USED -> "Overdraft used"
         Template.MOMO_ADVANCE_REPAID -> "Overdraft repaid"
         Template.MOMO_BANK_DEPOSIT -> "Deposit from a bank"
-        else -> payee(tx) ?: unnamed(tx)
+        // A P2P order read from Binance: the other side is a Binance nickname, which the details show.
+        else -> if (tx.source == SourceChannel.API) p2p(tx) else payee(tx) ?: unnamed(tx)
     }
+
+    private fun p2p(tx: TransactionEntity): String =
+        if (tx.direction == Direction.CREDIT) "Bought on P2P" else "Sold on P2P"
 
     /** A title for a transaction that names no one: what it did, from its kind and account. */
     private fun unnamed(tx: TransactionEntity): String {
@@ -99,6 +103,7 @@ object TxText {
         SourceChannel.NOTIFICATION -> "MoMo SMS notification"
         SourceChannel.EMAIL -> "I&M alert email"
         SourceChannel.MANUAL -> "Typed in by you"
+        SourceChannel.API -> "Binance P2P, synced"
     }
 
     fun wallet(type: Wallet): String = when (type) {

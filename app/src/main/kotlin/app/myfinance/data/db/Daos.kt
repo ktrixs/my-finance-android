@@ -111,6 +111,17 @@ interface TransactionDao {
     )
     suspend fun alertsMissingDetails(walletId: Long, direction: Direction, amountMinor: Long, fromMs: Long, toMs: Long): List<TransactionEntity>
 
+    /** Shown transactions in some wallets, one direction, between two moments: where a P2P order's payment is. */
+    @Query(
+        """
+        SELECT * FROM transactions
+        WHERE status != 'VOID' AND wallet_id IN (:walletIds) AND direction = :direction
+          AND occurred_at BETWEEN :fromMs AND :toMs
+        ORDER BY occurred_at
+        """,
+    )
+    suspend fun inWindow(walletIds: List<Long>, direction: Direction, fromMs: Long, toMs: Long): List<TransactionEntity>
+
     /** When the oldest I&M alert saved without its details happened; null when there is none. */
     @Query(
         """

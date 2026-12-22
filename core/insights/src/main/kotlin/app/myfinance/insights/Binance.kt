@@ -7,8 +7,11 @@ import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-/** A balance you read in the Binance app at a moment, in USDT's smallest unit. */
-data class BalanceCheck(val id: Long, val at: LocalDateTime, val balanceMinor: Long)
+/**
+ * A balance at a moment, in USDT's smallest unit: one you read in the Binance app, or one the app read from
+ * Binance itself with your read-only key ([synced]).
+ */
+data class BalanceCheck(val id: Long, val at: LocalDateTime, val balanceMinor: Long, val synced: Boolean = false)
 
 /** Where the USDT rate comes from. */
 enum class RateSource {
@@ -17,6 +20,9 @@ enum class RateSource {
 
     /** The rate you typed. */
     TYPED,
+
+    /** Your latest Binance P2P order, read from Binance. */
+    P2P,
 }
 
 /** What 1 USDT is worth in RWF. */
@@ -34,6 +40,16 @@ data class UsdtBuy(
     /** RWF per USDT this buy paid. */
     val rate: BigDecimal get() = BigDecimal(rwfMinor).divide(BinanceBook.usdt(usdtMinor), 2, RoundingMode.HALF_UP)
 }
+
+/** USDT sold for RWF that arrived on MoMo or I&M: the USDT that left Binance, and the money that came in for it. */
+data class UsdtSale(
+    val paymentId: Long,
+    val usdtTxId: Long,
+    val paidTo: Wallet,
+    val rwfMinor: Long,
+    val usdtMinor: Long,
+    val at: LocalDateTime,
+)
 
 /** The Binance balance and where it comes from. */
 data class BinanceBalance(
@@ -99,10 +115,28 @@ object BinanceBook {
         }.sortedByDescending { it.at }
     }
 
-    /** The newer of your latest buy and the rate you typed. */
+    /**
+     * Sales paid out to MoMo or I&M: a Binance debit and an RWF credit that point at each other. Newest first.
+     */
+    fun sales(txns: List<Txn>): List<UsdtSale> {
+        val byId = txns.associateBy { it.id }
+        return txns.mapNotNull { usdt ->
+            if (usdt.wallet != Wallet.BINANCE || usdt.direction != Direction.DEBIT) return@mapNotNull null
+            val payment = usdt.conversionId?.let(byId::get) ?: return@mapNotNull null
+            if (payment.direction != Direction.CREDIT || payment.currency != "RWF" || payment.conversionId != usdt.id) return@mapNotNull null
+            UsdtSale(payment.id, usdt.id, payment.wallet, payment.amountMinor, usdt.amountMinor, usdt.at)
+        }.sortedByDescending { it.at }
+    }
+
+    /**
+     * The newest of your latest buy and the rate you typed or Binance gave (your last P2P order). On the
+     * same moment the P2P order's own price wins: a buy's rate also carries the seller's rounding.
+     */
     fun rate(buys: List<UsdtBuy>, typed: UsdtRate?): UsdtRate? {
         val fromBuy = buys.maxByOrNull { it.at }?.let { UsdtRate(it.rate, RateSource.YOUR_BUY, it.at) }
-        return listOfNotNull(fromBuy, typed).maxByOrNull { it.at ?: LocalDateTime.MIN }
+        return listOfNotNull(fromBuy, typed).maxWithOrNull(
+            compareBy<UsdtRate> { it.at ?: LocalDateTime.MIN }.thenBy { if (it.source == RateSource.P2P) 1 else 0 },
+        )
     }
 
     /** USDT in whole RWF at [rate]. */

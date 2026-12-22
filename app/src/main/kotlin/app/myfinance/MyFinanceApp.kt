@@ -2,12 +2,16 @@ package app.myfinance
 
 import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Configuration
 import app.myfinance.di.ApplicationScope
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ingest.imap.SyncScheduler
 import app.myfinance.lock.AppLock
+import app.myfinance.reminders.Reminders
+import app.myfinance.widget.WidgetUpdater
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -23,6 +27,10 @@ class MyFinanceApp : Application(), Configuration.Provider {
 
     @Inject lateinit var syncScheduler: SyncScheduler
 
+    @Inject lateinit var reminders: Reminders
+
+    @Inject lateinit var widgets: WidgetUpdater
+
     @Inject @ApplicationScope
     lateinit var scope: CoroutineScope
 
@@ -36,6 +44,13 @@ class MyFinanceApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         ProcessLifecycleOwner.get().lifecycle.addObserver(appLock)
+        // Leaving the app brings the widget up to date with whatever changed in it.
+        ProcessLifecycleOwner.get().lifecycle.addObserver(
+            object : DefaultLifecycleObserver {
+                override fun onStop(owner: LifecycleOwner) = widgets.refresh()
+            },
+        )
+        reminders.schedule()
         scope.launch {
             val current = settings.current()
             if (current.imapEmail != null) {

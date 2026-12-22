@@ -12,6 +12,8 @@ import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.WalletDao
 import app.myfinance.data.security.SecretStore
+import app.myfinance.ingest.binance.BinanceApi
+import app.myfinance.ingest.binance.BinanceClients
 import app.myfinance.parser.ParserEngine
 import dagger.Module
 import dagger.Provides
@@ -65,6 +67,10 @@ object AppModule {
     @Provides
     @Singleton
     fun parserEngine(): ParserEngine = ParserEngine.default()
+
+    /** Binance over the network; tests answer with Binance's documented replies instead. */
+    @Provides
+    fun binanceClients(): BinanceClients = BinanceClients { key, secret -> BinanceApi(key, secret) }
 
     @Provides
     @Singleton

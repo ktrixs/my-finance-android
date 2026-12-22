@@ -1,5 +1,6 @@
 package app.myfinance.ui
 
+import android.util.Log
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -14,6 +15,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -34,9 +36,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.reminders.OpenRequests
+import app.myfinance.reminders.Opens
 import app.myfinance.ui.activity.ActivityScreen
 import app.myfinance.ui.binance.AddBinanceScreen
 import app.myfinance.ui.binance.BinanceActions
+import app.myfinance.ui.binance.BinanceConnectScreen
 import app.myfinance.ui.binance.BinanceScreen
 import app.myfinance.ui.binance.BuyUsdtScreen
 import app.myfinance.ui.budgets.BudgetsScreen
@@ -72,7 +77,8 @@ object Routes {
     const val CATEGORY = "category/{key}?month={month}&currency={currency}"
     const val BINANCE = "binance"
     const val ADD_BINANCE = "add-binance?type={type}"
-    const val BUY_USDT = "buy-usdt?payment={payment}"
+    const val BUY_USDT = "buy-usdt?payment={payment}&usdt={usdt}"
+    const val BINANCE_CONNECT = "binance-connect"
     const val SETTINGS = "settings"
     const val REVIEW = "review"
     const val SORT = "sort"
@@ -85,6 +91,9 @@ object Routes {
     fun addBinance(type: String? = null) = if (type == null) "add-binance" else "add-binance?type=$type"
 
     fun buyUsdt(paymentId: Long? = null) = if (paymentId == null) "buy-usdt" else "buy-usdt?payment=$paymentId"
+
+    /** Picks the MoMo or I&M payment for a P2P buy that Binance told the app about. */
+    fun payForUsdt(usdtTxId: Long) = "buy-usdt?usdt=$usdtTxId"
 
     fun category(key: String, month: YearMonth? = null, currency: String = "RWF") =
         "category/$key?month=${month ?: YearMonth.now()}&currency=$currency"
@@ -128,6 +137,15 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val onTab = route == null || route in tabRoutes
+    // A tapped reminder can ask for a tab (the month in review opens Insights).
+    val opens by OpenRequests.requests.collectAsStateWithLifecycle()
+    LaunchedEffect(opens) {
+        if (opens == Opens.INSIGHTS) {
+            // A tab that can't open yet just leaves you on Home.
+            runCatching { nav.openTab(Routes.INSIGHTS) }.onFailure { Log.w("MainNavigation", "Couldn't open Insights", it) }
+        }
+        if (opens != null) OpenRequests.done()
+    }
 
     CompositionLocalProvider(LocalHideAmounts provides hide) {
         Scaffold(
@@ -207,6 +225,7 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                         onBoughtUsdt = { nav.navigate(Routes.buyUsdt(it)) },
                         onOpenBinance = { nav.navigate(Routes.BINANCE) },
                         onOpenTransaction = { nav.navigate(Routes.transaction(it)) },
+                        onPickPayment = { nav.navigate(Routes.payForUsdt(it)) },
                     )
                 }
                 composable(
@@ -233,8 +252,13 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                             onBuy = { nav.navigate(Routes.buyUsdt(it)) },
                             onAdd = { nav.navigate(Routes.addBinance(it?.name)) },
                             onOpenTransaction = { nav.navigate(Routes.transaction(it)) },
+                            onConnect = { nav.navigate(Routes.BINANCE_CONNECT) },
+                            onPickPayment = { nav.navigate(Routes.payForUsdt(it)) },
                         ),
                     )
+                }
+                composable(Routes.BINANCE_CONNECT) {
+                    BinanceConnectScreen(onBack = { nav.popBackStack() }, onConnected = { nav.popBackStack() })
                 }
                 composable(
                     Routes.ADD_BINANCE,
@@ -255,6 +279,10 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                             type = NavType.LongType
                             defaultValue = -1L
                         },
+                        navArgument("usdt") {
+                            type = NavType.LongType
+                            defaultValue = -1L
+                        },
                     ),
                 ) {
                     BuyUsdtScreen(onDone = { nav.popBackStack() })
@@ -266,6 +294,7 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                         onOpenRules = { nav.navigate(Routes.RULES) },
                         onOpenSort = { nav.navigate(Routes.SORT) },
                         onOpenLoans = { nav.navigate(Routes.LOANS) },
+                        onConnectBinance = { nav.navigate(Routes.BINANCE_CONNECT) },
                     )
                 }
                 composable(Routes.REVIEW) {

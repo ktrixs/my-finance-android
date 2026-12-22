@@ -18,6 +18,9 @@ import app.myfinance.insights.MonthSummary
 import app.myfinance.insights.OverdraftState
 import app.myfinance.insights.RecurringDetector
 import app.myfinance.insights.RecurringPayment
+import app.myfinance.insights.SafeToSpend
+import app.myfinance.insights.SafeToSpendCalculator
+import app.myfinance.insights.SalaryPlanner
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.TxItem
@@ -27,6 +30,8 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** What tapping a card on Home does. */
@@ -75,6 +80,35 @@ sealed interface BankNotice {
     data class Failed(val message: String) : BankNotice
 }
 
+/** What your plan says, for safe to spend: the salary you set and the share it saves. */
+data class PlanSettings(val salaryMinor: Long? = null, val savePercent: Int = 0)
+
+/** The words of the safe-to-spend card. */
+object SafeText {
+    /** "until payday on 25 Dec (4 days)", or "until the end of December (11 days)" without a salary. */
+    fun until(safe: SafeToSpend, today: LocalDate): String {
+        val days = if (safe.daysLeft == 1) "1 day" else "${safe.daysLeft} days"
+        return if (safe.paydayFromSalary) {
+            "until payday on ${Format.dayMonth(safe.payday)} ($days)"
+        } else {
+            "until the end of ${safe.payday.minusDays(1).month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)} ($days)"
+        }
+    }
+
+    /** "Set aside first: 380,000 RWF of payments to make (Bank loan, Phone repair), 17,000 RWF of bills due and 40,000 RWF still to save." */
+    fun setAside(safe: SafeToSpend, hideAmounts: Boolean): String? {
+        val money = { minor: Long -> if (hideAmounts) "•••" else Money.format(minor, "RWF") }
+        val parts = listOfNotNull(
+            safe.paymentsMinor.takeIf { it > 0 }?.let { "${money(it)} of payments to make (${safe.payments.joinToString(", ") { p -> p.name }})" },
+            safe.billsMinor.takeIf { it > 0 }?.let { "${money(it)} of bills due" },
+            safe.savingMinor.takeIf { it > 0 }?.let { "${money(it)} still to save" },
+        )
+        if (parts.isEmpty()) return null
+        val joined = if (parts.size == 1) parts[0] else parts.dropLast(1).joinToString(", ") + " and " + parts.last()
+        return "Set aside first: $joined."
+    }
+}
+
 /** The loans card: what friends owe you and what you owe. */
 data class LoansCardUi(val owedToYouMinor: Long, val youOweMinor: Long, val people: Int)
 
@@ -109,6 +143,8 @@ data class HomeUiState(
     val upcoming: List<RecurringPayment> = emptyList(),
     val recurringMonthlyMinor: Long = 0,
     val recent: List<TxItem> = emptyList(),
+    /** What can be spent a day until payday; null until MoMo or I&M states a balance. */
+    val safe: SafeToSpend? = null,
 )
 
 object HomeStateBuilder {
@@ -124,6 +160,7 @@ object HomeStateBuilder {
         zone: ZoneId = ZoneId.systemDefault(),
         bank: BankLink,
         binance: BinanceState? = null,
+        plan: PlanSettings = PlanSettings(),
     ): HomeUiState {
         val overdraft = ledger.overdraft
         val loans = ledger.loans
@@ -169,6 +206,19 @@ object HomeStateBuilder {
         val statuses = budgets.filter { it.currency == CURRENCY }.map { BudgetMath.status(it, budgetSummary) }
         val writer = InsightWriter { if (hideAmounts) "•••" else Money.format(it, CURRENCY) }
         val recurring = RecurringDetector.detect(categorized, today, CURRENCY)
+        // Spendable money is MoMo and I&M less what the overdraft owes; Binance is savings.
+        val safe = counted.takeIf { it.isNotEmpty() }?.let { accounts ->
+            SafeToSpendCalculator.compute(
+                availableMinor = accounts.sumOf { it.balanceMinor!! } - owed,
+                all = categorized,
+                planned = ledger.planned,
+                recurring = recurring,
+                salary = SalaryPlanner.findSalary(categorized, today, CURRENCY),
+                monthlySaveMinor = plan.salaryMinor?.let { SalaryPlanner.saving(it, plan.savePercent) } ?: 0L,
+                today = today,
+                currency = CURRENCY,
+            )
+        }
 
         return HomeUiState(
             loading = false,
@@ -193,6 +243,7 @@ object HomeStateBuilder {
             upcoming = recurring.filter { !it.nextDate.isAfter(today.plusDays(31)) }.sortedBy { it.nextDate }.take(3),
             recurringMonthlyMinor = recurring.sumOf { it.monthlyMinor },
             recent = ledger.rows.take(5).map { it.toItem(today) },
+            safe = safe,
         )
     }
 
@@ -204,7 +255,7 @@ object HomeStateBuilder {
         val rwf = BalanceHistory.daily(ledger.balances, from, today)
         val rate = binance?.rate ?: return rwf
         val txns = ledger.rows.map { it.categorized.txn }
-        val usdt = BinanceBook.daily(txns, binance.checks, from, today)
+        val usdt = BinanceBook.daily(txns, binance.allChecks, from, today)
         return rwf.zip(usdt) { r, u -> if (r == null) null else r + (u?.let { BinanceBook.toRwf(it, rate) } ?: 0L) }
     }
 
@@ -241,7 +292,7 @@ object HomeStateBuilder {
 
     /** USDT first, then what it is worth in RWF and how fresh the balance is. */
     private fun binanceCard(base: WalletCardUi, state: BinanceState, money: (Long) -> String, today: LocalDate): WalletCardUi {
-        val fresh = state.balance.check?.let { "checked " + asOfLocal(it.at, today) } ?: "from your entries"
+        val fresh = state.balance.check?.let { (if (it.synced) "synced " else "checked ") + asOfLocal(it.at, today) } ?: "from your entries"
         val note = when {
             state.rwfMinor != null -> "≈ ${money(state.rwfMinor)} · $fresh"
             state.balance.usdtMinor == 0L -> "Tap to add your balance"

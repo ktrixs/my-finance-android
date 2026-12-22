@@ -15,7 +15,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Small secrets (the database key, the Gmail app password) encrypted with an AES key that
+ * Small secrets (the database key, the Gmail app password, the Binance read-only key) encrypted with an AES key that
  * never leaves the phone's Android Keystore. Files live in no-backup storage.
  */
 @Singleton
@@ -83,6 +83,8 @@ class SecretStore @Inject constructor(@ApplicationContext context: Context) {
     companion object {
         const val DB_KEY = "db_key"
         const val IMAP_PASSWORD = "imap_password"
+        const val BINANCE_API_KEY = "binance_api_key"
+        const val BINANCE_API_SECRET = "binance_api_secret"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "myfinance_secrets"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"

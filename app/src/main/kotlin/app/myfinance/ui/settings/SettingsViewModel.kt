@@ -9,6 +9,7 @@ import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.WalletEntity
 import app.myfinance.data.settings.AppSettings
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.ingest.binance.BinanceConnection
 import app.myfinance.ingest.imap.GmailConnection
 import app.myfinance.lock.AppLock
 import app.myfinance.lock.PinHasher
@@ -43,6 +44,7 @@ class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val ledger: LedgerRepository,
     private val gmail: GmailConnection,
+    private val binance: BinanceConnection,
     private val appLock: AppLock,
     reviewItems: ReviewItemDao,
     transactions: TransactionDao,
@@ -114,6 +116,12 @@ class SettingsViewModel @Inject constructor(
 
     fun syncGmailNow() = gmail.syncNow()
 
+    fun syncBinanceNow() = binance.syncNow()
+
+    fun disconnectBinance() {
+        viewModelScope.launch { binance.disconnect() }
+    }
+
     /** Reads every alert of the last 120 days again: fills in any saved without their details. */
     fun rereadGmail() {
         viewModelScope.launch {
@@ -135,6 +143,14 @@ class SettingsViewModel @Inject constructor(
 
     fun setBudgetAlerts(on: Boolean) {
         viewModelScope.launch { settingsRepository.setBudgetAlerts(on) }
+    }
+
+    fun setBillReminders(on: Boolean) {
+        viewModelScope.launch { settingsRepository.setBillReminders(on) }
+    }
+
+    fun setMonthReview(on: Boolean) {
+        viewModelScope.launch { settingsRepository.setMonthReview(on) }
     }
 
     fun setHideAmounts(on: Boolean) {

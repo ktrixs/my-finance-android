@@ -36,10 +36,10 @@ class HomeViewModel @Inject constructor(
         combine(analytics.budgets, reviewItems.observeCount(), ::Pair),
         binance.state,
         combine(settings.settings, ledger.alertsMissingDetails) { s, missing ->
-            s.hideAmounts to BankLink(s.imapEmail, s.imapLastSyncMs, s.imapLastError, missing, s.imapDetailsReread)
+            Triple(s.hideAmounts, BankLink(s.imapEmail, s.imapLastSyncMs, s.imapLastError, missing, s.imapDetailsReread), PlanSettings(s.salaryMinor, s.savePercent))
         }.distinctUntilChanged(),
-    ) { summaries, book, (budgets, reviewCount), binanceState, (hide, bank) ->
-        HomeStateBuilder.build(summaries, book, budgets, reviewCount, LocalDate.now(), hideAmounts = hide, bank = bank, binance = binanceState)
+    ) { summaries, book, (budgets, reviewCount), binanceState, (hide, bank, plan) ->
+        HomeStateBuilder.build(summaries, book, budgets, reviewCount, LocalDate.now(), hideAmounts = hide, bank = bank, binance = binanceState, plan = plan)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())

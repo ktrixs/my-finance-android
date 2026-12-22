@@ -75,8 +75,9 @@ class Categorizer(
     fun categorize(txn: Txn): Categorized {
         val key = MatchKeys.of(txn)
         Categories.byKey(txn.categoryOverride)?.let { return Categorized(txn, it, CategorySource.YOU, key) }
-        // You said this payment bought USDT on Binance: the money is still yours, saved rather than spent.
-        if (txn.conversionId != null && txn.direction == Direction.DEBIT && txn.wallet != Wallet.BINANCE) {
+        // This payment bought USDT on Binance, or this money came from selling some: it is still yours,
+        // saved rather than spent, and coming back from savings rather than earned.
+        if (txn.conversionId != null && txn.wallet != Wallet.BINANCE) {
             return Categorized(txn, Categories.SAVINGS, CategorySource.AUTO, key)
         }
         if (key != null) {

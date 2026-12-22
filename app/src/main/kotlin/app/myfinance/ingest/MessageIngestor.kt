@@ -14,6 +14,7 @@ import app.myfinance.parser.ParserEngine
 import app.myfinance.parser.RawMessage
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Wallet
+import app.myfinance.widget.WidgetUpdater
 import kotlinx.coroutines.sync.Mutex
 import org.jsoup.Jsoup
 import kotlinx.coroutines.sync.withLock
@@ -67,6 +68,8 @@ class MessageIngestor @Inject constructor(
     private val transactions: TransactionDao,
     private val reviewItems: ReviewItemDao,
     private val budgets: BudgetWatcher,
+    // Lazy: the widget reads the ledger, which uses this class.
+    private val widgets: dagger.Lazy<WidgetUpdater>,
 ) {
     private val walletLock = Mutex()
 
@@ -93,12 +96,18 @@ class MessageIngestor @Inject constructor(
                 val walletId = walletId(tx.wallet, tx.currency)
                 val entity = TransactionMapper.toEntity(tx, walletId, message.channel, nowMs)
                 EarlierAlerts.complete(transactions, entity, message.receivedAt?.toInstant()?.toEpochMilli())
-                    ?.let { return IngestOutcome.Completed(it) }
+                    ?.let {
+                        if (checkBudgets) widgets.get().refresh()
+                        return IngestOutcome.Completed(it)
+                    }
                 val id = transactions.insert(entity)
                 if (id == -1L) {
                     IngestOutcome.Duplicate
                 } else {
-                    if (checkBudgets) budgets.checkSoon()
+                    if (checkBudgets) {
+                        budgets.checkSoon()
+                        widgets.get().refresh()
+                    }
                     IngestOutcome.Saved(id)
                 }
             }
@@ -123,6 +132,7 @@ class MessageIngestor @Inject constructor(
     suspend fun ingestAll(messages: List<RawMessage>): IngestSummary {
         val summary = messages.fold(IngestSummary()) { summary, message -> summary + ingest(message, checkBudgets = false) }
         if (summary.saved > 0) budgets.checkSoon()
+        if (summary.saved > 0 || summary.completed > 0) widgets.get().refresh()
         return summary
     }
 

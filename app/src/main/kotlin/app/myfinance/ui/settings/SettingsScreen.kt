@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -47,6 +48,7 @@ import app.myfinance.data.Money
 import app.myfinance.data.settings.AppSettings
 import app.myfinance.insights.Names
 import app.myfinance.parser.Wallet
+import app.myfinance.reminders.Reminders
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.GmailSetupSection
@@ -69,6 +71,7 @@ fun SettingsScreen(
     onOpenRules: () -> Unit,
     onOpenSort: () -> Unit,
     onOpenLoans: () -> Unit,
+    onConnectBinance: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -76,11 +79,35 @@ fun SettingsScreen(
     val reviewCount by viewModel.reviewCount.collectAsStateWithLifecycle()
     val ruleCount by viewModel.ruleCount.collectAsStateWithLifecycle()
     val missingDetails by viewModel.alertsMissingDetails.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // Which switch asked Android for permission to notify: it turns on only if you allow it.
+    var askingFor by rememberSaveable { mutableStateOf<Notify?>(null) }
+    var canNotify by remember { mutableStateOf(Reminders.canNotify(context)) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        viewModel.setBudgetAlerts(granted)
+        canNotify = granted
+        when (askingFor) {
+            Notify.BUDGETS -> viewModel.setBudgetAlerts(granted)
+            Notify.BILLS -> viewModel.setBillReminders(granted)
+            Notify.MONTH -> viewModel.setMonthReview(granted)
+            null -> Unit
+        }
+        askingFor = null
+    }
+    // Only Android 13 and later ask; before that the app may always notify.
+    val askToNotify = { if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    val switchNotify = { kind: Notify, on: Boolean ->
+        if (on && !Reminders.canNotify(context)) {
+            askingFor = kind
+            askToNotify()
+        } else {
+            when (kind) {
+                Notify.BUDGETS -> viewModel.setBudgetAlerts(on)
+                Notify.BILLS -> viewModel.setBillReminders(on)
+                Notify.MONTH -> viewModel.setMonthReview(on)
+            }
+        }
     }
     val form by viewModel.form.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     var changingPin by remember { mutableStateOf(false) }
     val current = settings ?: return
 
@@ -147,10 +174,29 @@ fun SettingsScreen(
                 LinkRow("Category rules", if (ruleCount == 1) "1 rule" else "$ruleCount rules", onOpenRules)
                 LinkRow("Sort unsorted spending", "Payees the app doesn't know yet", onOpenSort)
                 LinkRow("Loans", "Who owes you, and who you owe", onOpenLoans)
-                SwitchRow("Budget alerts", "A notification at 80% and when a budget runs out", current.budgetAlerts) { on ->
-                    val needsPermission = on && Build.VERSION.SDK_INT >= 33 &&
-                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    if (needsPermission) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else viewModel.setBudgetAlerts(on)
+            }
+
+            SectionCard("Notifications") {
+                SwitchRow("Budget alerts", "A notification at 80% and when a budget runs out", current.budgetAlerts) { switchNotify(Notify.BUDGETS, it) }
+                SwitchRow(
+                    "Bills due tomorrow",
+                    "At 8 in the morning, the day before a regular payment is due",
+                    current.billReminders,
+                ) { switchNotify(Notify.BILLS, it) }
+                SwitchRow(
+                    "Month in review",
+                    "On the 1st: what you spent last month, where most of it went and what you saved",
+                    current.monthReview,
+                ) { switchNotify(Notify.MONTH, it) }
+                if (!canNotify && (current.budgetAlerts || current.billReminders || current.monthReview)) {
+                    Text(
+                        "Android isn't letting the app notify you yet, so these can't reach you.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    OutlinedButton(onClick = { askToNotify() }) {
+                        Text("Allow notifications")
+                    }
                 }
             }
 
@@ -226,6 +272,13 @@ fun SettingsScreen(
                 }
             }
 
+            BinanceSection(
+                current,
+                onConnect = onConnectBinance,
+                onSyncNow = viewModel::syncBinanceNow,
+                onDisconnect = viewModel::disconnectBinance,
+            )
+
             SectionCard("Security") {
                 OutlinedButton(onClick = { changingPin = true }) { Text("Change PIN") }
                 if (SystemSettings.biometricAvailable(context)) {
@@ -245,7 +298,8 @@ fun SettingsScreen(
             SectionCard("About") {
                 Text(
                     "My Finance ${BuildConfig.VERSION_NAME}. Your data stays on this phone in an encrypted database. " +
-                        "Only the backups you make under Your data keep a copy anywhere else.",
+                        "Only the backups you make under Your data keep a copy anywhere else. The app only reads from " +
+                        "the accounts you connect (Gmail for I&M's alerts, Binance with a read-only key) and sends them nothing.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
@@ -271,6 +325,67 @@ fun SettingsScreen(
 }
 
 /** "The last check read 12 alert emails: 2 new, 197 filled in." Null before a check has counted anything. */
+/** Binance with a read-only key: connect, see how the syncs go, sync now or disconnect. */
+@Composable
+private fun BinanceSection(settings: AppSettings, onConnect: () -> Unit, onSyncNow: () -> Unit, onDisconnect: () -> Unit) {
+    var confirmDisconnect by remember { mutableStateOf(false) }
+    SectionCard("Binance") {
+        val hint = settings.binanceKeyHint
+        if (hint == null) {
+            Text(
+                "Let the app read your Binance balance and P2P orders with a read-only key. P2P buys are matched to the " +
+                    "MoMo or I&M payment that paid for them. The key can't trade or withdraw.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Button(onClick = onConnect) { Text("Connect Binance") }
+        } else {
+            val last = settings.binanceLastSyncMs
+            if (last != null) {
+                val offset = ZoneId.systemDefault().rules.getOffset(java.time.Instant.ofEpochMilli(last)).totalSeconds
+                StatusLine(true, "Connected with the key ending $hint. Last synced ${Format.dateTime(last, offset)}.")
+            } else if (settings.binanceLastError == null) {
+                StatusLine(true, "Connected with the key ending $hint. Reading your Binance…")
+            }
+            binanceSyncText(settings)?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            settings.binanceLastError?.let { StatusLine(false, it) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onSyncNow) { Text("Sync now") }
+                TextButton(onClick = onConnect) { Text("Change key") }
+                TextButton(onClick = { confirmDisconnect = true }) { Text("Disconnect") }
+            }
+        }
+    }
+    if (confirmDisconnect) {
+        AlertDialog(
+            onDismissRequest = { confirmDisconnect = false },
+            title = { Text("Disconnect Binance?") },
+            text = {
+                Text(
+                    "The app forgets the key and stops syncing. P2P orders already read stay, and the balance goes back " +
+                        "to what you type in. To be sure the key can't be used, delete it in Binance's API Management too.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDisconnect = false
+                    onDisconnect()
+                }) { Text("Disconnect") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Keep it") } },
+        )
+    }
+}
+
+/** "The last sync read 12 P2P orders; 11 went with a MoMo or I&M payment." */
+internal fun binanceSyncText(settings: AppSettings): String? {
+    val orders = settings.binanceLastOrders ?: return null
+    if (orders == 0) return "The last sync found no P2P orders in USDT."
+    val matched = settings.binanceLastMatched ?: 0
+    return "The last sync read $orders P2P ${if (orders == 1) "order" else "orders"}; $matched went with a MoMo or I&M payment."
+}
+
 internal fun gmailFoundText(settings: AppSettings): String? {
     val found = settings.imapLastFound ?: return null
     if (found == 0) return "The last check found no new I&M alert emails."
@@ -359,3 +474,6 @@ private fun FareRangeDialog(minMinor: Long, maxMinor: Long, onDismiss: () -> Uni
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+/** The notifications Settings can switch on, each of which needs Android's permission first. */
+private enum class Notify { BUDGETS, BILLS, MONTH }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -55,6 +56,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.myfinance.insights.Hue
 import app.myfinance.insights.InsightKind
+import app.myfinance.insights.SafeToSpend
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
@@ -84,6 +86,8 @@ import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.SystemSettings
 import app.myfinance.ui.theme.AppColors
 import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.theme.moneyInColor
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -178,6 +182,9 @@ fun HomeContent(state: HomeUiState, momoAlertsOff: Boolean, actions: HomeActions
                         modifier = Modifier.padding(horizontal = ScreenPadding),
                     )
                 }
+            }
+            state.safe?.let { safe ->
+                item("safe") { SafeToSpendCard(safe, state.today, actions.onOpenBudgets, Modifier.padding(horizontal = ScreenPadding)) }
             }
             state.loans?.let { loans ->
                 item("loans") { LoansCard(loans, actions.onOpenLoans, Modifier.padding(horizontal = ScreenPadding)) }
@@ -513,6 +520,75 @@ private fun LoansCard(card: LoansCardUi, onClick: () -> Unit, modifier: Modifier
 }
 
 /** This month's spending so far, against last month at the same day, with the pace chart. */
+/**
+ * What can be spent a day until payday, once the payments to make, the bills due before it and the rest of
+ * the month's saving are set aside; or how far short the money is.
+ */
+@Composable
+private fun SafeToSpendCard(safe: SafeToSpend, today: LocalDate, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val short = safe.shortMinor > 0
+    val until = SafeText.until(safe, today)
+    AppCard(modifier, onClick = onOpen) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HueAvatar(if (short) AppIcons.Warning else AppIcons.Today, if (short) Hue.RED else Hue.GREEN, size = 40.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (short) "Short before payday" else "Safe to spend",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (short) {
+                    Text(
+                        moneyText(safe.shortMinor, "RWF"),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                } else {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        AmountText(safe.perDayMinor, "RWF", style = MaterialTheme.typography.headlineSmall, currencyScale = 0.55f)
+                        Text(" a day", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 3.dp))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            if (short) {
+                "What must come out before payday is more than MoMo and I&M hold, $until."
+            } else {
+                "${moneyText(safe.safeMinor, "RWF")} to last $until."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        SafeText.setAside(safe, LocalHideAmounts.current)?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (!short && safe.setAsideMinor > 0 && safe.availableMinor > 0) {
+            Spacer(Modifier.height(12.dp))
+            SafeBar(safe)
+        }
+    }
+}
+
+/** The money on MoMo and I&M: the part set aside, and the part safe to spend. */
+@Composable
+private fun SafeBar(safe: SafeToSpend) {
+    val total = safe.availableMinor.coerceAtLeast(1)
+    val aside = safe.setAsideMinor.coerceIn(0, total)
+    val colors = AppTheme.colors
+    Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp))) {
+        if (aside > 0) Box(Modifier.weight(aside.toFloat()).fillMaxHeight().background(colors.chartMuted))
+        if (total - aside > 0) {
+            if (aside > 0) Spacer(Modifier.width(2.dp))
+            Box(Modifier.weight((total - aside).toFloat()).fillMaxHeight().background(moneyInColor()))
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    LegendRow(listOf(colors.chartMuted to "Set aside", moneyInColor() to "Safe to spend"))
+}
+
 @Composable
 private fun MonthCard(state: HomeUiState, onOpenInsights: () -> Unit, modifier: Modifier = Modifier) {
     val summary = state.summary ?: return

@@ -3,6 +3,12 @@ package app.myfinance.screenshots
 import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxSize
+import app.myfinance.widget.WidgetViews
+import app.myfinance.widget.WidgetContent
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.fillMaxWidth
+import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -32,6 +38,7 @@ import app.myfinance.insights.PlannedPayment
 import app.myfinance.insights.PlannedStatus
 import java.time.LocalDateTime
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -59,12 +66,14 @@ import app.myfinance.ui.binance.AddBinanceContent
 import app.myfinance.ui.binance.AddBinanceUiState
 import app.myfinance.ui.binance.BalanceFields
 import app.myfinance.ui.binance.BinanceActions
+import app.myfinance.ui.binance.BinanceConnectContent
 import app.myfinance.ui.binance.BinanceContent
 import app.myfinance.ui.binance.BinanceUi
 import app.myfinance.ui.binance.BuyForm
 import app.myfinance.ui.binance.BuyUi
 import app.myfinance.ui.binance.BuyUiState
 import app.myfinance.ui.binance.BuyUsdtContent
+import app.myfinance.ui.binance.ConnectUiState
 import app.myfinance.ui.binance.EntryType
 import app.myfinance.ui.detail.TransactionContent
 import app.myfinance.ui.detail.TransactionDetail
@@ -72,6 +81,7 @@ import app.myfinance.ui.home.BankLink
 import app.myfinance.ui.home.HomeActions
 import app.myfinance.ui.home.HomeContent
 import app.myfinance.ui.home.HomeStateBuilder
+import app.myfinance.ui.home.PlanSettings
 import app.myfinance.ui.insights.InsightsContent
 import app.myfinance.ui.insights.InsightsStateBuilder
 import app.myfinance.ui.loans.LoansContent
@@ -131,6 +141,7 @@ class ScreenshotTest {
 
     private fun homeState() = HomeStateBuilder.build(
         data.summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset, bank = bankConnected, binance = data.binanceState,
+        plan = PlanSettings(salaryMinor = 865_000, savePercent = 20),
     )
 
     @Test fun home() = shoot("01-home") { HomeContent(homeState(), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30)) }
@@ -444,6 +455,49 @@ class ScreenshotTest {
         BuyUsdtContent(ui, onBack = {}, onSelect = {}, onUsdt = {}, onAlways = {}, onSave = {})
     }
 
+    /** Binance connected with a read-only key: the balance from this morning's sync, and a P2P buy waiting for its payment. */
+    @Test @Config(qualifiers = TALL)
+    fun binanceSynced() = shoot("13-binance-synced") {
+        BinanceContent(BinanceUi.build(data.binanceSyncedState, data.today), BinanceActions())
+    }
+
+    @Test fun binanceSyncedDark() = shoot("13-binance-synced-dark", dark = true) {
+        BinanceContent(BinanceUi.build(data.binanceSyncedState, data.today), BinanceActions())
+    }
+
+    /** A sync that failed says why, with a way to try again or change the key. */
+    @Test fun binanceSyncError() = shoot("13-binance-sync-error") {
+        val link = data.binanceSync.link!!.copy(error = "Binance didn't accept this key. Copy the API key and the secret key again, in full.")
+        val state = data.binanceSyncedState.copy(link = link)
+        BinanceContent(BinanceUi.build(state, data.today), BinanceActions())
+    }
+
+    @Test @Config(qualifiers = TALL)
+    fun binanceConnect() = shoot("13-binance-connect") {
+        BinanceConnectContent(
+            ConnectUiState(error = "This key can also trade. For your safety the app only takes a key that can do nothing but read: make one with only \"Enable Reading\" ticked, and delete this one in Binance."),
+            apiKey = rememberTextFieldState("Xk3pQ9vR2mT8wL5nB7cY1dF6gH4jK0sA9zE2uI8oP3qW5rT7yU1iO4pL6kJ8hG2f"),
+            secret = rememberTextFieldState("made-up-secret-for-the-screenshot-only-0000000000000000000000000"),
+            onBack = {},
+            onConnect = {},
+        )
+    }
+
+    /** Picking the MoMo or I&M payment for the P2P buy no payment was found for. */
+    @Test @Config(qualifiers = TALL)
+    fun binancePickPayment() = shoot("13-binance-pick-payment") {
+        val state = data.binanceSyncedState
+        val row = data.syncedLedger.rows.first { it.id == data.syncedBuy.id }
+        val payments = BuyUi.choices(state, null, data.today).sortedBy { kotlin.math.abs(it.row.entity.occurredAt - row.entity.occurredAt) }
+        val ui = BuyUiState(
+            payments = payments,
+            form = BuyForm(selected = payments.firstOrNull()?.id),
+            rate = state.rate?.rwfPerUsdt,
+            linking = BuyUi.target(row, data.today),
+        )
+        BuyUsdtContent(ui, onBack = {}, onSelect = {}, onUsdt = {}, onAlways = {}, onSave = {})
+    }
+
     @Test @Config(qualifiers = TALL)
     fun binanceEntry() = shoot("13-binance-entry") {
         AddBinanceContent(
@@ -562,6 +616,39 @@ class ScreenshotTest {
                 onPick = { _, _ -> },
                 modifier = Modifier.padding(top = 24.dp),
             )
+        }
+    }
+
+    /** The home screen widget as Android draws it from its RemoteViews, on a made-up wallpaper. */
+    @Test fun widget() {
+        val home = homeState()
+        val at = data.today.atTime(21, 49)
+        val shown = WidgetContent.from(home, hideAmounts = false, at)
+        val hidden = WidgetContent.from(home, hideAmounts = true, at)
+        shoot("14-widget") {
+            Column(
+                Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B3A55), Color(0xFF16202F)))).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                AndroidView(
+                    factory = { ctx -> WidgetViews.full(ctx, shown).apply(ctx, FrameLayout(ctx)) },
+                    modifier = Modifier.fillMaxWidth().height(160.dp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    AndroidView(
+                        factory = { ctx -> WidgetViews.small(ctx, shown).apply(ctx, FrameLayout(ctx)) },
+                        modifier = Modifier.weight(1f).height(84.dp),
+                    )
+                    AndroidView(
+                        factory = { ctx -> WidgetViews.small(ctx, hidden).apply(ctx, FrameLayout(ctx)) },
+                        modifier = Modifier.weight(1f).height(84.dp),
+                    )
+                }
+                AndroidView(
+                    factory = { ctx -> WidgetViews.full(ctx, hidden).apply(ctx, FrameLayout(ctx)) },
+                    modifier = Modifier.fillMaxWidth().height(160.dp),
+                )
+            }
         }
     }
 }

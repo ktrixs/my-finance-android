@@ -116,4 +116,45 @@ class BinanceStateTest {
         assertEquals("Your alerts don't state a balance yet", note(bank.copy(detailsReread = true)))
         assertTrue(HomeStateBuilder.build(summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset, bank = bank, binance = state).totalNote.contains("I&M not in yet"))
     }
+
+    @Test
+    fun `with Binance connected the balance starts from the last sync, and the rate from the last P2P order`() {
+        val synced = data.binanceSyncedState
+        assertEquals(296_400_000L, synced.balance.usdtMinor)
+        assertTrue(synced.balance.check!!.synced)
+        assertEquals(0, synced.balance.entriesSince)
+        assertEquals(RateSource.P2P, synced.rate?.source)
+        // 296.40 × 1,465 = 434,226
+        assertEquals(434_226L, synced.rwfMinor)
+        assertEquals(listOf("BINANCE:p2p:22874120055501"), synced.unmatched.map { it.entity.dedupKey })
+        // What the syncs read never shows (or can be removed) as a check you typed.
+        assertEquals(listOf(1L), synced.checks.map { it.id })
+        assertEquals(3, synced.allChecks.size)
+
+        val ui = BinanceUi.build(synced, data.today)
+        assertTrue(ui.connected)
+        assertEquals("Synced with Binance today 10:32", ui.freshness)
+        assertEquals("Funding 280.12 · Spot 8.80 · Earn 7.48", ui.walletsLine)
+        assertEquals("From your P2P order on 19 Dec", ui.rateSource)
+        assertEquals("The last sync read 3 P2P orders: 2 went with a MoMo or I&M payment.", ui.syncInfo)
+        assertEquals(listOf(data.syncedBuy.id), ui.unmatched.map { it.id })
+    }
+
+    @Test
+    fun `a synced P2P buy is titled by what it did and says where it came from`() {
+        val row = data.syncedLedger.rows.first { it.id == data.syncedBuy.id }
+        assertEquals("Bought on P2P", app.myfinance.ui.TxText.title(row.entity))
+        assertEquals("Binance P2P, synced", app.myfinance.ui.TxText.source(row.entity.source))
+        assertEquals(Categories.TRANSFERS, row.categorized.category)
+    }
+
+    @Test
+    fun `once disconnected, what the syncs read no longer stands for the balance`() {
+        val balances = listOf(app.myfinance.data.settings.SyncedBalance(1_766_300_000_000, 296_400_000))
+        val connected = BinanceSettings.of(app.myfinance.data.settings.AppSettings(binanceKeyHint = "\u2026Q7x2", binanceBalances = balances))
+        assertEquals(balances, connected.synced)
+        val gone = BinanceSettings.of(app.myfinance.data.settings.AppSettings(binanceKeyHint = null, binanceBalances = balances))
+        assertNull(gone.link)
+        assertEquals(emptyList<app.myfinance.data.settings.SyncedBalance>(), gone.synced)
+    }
 }
