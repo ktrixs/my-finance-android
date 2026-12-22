@@ -1,11 +1,13 @@
 package app.myfinance.ui.components
 
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
@@ -35,10 +37,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.myfinance.ingest.IngestSummary
 import app.myfinance.ingest.imap.GmailConnection
+import app.myfinance.sms.SmsFeature
 import app.myfinance.ui.system.SystemSettings
 import app.myfinance.ui.theme.moneyInColor
 
@@ -67,22 +71,53 @@ fun StatusLine(ok: Boolean, text: String) {
     }
 }
 
-/** Notification access, which lets the app read MoMo's SMS as they arrive. Re-checked whenever you come back. */
+/**
+ * How MoMo's SMS reach the app. Where the build may read SMS, that is enough by itself; reading notifications is
+ * then only offered as the other way, until SMS reading is allowed. Re-checked whenever you come back.
+ */
 @Composable
-fun MomoAccessSection() {
+fun MomoSections(sms: SmsFeature, importStatus: SmsImportStatus, onImport: () -> Unit) {
     val context = LocalContext.current
-    var granted by remember { mutableStateOf(SystemSettings.notificationAccessGranted(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { granted = SystemSettings.notificationAccessGranted(context) }
+    fun smsAllowed() = sms.available &&
+        sms.permissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+    var smsGranted by remember { mutableStateOf(smsAllowed()) }
+    var accessGranted by remember { mutableStateOf(SystemSettings.notificationAccessGranted(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        smsGranted = smsAllowed()
+        accessGranted = SystemSettings.notificationAccessGranted(context)
+    }
 
-    SectionCard("MoMo alerts") {
+    if (sms.available) {
+        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { smsGranted = smsAllowed() }
+        SmsSection(
+            permissionGranted = smsGranted,
+            onRequestPermission = { launcher.launch(sms.permissions.toTypedArray()) },
+            importStatus = importStatus,
+            onImport = onImport,
+        )
+    }
+    if (!smsGranted || accessGranted) MomoAccessSection(accessGranted, otherWay = sms.available)
+}
+
+/** Notification access, which lets the app read MoMo's SMS as they arrive. */
+@Composable
+private fun MomoAccessSection(granted: Boolean, otherWay: Boolean) {
+    val context = LocalContext.current
+    SectionCard(if (otherWay) "MoMo from notifications" else "MoMo alerts") {
         Text(
-            "My Finance reads MoMo's SMS from your messages app's notifications. It looks only at messages " +
+            (if (otherWay) "Without SMS reading, My Finance can read" else "My Finance reads") +
+                " MoMo's SMS from your messages app's notifications. It looks only at messages " +
                 "from M-Money; chats with people are skipped without being read or saved.",
             style = MaterialTheme.typography.bodyMedium,
         )
-        StatusLine(granted, if (granted) "Notification access is on" else "Notification access is off")
+        if (granted || !otherWay) StatusLine(granted, if (granted) "Notification access is on" else "Notification access is off")
         if (!granted) {
-            Button(onClick = { SystemSettings.openNotificationAccess(context) }) { Text("Turn on notification access") }
+            val turnOn = { SystemSettings.openNotificationAccess(context) }
+            if (otherWay) {
+                OutlinedButton(onClick = turnOn) { Text("Turn on notification access") }
+            } else {
+                Button(onClick = turnOn) { Text("Turn on notification access") }
+            }
             Text(
                 "If Android says this setting is restricted: open App info, tap the three dots at the top right, " +
                     "choose Allow restricted settings, then come back and try again. Android asks this for apps " +
@@ -115,7 +150,7 @@ fun IngestSummary.describe(): String = buildString {
 
 /** Reading MoMo SMS directly, in the build that has the SMS permission. */
 @Composable
-fun SmsSection(
+private fun SmsSection(
     permissionGranted: Boolean,
     onRequestPermission: () -> Unit,
     importStatus: SmsImportStatus,
@@ -123,8 +158,8 @@ fun SmsSection(
 ) {
     SectionCard("MoMo SMS") {
         Text(
-            "This build can also read MoMo's SMS directly, including the ones already in your inbox. " +
-                "Only messages from M-Money are read.",
+            "My Finance reads MoMo's SMS as they arrive, and can read the ones already in your inbox. " +
+                "It looks only at messages from M-Money; chats with people are skipped without being read or saved.",
             style = MaterialTheme.typography.bodyMedium,
         )
         StatusLine(permissionGranted, if (permissionGranted) "SMS reading is allowed" else "SMS reading is not allowed yet")

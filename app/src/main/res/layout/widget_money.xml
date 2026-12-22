@@ -37,8 +37,9 @@
     <TextView
         android:id="@+id/widget_total"
         android:layout_width="match_parent"
-        android:layout_height="36dp"
-        android:autoSizeMaxTextSize="30sp"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:autoSizeMaxTextSize="36sp"
         android:autoSizeMinTextSize="16sp"
         android:autoSizeTextType="uniform"
         android:gravity="center_vertical"

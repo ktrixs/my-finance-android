@@ -4,12 +4,14 @@ import android.app.Application
 import android.util.SizeF
 import android.view.View
 import android.view.View.MeasureSpec
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.RemoteViews
 import android.widget.TextView
 import app.myfinance.R
 import app.myfinance.widget.WidgetViews.Layout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -39,15 +41,15 @@ class WidgetViewsTest {
         Layout.FULL -> WidgetViews.full(context, content)
     }
 
-    /** The widget as a phone draws it, [heightDp] high or, without one, as high as it wants to be. */
-    private fun drawn(views: RemoteViews, widthDp: Float, heightDp: Float? = null): View {
-        val density = context.resources.displayMetrics.density
-        val height = heightDp?.let { MeasureSpec.makeMeasureSpec((it * density).toInt(), MeasureSpec.EXACTLY) }
-            ?: MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-        return views.apply(context, FrameLayout(context)).apply {
-            measure(MeasureSpec.makeMeasureSpec((widthDp * density).toInt(), MeasureSpec.EXACTLY), height)
-            layout(0, 0, measuredWidth, measuredHeight)
-        }
+    private val density get() = context.resources.displayMetrics.density
+
+    /** The widget as a phone draws it. */
+    private fun drawn(views: RemoteViews, room: SizeF): ViewGroup = (views.apply(context, FrameLayout(context)) as ViewGroup).apply {
+        measure(
+            MeasureSpec.makeMeasureSpec((room.width * density).toInt(), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec((room.height * density).toInt(), MeasureSpec.EXACTLY),
+        )
+        layout(0, 0, measuredWidth, measuredHeight)
     }
 
     /** What is wrong with each layout in the least room it is chosen for, with small and with large text. */
@@ -57,18 +59,28 @@ class WidgetViewsTest {
     }
 
     @Test
-    fun `all of a layout fits in the least room it is chosen for`() {
+    fun `all of a layout fits in the least room it is chosen for, with a readable total`() {
         val cut = problems { layout, room ->
-            val needed = drawn(views(layout), room.width).height / context.resources.displayMetrics.density
-            "needs $needed dp and gets ${room.height} dp".takeIf { needed > room.height }
+            val widget = drawn(views(layout), room)
+            val total = widget.findViewById<View>(R.id.widget_total).height / density
+            val sticksOut = (widget.getChildAt(widget.childCount - 1).bottom - (widget.height - widget.paddingBottom)) / density
+            "$sticksOut dp stick out, the total is $total dp high".takeIf { sticksOut > 0 || total < TOTAL_DP }
         }
         assertEquals(emptyList<String>(), cut)
     }
 
     @Test
+    fun `a higher widget gives its room to the total and keeps the boxes at the bottom`() {
+        val least = Layout.FULL.size(context)
+        val widget = drawn(views(Layout.FULL), SizeF(330f, 210f))
+        assertTrue(widget.findViewById<View>(R.id.widget_total).height > drawn(views(Layout.FULL), least).findViewById<View>(R.id.widget_total).height)
+        assertEquals(widget.height - widget.paddingBottom, widget.getChildAt(widget.childCount - 1).bottom)
+    }
+
+    @Test
     fun `no figure is cut short`() {
         val cut = problems { layout, room ->
-            val widget = drawn(views(layout), room.width, room.height)
+            val widget = drawn(views(layout), room)
             listOf(R.id.widget_total, R.id.widget_safe_value, R.id.widget_spent_value)
                 .mapNotNull { widget.findViewById<TextView>(it) }
                 .filter { it.layout.getLineWidth(0) > it.width || it.layout.lineCount > 1 || it.layout.getEllipsisCount(0) > 0 }
@@ -81,8 +93,8 @@ class WidgetViewsTest {
     @Test
     fun `a widget made higher gets its notes and its edges back`() {
         val room = Layout.FULL.size(context)
-        val new = drawn(views(Layout.FULL), room.width, room.height)
-        val resized = drawn(views(Layout.MEDIUM), room.width, room.height)
+        val new = drawn(views(Layout.FULL), room)
+        val resized = drawn(views(Layout.MEDIUM), room)
         assertEquals(View.GONE, resized.findViewById<View>(R.id.widget_safe_note).visibility)
         // What a launcher does with the views it already has.
         views(Layout.FULL).reapply(context, resized)
@@ -105,5 +117,10 @@ class WidgetViewsTest {
     fun `a widget too small for any layout shows the small one, and one of unknown size the full one`() {
         assertEquals(Layout.SMALL, Layout.fitting(context, widthDp = 60, heightDp = 40))
         assertEquals(Layout.FULL, Layout.fitting(context, widthDp = 0, heightDp = 0))
+    }
+
+    private companion object {
+        /** Lower than this, the total would shrink to fit. */
+        const val TOTAL_DP = 30f
     }
 }

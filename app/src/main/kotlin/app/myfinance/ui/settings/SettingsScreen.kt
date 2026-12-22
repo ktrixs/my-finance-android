@@ -1,7 +1,6 @@
 package app.myfinance.ui.settings
 
 import android.Manifest
-import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,7 +39,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.myfinance.BuildConfig
@@ -53,11 +51,9 @@ import app.myfinance.ui.Format
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingColumn
 import app.myfinance.ui.components.GmailSetupSection
-import app.myfinance.ui.components.GmailStatus
-import app.myfinance.ui.components.MomoAccessSection
+import app.myfinance.ui.components.MomoSections
 import app.myfinance.ui.components.PinField
 import app.myfinance.ui.components.SectionCard
-import app.myfinance.ui.components.SmsSection
 import app.myfinance.ui.components.StatusLine
 import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.onboarding.SwitchRow
@@ -217,26 +213,7 @@ fun SettingsScreen(
                 SwitchRow("Binance", null, shown(Wallet.BINANCE)) { viewModel.setWalletShown(Wallet.BINANCE, it) }
             }
 
-            MomoAccessSection()
-
-            if (viewModel.sms.available) {
-                var granted by remember {
-                    mutableStateOf(
-                        viewModel.sms.permissions.all {
-                            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-                        },
-                    )
-                }
-                val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-                    granted = it[Manifest.permission.READ_SMS] == true
-                }
-                SmsSection(
-                    permissionGranted = granted,
-                    onRequestPermission = { launcher.launch(viewModel.sms.permissions.toTypedArray()) },
-                    importStatus = form.smsImport,
-                    onImport = viewModel::importSms,
-                )
-            }
+            MomoSections(viewModel.sms, form.smsImport, viewModel::importSms)
 
             val connectedEmail = current.imapEmail
             GmailSetupSection(

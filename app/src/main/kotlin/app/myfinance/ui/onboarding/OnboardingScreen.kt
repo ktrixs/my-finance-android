@@ -1,9 +1,5 @@
 package app.myfinance.ui.onboarding
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,7 +24,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -37,14 +32,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.myfinance.ui.components.GmailSetupSection
-import app.myfinance.ui.components.MomoAccessSection
+import app.myfinance.ui.components.MomoSections
 import app.myfinance.ui.components.PinField
 import app.myfinance.ui.components.SectionCard
-import app.myfinance.ui.components.SmsSection
 import app.myfinance.ui.system.SystemSettings
 
 @Composable
@@ -107,7 +100,8 @@ private fun WelcomeStep() {
     SectionCard("Private by design") {
         Text(
             "Everything stays on this phone, in an encrypted database, behind a PIN. There is no account, " +
-                "no server and no ads. The app reads only MoMo's SMS and I&M's alert emails.",
+                "no server and no ads. The app reads only MoMo's SMS, I&M's alert emails and, if you connect it, " +
+                "your Binance account.",
             style = MaterialTheme.typography.bodyMedium,
         )
     }
@@ -138,32 +132,13 @@ private fun WalletsStep(state: OnboardingUiState, viewModel: OnboardingViewModel
     Text("Choose what to track. You can change this later in Settings.", style = MaterialTheme.typography.bodyMedium)
     SwitchRow("MTN MoMo", "From MoMo's SMS", state.momo, viewModel::setMomo)
     SwitchRow("I&M Bank", "From I&M's alert emails", state.imBank, viewModel::setImBank)
-    SwitchRow("Binance", "Entries you type in", state.binance, viewModel::setBinance)
+    SwitchRow("Binance", "Read with a key you make, or typed in", state.binance, viewModel::setBinance)
 }
 
 @Composable
 private fun MomoStep(state: OnboardingUiState, viewModel: OnboardingViewModel) {
     Text("MoMo", style = MaterialTheme.typography.headlineSmall)
-    MomoAccessSection()
-    if (viewModel.sms.available) {
-        val context = LocalContext.current
-        var granted by remember {
-            mutableStateOf(
-                viewModel.sms.permissions.all {
-                    ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-                },
-            )
-        }
-        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-            granted = result[Manifest.permission.READ_SMS] == true
-        }
-        SmsSection(
-            permissionGranted = granted,
-            onRequestPermission = { launcher.launch(viewModel.sms.permissions.toTypedArray()) },
-            importStatus = state.smsImport,
-            onImport = viewModel::importSms,
-        )
-    }
+    MomoSections(viewModel.sms, state.smsImport, viewModel::importSms)
 }
 
 @Composable

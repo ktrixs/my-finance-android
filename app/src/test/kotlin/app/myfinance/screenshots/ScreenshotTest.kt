@@ -746,7 +746,7 @@ class ScreenshotTest {
             ) {
                 AndroidView(
                     factory = { ctx -> WidgetViews.full(ctx, shown).apply(ctx, FrameLayout(ctx)) },
-                    modifier = Modifier.fillMaxWidth().height(160.dp),
+                    modifier = Modifier.fillMaxWidth().height(200.dp),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     AndroidView(
