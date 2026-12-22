@@ -96,10 +96,8 @@ fun RollingNumber(
                 val turned = turn.value
                 when {
                     turned == 1f || from == number -> fitted(after.fit(room), atEnd, after) { x -> drawText(after, color, Offset(x, 0f)) }
-                    number.isHidden() -> {
-                        fitted(before.fit(room), atEnd, before) { x -> drawText(before, color, Offset(x, 0f), alpha = (1f - turned * 2.5f).coerceAtLeast(0f)) }
-                        fitted(after.fit(room), atEnd, after) { x -> drawText(after, color, Offset(x, 0f), alpha = turned) }
-                    }
+                    // Not a trace of the old number: on a busy phone, one that fades would stay up for as long as that takes.
+                    number.isHidden() -> fitted(after.fit(room), atEnd, after) { x -> drawText(after, color, Offset(x, 0f), alpha = lerp(0.3f, 1f, turned)) }
                     else -> {
                         val fit = lerp(before.fit(room), after.fit(room), Motion.Landing.transform(turned))
                         fitted(fit, atEnd, after) { x ->
