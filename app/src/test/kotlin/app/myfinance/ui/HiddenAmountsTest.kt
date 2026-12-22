@@ -129,7 +129,7 @@ class HiddenAmountsTest {
         val state = HomeStateBuilder.build(
             data.summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset,
             bank = BankLink("sample.owner@example.com", lastSyncMs = 0, error = null), binance = data.binanceState,
-            plan = PlanSettings(salaryMinor = 865_000, savePercent = 20), hideAmounts = true,
+            plan = PlanSettings(salaryMinor = 865_000, savePercent = 20),
         )
         HomeContent(state, momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
     }
@@ -141,7 +141,7 @@ class HiddenAmountsTest {
 
     @Test
     fun insights() = check {
-        InsightsContent(InsightsStateBuilder.build(data.ledger, data.budgets, december, "RWF", data.today, independence = inputs(), hideAmounts = true))
+        InsightsContent(InsightsStateBuilder.build(data.ledger, data.budgets, december, "RWF", data.today, independence = inputs()))
     }
 
     @Test

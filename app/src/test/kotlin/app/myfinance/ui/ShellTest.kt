@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -57,6 +58,7 @@ class ShellTest {
     private lateinit var screens: Screens
     private val touched = LastTouched()
     private val tapped = mutableListOf<Tab>()
+    private val lines = mutableListOf<Tab>()
     private var tab by mutableStateOf(Tab.HOME)
     private var made by mutableStateOf(setOf(Tab.HOME))
 
@@ -81,7 +83,13 @@ class ShellTest {
                                 },
                             )
                         }
-                        items(60) { Text("${page.label} line $it", Modifier.height(40.dp)) }
+                        items(60) {
+                            Text("${page.label} line $it", Modifier.height(40.dp))
+                            DisposableEffect(Unit) {
+                                lines += page
+                                onDispose {}
+                            }
+                        }
                     }
                 },
             ) {
@@ -122,6 +130,33 @@ class ShellTest {
         compose.onRoot().performTouchInput { down(Offset(centerX, 200f)); up() }
         compose.waitForIdle()
         assertEquals(listOf(Tab.INSIGHTS), tapped)
+    }
+
+    @Test
+    fun `a tab made ready ahead of time is put together over several frames`() {
+        compose.mainClock.autoAdvance = false
+        made = made + Tab.INSIGHTS
+        compose.waitForIdle()
+        val each = List(15) {
+            val before = lines.count { it == Tab.INSIGHTS }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            lines.count { it == Tab.INSIGHTS } - before
+        }
+        assertTrue("lines made in each frame: $each", each.max() <= 3)
+        assertEquals("a screen full of them", lines.count { it == Tab.HOME }, each.sum())
+    }
+
+    @Test
+    fun `a tab opened while it is only partly made is whole at once`() {
+        compose.mainClock.autoAdvance = false
+        made = made + Tab.INSIGHTS
+        compose.waitForIdle()
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        choose(Tab.INSIGHTS)
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        compose.waitForIdle()
+        assertEquals(lines.count { it == Tab.HOME }, lines.count { it == Tab.INSIGHTS })
     }
 
     @Test

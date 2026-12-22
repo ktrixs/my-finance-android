@@ -31,7 +31,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.IndependenceRepository
-import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Hue
 import app.myfinance.insights.InsightKind
@@ -75,16 +74,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 @HiltViewModel
 class InsightsViewModel @Inject constructor(
     analytics: AnalyticsRepository,
-    settings: SettingsRepository,
     independence: IndependenceRepository,
 ) : ViewModel() {
     private val month = MutableStateFlow(YearMonth.now())
@@ -95,8 +91,8 @@ class InsightsViewModel @Inject constructor(
         analytics.budgets,
         month,
         currency,
-        combine(settings.settings.map { it.hideAmounts }.distinctUntilChanged(), independence.inputs, ::Pair),
-    ) { book, budgets, m, c, (hide, inputs) -> InsightsStateBuilder.build(book, budgets, m, c, LocalDate.now(), hide, inputs) }
+        independence.inputs,
+    ) { book, budgets, m, c, inputs -> InsightsStateBuilder.build(book, budgets, m, c, LocalDate.now(), inputs) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InsightsUiState())
 

@@ -76,6 +76,7 @@ import app.myfinance.ui.components.ShareBar
 import app.myfinance.ui.components.Sparkline
 import app.myfinance.ui.components.TransactionRow
 import app.myfinance.ui.components.moneyText
+import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.components.roughMoneyText
 import app.myfinance.ui.components.walletHue
 import app.myfinance.ui.components.walletIcon
@@ -430,7 +431,7 @@ private fun WalletRow(card: WalletCardUi, onClick: (() -> Unit)?) {
         Column(Modifier.weight(1f)) {
             Text(card.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                card.note,
+                moneyWords(card.note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,

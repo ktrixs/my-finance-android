@@ -272,5 +272,4 @@ private fun OverTabs.mainScreens(screens: Screens) {
 
 /** Long enough for Home to finish coming in. */
 private const val HOME_FIRST_MS = 1_300L
-private const val QUIET_MS = 700L
 private const val BETWEEN_TABS_MS = 350L

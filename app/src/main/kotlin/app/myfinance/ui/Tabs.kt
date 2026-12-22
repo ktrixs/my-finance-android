@@ -34,9 +34,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.motion.LocalLastTouched
 import app.myfinance.ui.motion.LocalOnScreen
 import app.myfinance.ui.motion.Motion
 import app.myfinance.ui.theme.AppTheme
@@ -99,13 +103,25 @@ private fun TabPage(tab: Tab, current: Tab, content: @Composable () -> Unit) {
     }
     val currentlyHere by rememberUpdatedState(here)
     val placed by remember { derivedStateOf { currentlyHere || shown.value > 0f } }
+    // A tab made ahead of time grows to its full height a slice at a time, which adds a card or two of its list
+    // each time. Made in one go it would hold up a single frame long enough to feel.
+    var slices by remember { mutableIntStateOf(if (here) SLICES else 1) }
+    val touched = LocalLastTouched.current
+    LaunchedEffect(here) {
+        if (here) slices = SLICES
+        while (slices < SLICES) {
+            touched.quietFor(QUIET_MS)
+            withFrameNanos { slices++ }
+        }
+    }
     val appOpen = LocalOnScreen.current
     val onScreen = remember(appOpen) { derivedStateOf { currentlyHere && appOpen.value } }
     CompositionLocalProvider(LocalOnScreen provides onScreen) {
         Box(
             Modifier.fillMaxSize().layout { measurable, constraints ->
-                val page = measurable.measure(constraints)
-                layout(page.width, page.height) {
+                val height = if (placed) constraints.maxHeight else constraints.maxHeight * slices / SLICES
+                val page = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+                layout(constraints.maxWidth, constraints.maxHeight) {
                     if (placed) {
                         page.placeWithLayer(0, 0, zIndex = if (currentlyHere) 1f else 0f) {
                             alpha = shown.value
@@ -204,10 +220,13 @@ private fun TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit, modifier: 
     }
 }
 
+/** Work that can wait does so until the screen hasn't been touched for this long. */
+internal const val QUIET_MS = 700L
 private val SHIFT = 36.dp
 private val BAR_HEIGHT = 72.dp
 private val PILL_WIDTH = 60.dp
 private val PILL_HEIGHT = 32.dp
 private val PILL_TOP = 9.dp
+private const val SLICES = 10
 private const val LEADS = 760f
 private const val FOLLOWS = 260f

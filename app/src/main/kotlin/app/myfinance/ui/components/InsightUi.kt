@@ -116,10 +116,10 @@ fun InsightCard(insight: Insight, onClick: () -> Unit, modifier: Modifier = Modi
     AppCard(modifier.width(280.dp).height(156.dp), onClick = onClick, contentPadding = PaddingValues(18.dp)) {
         HueAvatar(insightIcon(insight.kind), insightHue(insight.kind), size = 36.dp)
         Spacer(Modifier.height(12.dp))
-        Text(insight.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(moneyWords(insight.title), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(2.dp))
         Text(
-            insight.text,
+            moneyWords(insight.text),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 3,
@@ -138,9 +138,9 @@ fun InsightRow(insight: Insight, onClick: () -> Unit, modifier: Modifier = Modif
         HueAvatar(insightIcon(insight.kind), insightHue(insight.kind), size = 36.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(insight.title, style = MaterialTheme.typography.titleSmall)
+            Text(moneyWords(insight.title), style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(2.dp))
-            Text(insight.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(moneyWords(insight.text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

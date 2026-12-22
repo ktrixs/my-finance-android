@@ -61,7 +61,7 @@ data class Origin(val bounds: Rect, val corner: Float)
 /** What was last touched, and when. */
 @Stable
 class LastTouched {
-    private var at = 0L
+    private var at: Long? = null
 
     var origin: Origin? = null
         private set
@@ -74,7 +74,7 @@ class LastTouched {
     /** Waits until nothing has been touched for [millis]. */
     suspend fun quietFor(millis: Long) {
         while (true) {
-            val left = at + millis - SystemClock.uptimeMillis()
+            val left = (at ?: return) + millis - SystemClock.uptimeMillis()
             if (left <= 0) return
             delay(left)
         }

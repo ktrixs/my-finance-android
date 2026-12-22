@@ -87,7 +87,6 @@ class WidgetUpdater @Inject constructor(
             budgets = analytics.budgetsNow(),
             reviewCount = 0,
             today = LocalDate.now(),
-            hideAmounts = current.hideAmounts,
             bank = BankLink(current.imapEmail, current.imapLastSyncMs, current.imapLastError, detailsReread = current.imapDetailsReread),
             binance = withTimeoutOrNull(BINANCE_WAIT_MS) { binance.state.filterNotNull().first() },
             plan = PlanSettings(current.salaryMinor, current.savePercent),

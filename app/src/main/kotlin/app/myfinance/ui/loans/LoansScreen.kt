@@ -452,6 +452,7 @@ private fun PersonCard(
                 )
             }
             if (person.balanceMinor != 0L) {
+                Spacer(Modifier.width(12.dp))
                 AmountText(
                     kotlin.math.abs(person.balanceMinor),
                     person.currency,

@@ -155,7 +155,6 @@ object HomeStateBuilder {
         budgets: List<Budget>,
         reviewCount: Int,
         today: LocalDate,
-        hideAmounts: Boolean = false,
         zone: ZoneId = ZoneId.systemDefault(),
         bank: BankLink,
         binance: BinanceState? = null,
@@ -163,7 +162,6 @@ object HomeStateBuilder {
     ): HomeUiState {
         val overdraft = ledger.overdraft
         val loans = ledger.loans
-        val money: (Long) -> String = { if (hideAmounts) "•••" else Money.format(it, CURRENCY) }
         val imAlerts = ledger.rows.count { it.wallet.type == Wallet.IM_BANK }
         val loansCard = LoansCardUi(loans.owedToYou(CURRENCY), loans.youOwe(CURRENCY), loans.open.count { it.currency == CURRENCY })
             .takeIf { it.people > 0 }
@@ -185,7 +183,7 @@ object HomeStateBuilder {
         }
         val positive = shares.filter { it.rwfMinor > 0 }.sumOf { it.rwfMinor }
         val shareOf = { minor: Long? -> minor?.takeIf { positive > 0 && it > 0 }?.let { ((it * 100.0) / positive).roundToInt() } }
-        val wallets = summaries.map { card(it, overdraft, bank, imAlerts, binance, money, today, zone) }
+        val wallets = summaries.map { card(it, overdraft, bank, imAlerts, binance, today, zone) }
             .map { card -> card.copy(sharePercent = if (card.type == Wallet.BINANCE) shareOf(card.rwfMinor) else shareOf(card.amountMinor.takeIf { card.type in MoneyTotal.RWF_WALLETS })) }
         val bankNotice = when {
             summaries.none { it.wallet.type == Wallet.IM_BANK } -> null
@@ -198,7 +196,7 @@ object HomeStateBuilder {
         val summary = Analytics.month(categorized, YearMonth.from(today), CURRENCY, today)
         val budgetSummary = ledger.budgetMonth(YearMonth.from(today), CURRENCY, today, summary)
         val statuses = budgets.filter { it.currency == CURRENCY }.map { BudgetMath.status(it, budgetSummary) }
-        val writer = InsightWriter { if (hideAmounts) "•••" else Money.format(it, CURRENCY) }
+        val writer = InsightWriter(::money)
         val recurring = RecurringDetector.detect(categorized, today, CURRENCY)
         // Spendable money is MoMo and I&M less what the overdraft owes; Binance is savings.
         val safe = counted.takeIf { it.isNotEmpty() }?.let { accounts ->
@@ -259,15 +257,14 @@ object HomeStateBuilder {
         bank: BankLink,
         imAlerts: Int,
         binance: BinanceState?,
-        money: (Long) -> String,
         today: LocalDate,
         zone: ZoneId,
     ): WalletCardUi {
         val wallet = summary.wallet
         val base = WalletCardUi(wallet.id, wallet.type, wallet.displayName, null, wallet.currency, "")
         return when {
-            wallet.type == Wallet.MOMO_ADVANCE -> overdraftCard(base.copy(name = "Overdraft"), overdraft, money)
-            wallet.type == Wallet.BINANCE && binance != null -> binanceCard(base, binance, money, today)
+            wallet.type == Wallet.MOMO_ADVANCE -> overdraftCard(base.copy(name = "Overdraft"), overdraft)
+            wallet.type == Wallet.BINANCE && binance != null -> binanceCard(base, binance, today)
             wallet.type == Wallet.BINANCE -> base.copy(amountMinor = summary.trackedMinor ?: 0L, note = "From your entries", action = CardAction.OPEN_BINANCE)
             summary.balanceMinor != null ->
                 base.copy(amountMinor = summary.balanceMinor, note = asOf(summary.balanceAt ?: 0, today, zone).replaceFirstChar { it.uppercase() })
@@ -285,7 +282,7 @@ object HomeStateBuilder {
     }
 
     /** USDT first, then what it is worth in RWF and how fresh the balance is. */
-    private fun binanceCard(base: WalletCardUi, state: BinanceState, money: (Long) -> String, today: LocalDate): WalletCardUi {
+    private fun binanceCard(base: WalletCardUi, state: BinanceState, today: LocalDate): WalletCardUi {
         val fresh = state.balance.check?.let { (if (it.synced) "synced " else "checked ") + asOfLocal(it.at, today) } ?: "from your entries"
         val note = when {
             state.rwfMinor != null -> "≈ ${money(state.rwfMinor)} · $fresh"
@@ -302,8 +299,8 @@ object HomeStateBuilder {
     }
 
     /** What is owed comes first; what is still available goes underneath. */
-    private fun overdraftCard(base: WalletCardUi, state: OverdraftState, money: (Long) -> String): WalletCardUi {
-        val available = state.availableMinor?.let(money)
+    private fun overdraftCard(base: WalletCardUi, state: OverdraftState): WalletCardUi {
+        val available = state.availableMinor?.let(::money)
         return when {
             !state.used -> base.copy(headline = "Not used", note = "Nothing owed")
             state.owedMinor > 0 -> base.copy(
@@ -314,6 +311,8 @@ object HomeStateBuilder {
             else -> base.copy(headline = "Nothing owed", note = "All paid back")
         }
     }
+
+    private fun money(minor: Long): String = Money.format(minor, CURRENCY)
 
     private fun shortName(type: Wallet) = when (type) {
         Wallet.MOMO -> "MoMo"

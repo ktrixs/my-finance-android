@@ -19,8 +19,8 @@ android {
         applicationId = "app.myfinance"
         minSdk = 26
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.3.9"
+        versionCode = 13
+        versionName = "0.4.0"
     }
 
     // "notif" reads MoMo alerts from notifications only and is the first Play release.
@@ -33,6 +33,21 @@ android {
         create("sms") {
             dimension = "ingest"
             versionNameSuffix = "-sms"
+        }
+    }
+
+    buildTypes {
+        // What goes on phones. R8 takes out unused code and compiles the rest for speed, and the baseline
+        // profile (src/main/baselineProfiles) tells Android what to compile before it is first used.
+        // -Punshrunk leaves R8 out, to record that profile with the names the source has (see the README).
+        val shrunk = !providers.gradleProperty("unshrunk").isPresent
+        release {
+            isMinifyEnabled = shrunk
+            isShrinkResources = shrunk
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Until there is a Play upload key: the test key every build so far was signed with, so this
+            // one installs over them and keeps their data.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

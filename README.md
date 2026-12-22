@@ -34,13 +34,33 @@ Needs JDK 17+ and an Android SDK with platform `android-37.2` (set `sdk.dir` in 
 
 ```
 ./gradlew :core:parser:test :core:insights:test :app:testNotifDebugUnitTest   # unit tests
-./gradlew :app:assembleNotifDebug                         # app/build/outputs/apk/notif/debug/
+./gradlew :app:assembleNotifDebug                         # app/build/outputs/apk/notif/debug/, to try things out
+./gradlew :app:assembleNotifRelease :app:assembleSmsRelease   # app/build/outputs/apk/<flavour>/release/, for phones
 ```
+
+Only release builds say anything about speed: a debug build starts and scrolls several times slower.
+
+Two extras for the unit tests, off by default:
+
+- `-Pscreenshots` writes every screen, light and dark, to `app/build/screenshots/`.
+- `-Pfilm` writes the motion frame by frame to `app/build/film/` (`MotionFilm`), to look at what a still can't show.
 
 Test data lives in `core/parser/src/test/resources/fixtures/`. The I&M fixtures copy the
 layout of real alerts (two layouts, checked against 50 alerts from Sep to Dec 2026) with
 made-up names, accounts and amounts. `credit_usd_compact.html` is still synthetic: no real
 USD alert has been seen yet. Tests never use real names, phone numbers or accounts.
+
+### Baseline profile
+
+`app/src/main/baselineProfiles/baseline-prof.txt` lists the code that runs when the app opens and when its screens
+are used. Android compiles it ahead of time instead of while you wait. A rule that no longer matches anything does
+no harm, so it only needs recording again after bigger changes:
+
+1. Install a release build made with `-Punshrunk` (R8 changes the names) on an emulator with root, and clear what it
+   recorded before: `adb shell pm art clear-app-profiles app.myfinance`.
+2. Open the app and go through every screen, then run `adb shell cmd package dump-profiles
+   --dump-classes-and-methods app.myfinance`. It writes what ran to `/data/misc/profman/`: pull that as `tour.txt`.
+3. `python3 tools/profile_rules.py tour.txt` writes the profile.
 
 ## Security notes
 
