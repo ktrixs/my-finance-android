@@ -13,6 +13,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.LedgerRepository
 import app.myfinance.data.Money
 import app.myfinance.data.db.TransactionDao
@@ -73,6 +74,7 @@ class BinanceSync @Inject constructor(
     private val secrets: SecretStore,
     private val settings: SettingsRepository,
     private val ledger: LedgerRepository,
+    private val analytics: AnalyticsRepository,
     transactions: TransactionDao,
     wallets: WalletDao,
     private val widgets: WidgetUpdater,
@@ -100,7 +102,7 @@ class BinanceSync @Inject constructor(
                 value to found
             }
             ledger.ensureWallet(Wallet.BINANCE, BinanceOrders.CURRENCY)
-            val applied = orders.apply(found, nowMs)
+            val applied = orders.apply(found, nowMs, analytics.ownTransfersNow())
             val (balance, byWallet) = value
             settings.recordBinanceSync(nowMs, balance, byWallet, applied.orders, applied.matched)
             // The newest P2P price you paid or got becomes the rate, unless you typed one since.

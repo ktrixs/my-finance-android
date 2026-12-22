@@ -19,13 +19,12 @@ object TxText {
 
     /**
      * What your own money moving between your accounts did, or null when the row isn't that. Only
-     * transfers the app recognised by your name, never one you filed there yourself.
+     * transfers the app recognised, by your name or by their other side, never one you filed there yourself.
      */
     fun ownTransfer(row: LedgerRow): String? {
         val c = row.categorized
         if (c.category != Categories.TRANSFERS || c.source != CategorySource.AUTO) return null
         val e = row.entity
-        if (e.counterparty.isNullOrBlank()) return null
         val credit = e.direction == Direction.CREDIT
         return when (e.template) {
             Template.IMBANK_EMAIL_ALERT -> when {

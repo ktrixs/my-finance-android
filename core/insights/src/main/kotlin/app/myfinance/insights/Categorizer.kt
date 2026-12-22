@@ -54,17 +54,24 @@ data class CategorizerSettings(
 /**
  * Picks each transaction's category: your choice for that transaction first, then your rule for the
  * payee, then your own money moving, then your rule for a person however their name is spelled, then
- * what the app can tell from the message, and last its guesses.
+ * your own money again when only its other side tells (see [OwnTransfers]), then what the app can tell
+ * from the message, and last its guesses.
  */
 class Categorizer(
     rules: Map<String, String> = emptyMap(),
     private val settings: CategorizerSettings = CategorizerSettings(),
-    /** Everything saved, so the fare guess can leave out people who are clearly not moto riders. */
+    /**
+     * Everything saved: a transfer between your accounts is told by its other side, and the fare guess
+     * leaves out people who are clearly not moto riders.
+     */
     history: List<Txn> = emptyList(),
 ) {
     private val payeeRules = rules.filterKeys { PersonNames.nameOfRule(it) == null }
     private val personRules = rules.mapNotNull { (key, category) -> PersonNames.nameOfRule(key)?.let { PersonNames.words(it) to category } }
     private val ownerWords = settings.ownerNames.map(PersonNames::words).filter { it.isNotEmpty() }
+    private val ownTransfers: Set<Long> by lazy {
+        OwnTransfers.find(history.filter { OwnTransfers.isBetweenBankAndMoMo(it) && mayBeOwn(it) }, ::isYours)
+    }
     private val notRiders: PersonIndex by lazy { PersonIndex(peopleNotRiders(history, settings.fareRangeMinor)) }
     private val riderCheck = HashMap<String, Boolean>()
 
@@ -87,6 +94,7 @@ class Categorizer(
         }
         if (isOwnMoneyMoving(txn)) return Categorized(txn, Categories.TRANSFERS, CategorySource.AUTO, key)
         personRule(txn)?.let { return Categorized(txn, it, CategorySource.RULE, key) }
+        if (txn.id in ownTransfers) return Categorized(txn, Categories.TRANSFERS, CategorySource.AUTO, key)
         val (category, sure) = BuiltInRules.categorize(txn)
         if (category == Categories.SENT_PEOPLE && isFare(txn)) {
             return Categorized(txn, Categories.TRANSPORT, CategorySource.GUESS, key)
@@ -104,21 +112,42 @@ class Categorizer(
      */
     private fun isOwnMoneyMoving(t: Txn): Boolean {
         if (ownerWords.isEmpty()) return false
-        val name = t.counterparty?.takeIf { it.isNotBlank() } ?: return false
         val between = when (t.template) {
             Template.IMBANK_EMAIL_ALERT, Template.MOMO_P2P_SENT -> true
             Template.MOMO_RECEIVED, Template.MOMO_RECEIVED_WITH_SENDER_INFO -> true
             Template.MOMO_BANK_TRANSFER -> t.counterpartyBank == null || t.counterpartyBank == IMBANK
             else -> false
         }
-        return between && ownerWords.any { PersonNames.sameWords(it, words(name)) }
+        return between && ownerWords.any { names(t, it) }
+    }
+
+    /**
+     * Whether the money went to or came from [person], however the message spells their name. I&M's lines about
+     * mobile money can go on after the name: the reason typed for the transfer, and the bank's own code.
+     */
+    private fun names(t: Txn, person: List<String>): Boolean {
+        val name = words(t.counterparty?.takeIf { it.isNotBlank() } ?: return false)
+        return PersonNames.sameWords(person, name) ||
+            (t.template == Template.IMBANK_EMAIL_ALERT && PersonNames.startsWith(name, person) && isMobileMoney(t))
+    }
+
+    private fun isMobileMoney(t: Txn): Boolean = MOBILE_MONEY.containsMatchIn(t.description ?: t.counterparty.orEmpty())
+
+    /** Known to be your own money moving: your name is on it, or you filed it under your own accounts. */
+    private fun isYours(t: Txn): Boolean =
+        t.kind == TxKind.INTERNAL_TRANSFER || t.categoryOverride == Categories.TRANSFERS.key || isOwnMoneyMoving(t)
+
+    /** What you placed somewhere else yourself is no transfer between your accounts, nor is what bought USDT. */
+    private fun mayBeOwn(t: Txn): Boolean {
+        val placed = Categories.byKey(t.categoryOverride) ?: Categories.byKey(payeeRules[MatchKeys.of(t)])?.takeIf { fits(it, t) }
+        if (placed != null) return placed == Categories.TRANSFERS
+        return t.conversionId == null && (isOwnMoneyMoving(t) || personRule(t) == null)
     }
 
     /** Your rule for a person (someone you lend to), whichever way the message spells their name. */
     private fun personRule(t: Txn): Category? {
         if (personRules.isEmpty() || t.template !in PERSON_TEMPLATES) return null
-        val name = t.counterparty?.takeIf { it.isNotBlank() } ?: return null
-        val categoryKey = personRules.firstOrNull { (person, _) -> PersonNames.sameWords(person, words(name)) }?.second ?: return null
+        val categoryKey = personRules.firstOrNull { (person, _) -> names(t, person) }?.second ?: return null
         return Categories.byKey(categoryKey)?.takeIf { fits(it, t) }
     }
 
@@ -135,7 +164,10 @@ class Categorizer(
     }
 
     companion object {
-        private const val IMBANK = "IMBANK"
+        internal const val IMBANK = "IMBANK"
+
+        /** How I&M speaks of money going to or coming from a phone: "MB EKASH TO ...", "MOMO", "MOBILE MONEY". */
+        private val MOBILE_MONEY = Regex("""\b(?:E-?KASH|MOMO|MOBILE\s*MONEY|WALLET)\b""", RegexOption.IGNORE_CASE)
 
         /** Layouts where the other side is a person: rules for a person apply to these only. */
         private val PERSON_TEMPLATES = setOf(

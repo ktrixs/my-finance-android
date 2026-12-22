@@ -7,6 +7,7 @@ import app.myfinance.data.db.TxStatus
 import app.myfinance.data.db.WalletDao
 import app.myfinance.parser.Direction
 import app.myfinance.parser.SourceChannel
+import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
 import java.math.BigDecimal
@@ -39,7 +40,11 @@ class BinanceOrders(
     private val wallets: WalletDao,
     private val zone: ZoneId = ZoneId.systemDefault(),
 ) {
-    suspend fun apply(orders: List<P2pOrder>, nowMs: Long): OrdersApplied {
+    /**
+     * [ownTransfers] are your own moves between I&M and MoMo, which never pay a seller: the money you move to
+     * MoMo to buy USDT with is often the same amount as the order, minutes before you pay it.
+     */
+    suspend fun apply(orders: List<P2pOrder>, nowMs: Long, ownTransfers: Set<Long> = emptySet()): OrdersApplied {
         val usable = orders
             .filter { it.completed && it.asset == CURRENCY && it.amount.signum() > 0 }
             .distinctBy { it.number }
@@ -58,7 +63,7 @@ class BinanceOrders(
                 if (existing.conversionId != existing.id) matched++
                 continue
             }
-            val payment = if (order.fiat == "RWF") payment(order, payingIds) else null
+            val payment = if (order.fiat == "RWF") payment(order, payingIds, ownTransfers) else null
             // A buy you typed in for this payment ("Bought USDT"), or one typed in by hand near the order.
             val typed = payment?.conversionId?.let { typedEntry(it, binanceId, order) }
                 ?: if (existing == null) typedNear(order, binanceId) else null
@@ -104,15 +109,18 @@ class BinanceOrders(
 
     /**
      * The MoMo or I&M money that went with an order: for a buy, a payment of the order's total; for a sale, money
-     * in of that total. It must not already go with another synced order. The closest in time wins.
+     * in of that total. It must not already go with another synced order, nor be your own money moving. The
+     * closest in time wins.
      */
-    private suspend fun payment(order: P2pOrder, payingIds: List<Long>): TransactionEntity? {
+    private suspend fun payment(order: P2pOrder, payingIds: List<Long>, ownTransfers: Set<Long>): TransactionEntity? {
         if (payingIds.isEmpty()) return null
         val total = order.totalPrice.setScale(0, RoundingMode.HALF_UP).toLong()
         if (total <= 0) return null
         val direction = if (order.buy) Direction.DEBIT else Direction.CREDIT
         return transactions.inWindow(payingIds, direction, order.createdAtMs - BEFORE_MS, order.createdAtMs + AFTER_MS)
             .filter { it.currency == "RWF" && abs(it.amountMinor - total) <= ROUNDING_RWF }
+            // MoMo's old message for a bank deposit names no sender: it may just as well be a buyer paying you.
+            .filter { it.template == Template.MOMO_BANK_DEPOSIT || (it.kind != TxKind.INTERNAL_TRANSFER && it.id !in ownTransfers) }
             .filter { tx -> tx.conversionId == null || transactions.byId(tx.conversionId)?.source == SourceChannel.MANUAL }
             .minByOrNull { abs(it.occurredAt - order.createdAtMs) }
     }

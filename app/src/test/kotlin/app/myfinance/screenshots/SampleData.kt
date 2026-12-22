@@ -311,6 +311,45 @@ object SampleData {
         AnalyticsRepository.build(all, wallets, rules, settings = settings, planned = plannedPayments)
     }
 
+    private fun todayRow(id: Long, walletId: Long, amount: Long, hour: Int, minute: Int, template: Template, name: String?, description: String? = null) =
+        schoolFees.copy(
+            id = id,
+            walletId = walletId,
+            amountMinor = amount,
+            occurredAt = LocalDateTime.of(today, LocalTime.of(hour, minute)).toInstant(offset).toEpochMilli(),
+            counterparty = name,
+            description = description,
+            source = if (walletId == 3L) SourceChannel.EMAIL else SourceChannel.SMS,
+            template = template,
+            externalId = "S$id",
+            dedupKey = "sample:$id",
+        )
+
+    /** What a day like any other cost: 43,000 out, with 15,000 from a friend. */
+    private val ordinaryDay = listOf(
+        todayRow(200_001, 1, 1_500, 13, 24, Template.MOMO_P2P_SENT, "ERIC NDOLI"),
+        todayRow(200_002, 1, 8_000, 14, 42, Template.MOMO_MERCHANT_PAYMENT, "KIVU NIGHT CLUB"),
+        todayRow(200_003, 1, 15_000, 17, 28, Template.MOMO_RECEIVED, "ANGEL RUSARO").copy(direction = Direction.CREDIT, kind = TxKind.INCOME),
+        todayRow(200_004, 3, 32_000, 17, 29, Template.IMBANK_EMAIL_ALERT, "SAMUEL GATETE", "MB EKASH TO SAMUEL GATETE PAY"),
+        todayRow(200_005, 1, 1_500, 21, 5, Template.MOMO_MERCHANT_PAYMENT, "Swift Moto"),
+    )
+
+    /** 50,000 arriving on MoMo at 13:24 from the owner's own I&M account. */
+    val arrivedOnMomo = todayRow(200_006, 1, 50_000, 13, 24, Template.MOMO_RECEIVED_WITH_SENDER_INFO, "SAMPLE OWNER", "Sender:SAMPLE OWNER,AcctId:XXXXXXXX002,FSP:IM Bank")
+        .copy(direction = Direction.CREDIT, kind = TxKind.INTERNAL_TRANSFER, counterpartyBank = "IMBANK")
+
+    /** The same 50,000 leaving I&M a minute earlier, to [name] and any words I&M put after it. */
+    fun leftBank(name: String?, kind: TxKind = TxKind.EXPENSE) =
+        todayRow(200_007, 3, 50_000, 13, 23, Template.IMBANK_EMAIL_ALERT, name, name?.let { "MB EKASH TO $it PFZ" }).copy(kind = kind)
+
+    /** The half year up to yesterday, then [ordinaryDay] with [extra]. */
+    fun ledgerWithToday(vararg extra: TransactionEntity): Ledger {
+        val midnight = today.atStartOfDay().toInstant(offset).toEpochMilli()
+        val all = (transactions.filter { it.occurredAt < midnight } + ordinaryDay + extra)
+            .sortedWith(compareByDescending<TransactionEntity> { it.occurredAt }.thenByDescending { it.id })
+        return AnalyticsRepository.build(all, wallets, rules, settings = settings, planned = plannedPayments)
+    }
+
     /** December's USDT, typed in on 10 December. */
     private val decemberUsdt: TransactionEntity by lazy {
         transactions.first {

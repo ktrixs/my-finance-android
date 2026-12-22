@@ -140,14 +140,18 @@ class ImBankEmailParser : MessageParser {
     )
 
     /**
-     * Reads the Description line: eKash transfers to and from MoMo, reversals, payroll credits. An eKash
-     * transfer that names you (as you typed your name, or as the greeting writes it) is your own money
-     * moving between I&M and your MoMo.
+     * Reads the Description line: eKash transfers to and from MoMo, reversals, payroll credits. A transfer to
+     * or from a phone that names you (as you typed your name, or as the greeting writes it) is your own money
+     * moving between I&M and your MoMo, whatever reason follows the name.
      */
     private fun describe(direction: Direction, description: String?, context: ParserContext, holder: String?): Meaning {
-        fun isOwner(name: String) = ParseUtils.isOwnerName(name, context.ownerName) || ParseUtils.isOwnerName(name, holder)
-        val default = Meaning(if (direction == Direction.DEBIT) TxKind.EXPENSE else TxKind.INCOME, description)
-        if (description == null) return default
+        fun isOwner(name: String) = listOf(context.ownerName, holder).any {
+            ParseUtils.isOwnerName(name, it) || ParseUtils.startsWithOwnerName(name, it)
+        }
+        val plain = Meaning(if (direction == Direction.DEBIT) TxKind.EXPENSE else TxKind.INCOME, description)
+        if (description == null) return plain
+        val yours = MOBILE_MONEY.containsMatchIn(description) && isOwner(description)
+        val default = if (yours) Meaning(TxKind.INTERNAL_TRANSFER, description, Wallet.MOMO) else plain
 
         // A credit that gives back a failed outgoing transfer: not income.
         if (direction == Direction.CREDIT) {
@@ -281,6 +285,9 @@ class ImBankEmailParser : MessageParser {
 
         /** "REVERSED : MB EKASH TO ..." */
         val REVERSED = Regex("""REVERSED\s*:\s*(.*)""", OPT)
+
+        /** A line about money going to or coming from a phone, worded in some other way. */
+        val MOBILE_MONEY = Regex("""\b(?:E-?KASH|MOMO|MOBILE\s*MONEY|WALLET)\b""", OPT)
 
         /** Payroll credits such as "17 261218 December 2026 Pay/ACME LTD". */
         val PAYER_AFTER_SLASH = Regex(""".+/\s*([^/]*[A-Za-z][^/]*)""")

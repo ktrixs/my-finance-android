@@ -156,6 +156,10 @@ class AnalyticsRepository @Inject constructor(
 
     suspend fun budgetsNow(): List<Budget> = budgetDao.all().map(::toBudget)
 
+    /** The ids of your own money moving between your accounts, as the screens show it. */
+    suspend fun ownTransfersNow(): Set<Long> =
+        snapshot().rows.filter { it.categorized.category == Categories.TRANSFERS }.map { it.id }.toSet()
+
     /**
      * Puts a transaction in [categoryKey]. With [everyTime], every transaction to or from the same payee
      * goes there too, now and in future; otherwise only this one.
@@ -337,6 +341,8 @@ class AnalyticsRepository @Inject constructor(
             loanWith = e.loanWith,
             plannedChoice = e.plannedPaymentId,
             conversionId = e.conversionId,
+            reference = e.externalId,
+            linkedReference = e.linkedExternalId,
         )
     }
 }

@@ -447,6 +447,17 @@ class ScreenshotTest {
         TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
     }
 
+    /** The same move with a reason after the owner's name, saved as spending: a day of 43,000 rather than 93,000. */
+    @Test fun activityOwnTransfer() = shoot("03-activity-own-transfer") {
+        val ledger = data.ledgerWithToday(data.arrivedOnMomo, data.leftBank("SAMPLE OWNER MOMO TOP UP"))
+        ActivityContent(ActivityStateBuilder.build(ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today), query = "")
+    }
+
+    @Test fun transactionOwnTransferWithReason() = shoot("06-transaction-own-transfer-reason") {
+        val row = data.ledgerWithToday(data.arrivedOnMomo, data.leftBank("SAMPLE OWNER MOMO TOP UP")).rows.single { it.id == data.leftBank(null).id }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
+    }
+
     /** A payment to someone the owner always lends to, with the "Always a loan" switch on. */
     @Test fun transactionLendPerson() = shoot("06-transaction-lend-person") {
         val row = data.ledger.rows.first { it.entity.counterparty == "UWERA SANDRINE" }

@@ -177,6 +177,21 @@ class BinanceOrdersTest {
     }
 
     @Test
+    fun `money you moved to MoMo to buy with isn't the payment, the cash-out to the seller is`() = runBlocking {
+        // Moved from I&M for exactly the order, then handed to the seller's agent a little later.
+        val moved = money(bank, 87_600, at(10, 9, 48), "bank-1", template = Template.IMBANK_EMAIL_ALERT, source = SourceChannel.EMAIL)
+        val known = money(
+            bank, 87_600, at(10, 9, 49), "bank-2", template = Template.IMBANK_EMAIL_ALERT, source = SourceChannel.EMAIL,
+            kind = TxKind.INTERNAL_TRANSFER,
+        )
+        val paid = money(momo, 87_600, at(10, 10, 5), "momo-1", template = Template.MOMO_CASH_OUT)
+        orders.apply(listOf(order("901", at(10, 9, 50))), now, ownTransfers = setOf(moved))
+        assertEquals(paid, synced("901")!!.conversionId)
+        assertNull(byId(moved).conversionId)
+        assertNull(byId(known).conversionId)
+    }
+
+    @Test
     fun `a buy you recorded from its payment is taken over, not counted twice`() = runBlocking {
         val payment = money(momo, 87_600, at(10, 9, 52), "momo-typed")
         val typed = typedBuy(59_500_000, at(10, 9, 52), "BINANCE:manual:1", note = "For school fees")

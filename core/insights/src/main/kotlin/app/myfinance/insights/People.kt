@@ -36,6 +36,15 @@ object PersonNames {
         return whole >= 1
     }
 
+    /**
+     * True when [text] begins with [name], its words in any order, and goes on with others: I&M writes the
+     * reason you typed, and a code of its own, straight after the payee's name ("JEAN MUGISHA MOMO TOP UP
+     * PFZ"). A name further on is part of the reason ("ANGEL RUSARO FROM JEAN MUGISHA"), a word in between
+     * makes it someone else ("JEAN BOSCO MUGISHA"), and one word isn't enough to tell.
+     */
+    fun startsWith(text: List<String>, name: List<String>): Boolean =
+        name.size >= 2 && text.size > name.size && text.take(name.size).sorted() == name.sorted()
+
     private fun initial(a: String, b: String): Boolean =
         (a.length == 1 && b.length > 1 && b[0] == a[0]) || (b.length == 1 && a.length > 1 && a[0] == b[0])
 

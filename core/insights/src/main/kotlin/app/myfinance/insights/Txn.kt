@@ -46,6 +46,10 @@ data class Txn(
      * payment, the payment for the Binance credit).
      */
     val conversionId: Long? = null,
+    /** The provider's own number for it (MoMo's TxId, I&M's transaction reference). */
+    val reference: String? = null,
+    /** The other side's number, when the message quotes it: an I&M credit gives the TxId of the MoMo payment it came from. */
+    val linkedReference: String? = null,
 ) {
     val date: LocalDate get() = at.toLocalDate()
 
