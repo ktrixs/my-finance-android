@@ -37,7 +37,9 @@ class ImBankEmailParser : MessageParser {
         val subject = ParseUtils.normalizeSpaces(message.subject.orEmpty())
         val doc = Jsoup.parse(message.body)
         val text = ParseUtils.normalizeSpaces(doc.body()?.text() ?: doc.text())
-        val fields = labelValues(doc)
+        val table = labelValues(doc)
+        // A plain-text copy of the alert has no table: its lines are read instead.
+        val fields = if (table.size >= MIN_TABLE_LABELS) table else textLabelValues(message.body) + table
 
         val subjectMatch = SUBJECT.find(subject)
         val direction = when {
@@ -67,7 +69,8 @@ class ImBankEmailParser : MessageParser {
         val reference = fields["transaction reference"]?.let(ParseUtils::normalizeSpaces)?.ifEmpty { null }
         val amount = ParseUtils.amount(amountText)
         val description = fields["description"]?.let(ParseUtils::normalizeSpaces)?.ifEmpty { null }
-        val meaning = describe(direction, description, context)
+        val holder = accountHolder(text)
+        val meaning = describe(direction, description, context, holder)
 
         return ParseResult.Parsed(
             ParsedTransaction(
@@ -90,8 +93,19 @@ class ImBankEmailParser : MessageParser {
                 accountMasked = fields["account"],
                 branch = fields["branch"],
                 valueDate = valueDate,
+                accountHolder = holder,
             ),
         )
+    }
+
+    /**
+     * The account holder's name from the greeting ("Dear MUGISHA JEAN, this alert was generated..."),
+     * written surname-first. Generic greetings ("Dear Customer") give null.
+     */
+    private fun accountHolder(text: String): String? {
+        val name = GREETING.find(text)?.groupValues?.get(1)?.let(ParseUtils::normalizeSpaces) ?: return null
+        val words = name.uppercase(Locale.ROOT).split(' ')
+        return name.takeIf { words.size >= 2 && words.none { it in GENERIC_GREETING_WORDS } }
     }
 
     /**
@@ -125,10 +139,19 @@ class ImBankEmailParser : MessageParser {
         val linkedExternalId: String? = null,
     )
 
-    /** Reads the Description line: eKash transfers to and from MoMo, reversals, payroll credits. */
-    private fun describe(direction: Direction, description: String?, context: ParserContext): Meaning {
-        val default = Meaning(if (direction == Direction.DEBIT) TxKind.EXPENSE else TxKind.INCOME, description)
-        if (description == null) return default
+    /**
+     * Reads the Description line: eKash transfers to and from MoMo, reversals, payroll credits. A transfer to
+     * or from a phone that names you (as you typed your name, or as the greeting writes it) is your own money
+     * moving between I&M and your MoMo, whatever reason follows the name.
+     */
+    private fun describe(direction: Direction, description: String?, context: ParserContext, holder: String?): Meaning {
+        fun isOwner(name: String) = listOf(context.ownerName, holder).any {
+            ParseUtils.isOwnerName(name, it) || ParseUtils.startsWithOwnerName(name, it)
+        }
+        val plain = Meaning(if (direction == Direction.DEBIT) TxKind.EXPENSE else TxKind.INCOME, description)
+        if (description == null) return plain
+        val yours = MOBILE_MONEY.containsMatchIn(description) && isOwner(description)
+        val default = if (yours) Meaning(TxKind.INTERNAL_TRANSFER, description, Wallet.MOMO) else plain
 
         // A credit that gives back a failed outgoing transfer: not income.
         if (direction == Direction.CREDIT) {
@@ -142,7 +165,7 @@ class ImBankEmailParser : MessageParser {
         if (direction == Direction.DEBIT) {
             EKASH_OUT.matchEntire(description)?.let { m ->
                 val raw = m.groupValues[1].trim()
-                val toSelf = ParseUtils.isOwnerName(raw, context.ownerName)
+                val toSelf = isOwner(raw)
                 return Meaning(
                     kind = if (toSelf) TxKind.INTERNAL_TRANSFER else TxKind.EXPENSE,
                     counterparty = stripTrailingCode(raw),
@@ -156,7 +179,7 @@ class ImBankEmailParser : MessageParser {
         EKASH_IN.matchEntire(description)?.let { m ->
             val ref = m.groupValues[1]
             val name = m.groupValues[2].trim()
-            val fromSelf = ParseUtils.isOwnerName(name, context.ownerName)
+            val fromSelf = isOwner(name)
             val momoTxId = MOMO_TX_ID.matches(ref)
             return Meaning(
                 kind = if (fromSelf) TxKind.INTERNAL_TRANSFER else TxKind.INCOME,
@@ -206,6 +229,29 @@ class ImBankEmailParser : MessageParser {
         return out
     }
 
+    /**
+     * Label -> value from an alert that came as plain text: "Amount: 2,000", "Amount   2,000" (a table
+     * written out as text), or the label alone on a line with its value on the next one.
+     */
+    private fun textLabelValues(body: String): Map<String, String> {
+        if (HTML_TAG.containsMatchIn(body)) return emptyMap()
+        val lines = body.lines().map(ParseUtils::normalizeSpaces).filter { it.isNotEmpty() }
+        val out = linkedMapOf<String, String>()
+        for ((i, line) in lines.withIndex()) {
+            if (DEBIT_BANNER.containsMatchIn(line) || CREDIT_BANNER.containsMatchIn(line)) continue
+            val label = LABELS_LONGEST_FIRST.firstOrNull { startsWithLabel(line, it) } ?: continue
+            val rest = line.substring(label.length).trimStart(':', ' ', '-', '=').trim()
+            val value = rest.ifEmpty {
+                lines.getOrNull(i + 1)?.takeIf { next -> LABELS_LONGEST_FIRST.none { startsWithLabel(next, it) } }.orEmpty()
+            }
+            if (value.isNotEmpty()) out.putIfAbsent(label, value)
+        }
+        return out
+    }
+
+    private fun startsWithLabel(line: String, label: String): Boolean =
+        line.startsWith(label, ignoreCase = true) && (line.length == label.length || !line[label.length].isLetterOrDigit())
+
     private fun directionOf(word: String) =
         if (word.equals("credit", ignoreCase = true)) Direction.CREDIT else Direction.DEBIT
 
@@ -225,6 +271,11 @@ class ImBankEmailParser : MessageParser {
             "currency", "value date", "current balance", "available balance",
         )
         val INLINE_PAIR = Regex("""([A-Za-z ]+?)\s*:\s*(.+)""")
+        val LABELS_LONGEST_FIRST = KNOWN_LABELS.sortedByDescending { it.length }
+        val HTML_TAG = Regex("""<\s*(html|body|table|div|p|br|td|span)\b""", OPT)
+
+        /** A layout read as a table names at least this many of the labels; fewer means it wasn't one. */
+        const val MIN_TABLE_LABELS = 3
 
         /** "EKASH 32602282630 FROM JEAN MUGISHA" or "EKASH FTCM26335UP2FJ7QY FROM ACME LTD". */
         val EKASH_IN = Regex("""EKASH\s+(\S+)\s+FROM\s+(.+)""", OPT)
@@ -235,8 +286,17 @@ class ImBankEmailParser : MessageParser {
         /** "REVERSED : MB EKASH TO ..." */
         val REVERSED = Regex("""REVERSED\s*:\s*(.*)""", OPT)
 
+        /** A line about money going to or coming from a phone, worded in some other way. */
+        val MOBILE_MONEY = Regex("""\b(?:E-?KASH|MOMO|MOBILE\s*MONEY|WALLET)\b""", OPT)
+
         /** Payroll credits such as "17 261218 December 2026 Pay/ACME LTD". */
         val PAYER_AFTER_SLASH = Regex(""".+/\s*([^/]*[A-Za-z][^/]*)""")
+
+        /** "Dear MUGISHA JEAN, this alert was generated to notify you..." */
+        val GREETING = Regex("""\bDear\s+([A-Za-z][A-Za-z .'&-]{1,80}?)\s*,""", OPT)
+
+        /** Words that make a greeting generic rather than a name. */
+        val GENERIC_GREETING_WORDS = setOf("CUSTOMER", "CLIENT", "VALUED", "ESTEEMED", "SIR", "MADAM", "SIR/MADAM", "ACCOUNT", "HOLDER")
 
         /** MoMo transaction ids are all digits (11 so far). */
         val MOMO_TX_ID = Regex("""\d{8,}""")

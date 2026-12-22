@@ -2,11 +2,14 @@ package app.myfinance.ui.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.LedgerRepository
 import app.myfinance.data.db.ReviewItemDao
+import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.WalletEntity
 import app.myfinance.data.settings.AppSettings
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.ingest.binance.BinanceConnection
 import app.myfinance.ingest.imap.GmailConnection
 import app.myfinance.lock.AppLock
 import app.myfinance.lock.PinHasher
@@ -20,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -40,8 +44,11 @@ class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val ledger: LedgerRepository,
     private val gmail: GmailConnection,
+    private val binance: BinanceConnection,
     private val appLock: AppLock,
     reviewItems: ReviewItemDao,
+    transactions: TransactionDao,
+    analytics: AnalyticsRepository,
     val sms: SmsFeature,
 ) : ViewModel() {
     val settings: StateFlow<AppSettings?> =
@@ -50,7 +57,13 @@ class SettingsViewModel @Inject constructor(
     val wallets: StateFlow<List<WalletEntity>> =
         ledger.wallets.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    /** I&M alerts still saved without their details, waiting for Gmail to be read again. */
+    val alertsMissingDetails: StateFlow<Int> =
+        transactions.observeAlertsMissingDetails().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     val reviewCount: StateFlow<Int> = reviewItems.observeCount().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val ruleCount: StateFlow<Int> = analytics.rules.map { it.size }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     private val _form = MutableStateFlow(SettingsForm())
     val form: StateFlow<SettingsForm> = _form.asStateFlow()
@@ -63,6 +76,14 @@ class SettingsViewModel @Inject constructor(
             settingsRepository.setOwnerName(name)
             _form.update { it.copy(name = null) }
         }
+    }
+
+    fun setFareGuess(on: Boolean) {
+        viewModelScope.launch { settingsRepository.setFareGuess(on) }
+    }
+
+    fun setFareRange(minMinor: Long, maxMinor: Long) {
+        viewModelScope.launch { settingsRepository.setFareRange(minMinor, maxMinor) }
     }
 
     fun setWalletShown(type: Wallet, shown: Boolean) {
@@ -95,6 +116,20 @@ class SettingsViewModel @Inject constructor(
 
     fun syncGmailNow() = gmail.syncNow()
 
+    fun syncBinanceNow() = binance.syncNow()
+
+    fun disconnectBinance() {
+        viewModelScope.launch { binance.disconnect() }
+    }
+
+    /** Reads every alert of the last 120 days again: fills in any saved without their details. */
+    fun rereadGmail() {
+        viewModelScope.launch {
+            settingsRepository.rereadAllAlerts()
+            gmail.syncNow()
+        }
+    }
+
     fun importSms() {
         _form.update { it.copy(smsImport = SmsImportStatus.Running) }
         viewModelScope.launch {
@@ -104,6 +139,22 @@ class SettingsViewModel @Inject constructor(
             )
             _form.update { it.copy(smsImport = status) }
         }
+    }
+
+    fun setBudgetAlerts(on: Boolean) {
+        viewModelScope.launch { settingsRepository.setBudgetAlerts(on) }
+    }
+
+    fun setBillReminders(on: Boolean) {
+        viewModelScope.launch { settingsRepository.setBillReminders(on) }
+    }
+
+    fun setMonthReview(on: Boolean) {
+        viewModelScope.launch { settingsRepository.setMonthReview(on) }
+    }
+
+    fun setHideAmounts(on: Boolean) {
+        viewModelScope.launch { settingsRepository.setHideAmounts(on) }
     }
 
     fun setBiometric(on: Boolean) {

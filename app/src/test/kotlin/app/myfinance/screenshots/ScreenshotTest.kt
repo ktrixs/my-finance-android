@@ -1,0 +1,790 @@
+package app.myfinance.screenshots
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.fillMaxSize
+import app.myfinance.data.IndependenceInputs
+import app.myfinance.data.IndependenceSettings
+import app.myfinance.insights.IndependenceBasis
+import app.myfinance.insights.UsualFlow
+import app.myfinance.ui.components.LocalHideAmounts
+import app.myfinance.ui.independence.IndependenceActions
+import app.myfinance.ui.independence.IndependenceContent
+import app.myfinance.ui.independence.IndependenceStateBuilder
+import app.myfinance.widget.WidgetViews
+import app.myfinance.widget.WidgetContent
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.fillMaxWidth
+import android.widget.FrameLayout
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import app.myfinance.insights.Categories
+import app.myfinance.insights.Category
+import app.myfinance.insights.PlannedPayment
+import app.myfinance.insights.PlannedStatus
+import java.time.LocalDateTime
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import app.myfinance.ui.components.CategoryPickerContent
+import app.myfinance.ui.settings.BackupPreview
+import app.myfinance.ui.settings.DataStatus
+import app.myfinance.ui.settings.RestoreConfirmDialog
+import app.myfinance.ui.settings.YourDataCard
+import app.myfinance.parser.Direction
+import app.myfinance.parser.Wallet
+import app.myfinance.ui.activity.ActivityContent
+import app.myfinance.ui.activity.ActivityStateBuilder
+import app.myfinance.ui.activity.FlowFilter
+import app.myfinance.ui.activity.WalletFilter
+import app.myfinance.ui.budgets.BudgetsContent
+import app.myfinance.ui.budgets.BudgetsStateBuilder
+import app.myfinance.ui.category.CategoryContent
+import app.myfinance.ui.category.CategoryStateBuilder
+import app.myfinance.data.BinanceStateBuilder
+import app.myfinance.ui.binance.AddBinanceContent
+import app.myfinance.ui.binance.AddBinanceUiState
+import app.myfinance.ui.binance.BalanceFields
+import app.myfinance.ui.binance.BinanceActions
+import app.myfinance.ui.binance.BinanceConnectContent
+import app.myfinance.ui.binance.BinanceContent
+import app.myfinance.ui.binance.BinanceUi
+import app.myfinance.ui.binance.BuyForm
+import app.myfinance.ui.binance.BuyUi
+import app.myfinance.ui.binance.BuyUiState
+import app.myfinance.ui.binance.BuyUsdtContent
+import app.myfinance.ui.binance.ConnectUiState
+import app.myfinance.ui.binance.EntryType
+import app.myfinance.ui.detail.TransactionContent
+import app.myfinance.ui.detail.TransactionDetail
+import app.myfinance.ui.home.BankLink
+import app.myfinance.ui.home.HomeActions
+import app.myfinance.ui.home.HomeContent
+import app.myfinance.ui.home.HomeStateBuilder
+import app.myfinance.ui.home.PlanSettings
+import app.myfinance.ui.insights.InsightsContent
+import app.myfinance.ui.insights.InsightsStateBuilder
+import app.myfinance.ui.loans.LoansContent
+import app.myfinance.ui.loans.LoansStateBuilder
+import app.myfinance.ui.loans.LoansUiState
+import app.myfinance.ui.plan.PlanBasis
+import app.myfinance.ui.plan.PlanContent
+import app.myfinance.ui.plan.PaymentDraft
+import app.myfinance.ui.plan.PaymentFields
+import app.myfinance.ui.plan.PlanStateBuilder
+import app.myfinance.ui.rules.RulesContent
+import app.myfinance.ui.rules.RulesStateBuilder
+import app.myfinance.ui.sort.SortContent
+import app.myfinance.ui.sort.SortStateBuilder
+import app.myfinance.ui.theme.MyFinanceTheme
+import java.io.File
+import java.time.LocalTime
+import java.time.YearMonth
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Renders each screen with made-up data. Every test checks that the screen composes without crashing, and that
+ * once its motion has come to rest nothing is left hidden or out of place. With -Pscreenshots the images are
+ * also written to app/build/screenshots for review.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = PHONE, application = Application::class)
+class ScreenshotTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val data = SampleData
+    private val december = YearMonth.of(2026, 12)
+
+    /** Takes [content] as a still picture, then lets it come in the way it does on a phone: both must end up the same. */
+    private fun shoot(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
+        var moving by mutableStateOf(false)
+        still(name, dark) { key(moving) { CompositionLocalProvider(LocalInspectionMode provides !moving, content) } }
+        val picture = picture()
+        compose.mainClock.autoAdvance = false
+        moving = true
+        compose.waitForIdle()
+        repeat(4) { compose.mainClock.advanceTimeByFrame() }
+        assertFalse("$name is simply there instead of coming in", picture().sameAs(picture))
+        compose.mainClock.autoAdvance = true
+        compose.mainClock.advanceTimeBy(COMES_TO_REST_MS)
+        val rested = picture()
+        if (rested.sameAs(picture)) return
+        save("$name-moved", rested)
+        fail("$name doesn't come to rest as in its still picture")
+    }
+
+    /** Takes a picture of something that doesn't come in by itself. */
+    private fun still(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                MyFinanceTheme(dark = dark) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
+                }
+            }
+        }
+        save(name, picture())
+    }
+
+    private fun picture(): Bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+
+    private fun save(name: String, picture: Bitmap) {
+        val dir = File(System.getProperty("screenshots.dir") ?: return)
+        dir.mkdirs()
+        File(dir, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private val bankConnected = BankLink("sample.owner@example.com", lastSyncMs = 0, error = null)
+
+    private fun homeState() = HomeStateBuilder.build(
+        data.summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset, bank = bankConnected, binance = data.binanceState,
+        plan = PlanSettings(salaryMinor = 865_000, savePercent = 20),
+    )
+
+    @Test fun home() = shoot("01-home") { HomeContent(homeState(), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30)) }
+
+    @Test fun homeDark() = shoot("01-home-dark", dark = true) {
+        HomeContent(homeState(), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+    }
+
+    @Test @Config(qualifiers = TALL)
+    fun homeFull() = shoot("01-home-full") { HomeContent(homeState(), momoAlertsOff = true, actions = HomeActions(), now = LocalTime.of(18, 30)) }
+
+    /** I&M alerts saved without their details (before v0.3.7), while Gmail is read again to fill them in. */
+    @Test fun homeBankBeingReread() = shoot("01-home-bank-reread") {
+        val summaries = data.summaries.map { if (it.wallet.type == Wallet.IM_BANK) it.copy(balanceMinor = null, balanceAt = null) else it }
+        val state = HomeStateBuilder.build(
+            summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset,
+            bank = bankConnected.copy(missingDetails = 197), binance = data.binanceState,
+        )
+        HomeContent(state, momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(23, 6))
+    }
+
+    /** Before the Gmail that gets I&M's alerts is connected. */
+    @Test fun homeBankNotConnected() = shoot("01-home-bank-not-connected") {
+        val summaries = data.summaries.map { if (it.wallet.type == Wallet.IM_BANK) it.copy(balanceMinor = null, balanceAt = null) else it }
+        val state = HomeStateBuilder.build(summaries, data.ledger, data.budgets, 0, data.today, zone = data.offset, bank = BankLink.NONE)
+        HomeContent(state, momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(12, 57))
+    }
+
+    private fun insightsState() = InsightsStateBuilder.build(data.ledger, data.budgets, december, "RWF", data.today, independence = independenceInputs())
+
+    @Test fun insights() = shoot("02-insights") { InsightsContent(insightsState()) }
+
+    @Test fun insightsDark() = shoot("02-insights-dark", dark = true) { InsightsContent(insightsState()) }
+
+    @Test @Config(qualifiers = TALLEST)
+    fun insightsFull() = shoot("02-insights-full") { InsightsContent(insightsState()) }
+
+    @Test @Config(qualifiers = TALLEST)
+    fun insightsFullDark() = shoot("02-insights-full-dark", dark = true) { InsightsContent(insightsState()) }
+
+    private fun activityState() = ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today)
+
+    @Test fun activity() = shoot("03-activity") { ActivityContent(activityState(), query = "") }
+
+    @Test fun activitySearch() = shoot("03-activity-search") {
+        ActivityContent(ActivityStateBuilder.build(data.ledger, data.wallets, "cafe", WalletFilter.ALL, FlowFilter.OUT, data.today), query = "cafe")
+    }
+
+    private fun budgetsState() = BudgetsStateBuilder.build(data.ledger, data.budgets, true, data.today)
+
+    @Test fun budgets() = shoot("04-budgets") { BudgetsContent(budgetsState()) }
+
+    @Test @Config(qualifiers = TALL)
+    fun budgetsFullDark() = shoot("04-budgets-full-dark", dark = true) { BudgetsContent(budgetsState()) }
+
+    @Test fun budgetsEmpty() = shoot("04-budgets-empty") {
+        BudgetsContent(BudgetsStateBuilder.build(data.ledger, emptyList(), true, data.today))
+    }
+
+    @Test fun budgetsWithPlan() = shoot("04-budgets-with-plan") {
+        BudgetsContent(budgetsState().copy(salaryMinor = 865_000, savePercent = 20))
+    }
+
+    /** The plan from the salary the sample alerts show, 20% saved. */
+    private fun planState(salary: String, savePercent: Int = 20, hasBudgets: Boolean = true) =
+        PlanStateBuilder.build(PlanBasis.from(data.ledger, data.today), salary, savePercent, hasBudgets)
+
+    @Test @Config(qualifiers = TALLEST)
+    fun plan() = shoot("12-plan") { PlanContent(planState("865000")) }
+
+    @Test @Config(qualifiers = TALLEST)
+    fun planDark() = shoot("12-plan-dark", dark = true) { PlanContent(planState("865000")) }
+
+    /** A salary under what the sample's essentials usually take: they come down too, and flexible spending gets nothing. */
+    @Test @Config(qualifiers = TALLEST)
+    fun planTight() = shoot("12-plan-tight") { PlanContent(planState("420000", savePercent = 10)) }
+
+    /** Nothing in the alerts yet and nothing typed. */
+    @Test fun planStart() = shoot("12-plan-start") {
+        PlanContent(PlanStateBuilder.build(PlanBasis(emptyMap(), 0, null), "", 20, hasBudgets = false))
+    }
+
+    /** Using the plan over budgets you set asks first; the dialog is its own window, so its text is checked. */
+    @Test fun planAsksBeforeReplacingBudgets() {
+        var used = 0
+        compose.setContent { MyFinanceTheme { PlanContent(planState("865000"), onUse = { used++ }) } }
+        compose.onNodeWithText("Use this plan").performScrollTo().performClick()
+        compose.onNodeWithText("Replace your budgets?").assertExists()
+        assertEquals(0, used)
+        compose.onNode(hasText("Use this plan") and hasAnyAncestor(isDialog())).performClick()
+        assertEquals(1, used)
+        compose.onNodeWithText("Replace your budgets?").assertDoesNotExist()
+    }
+
+    /** Salary typed in, 10% saved, and the school fees (paid) and a monthly loan (to pay) set aside first. */
+    private fun plannedState(salary: String = "1500000", savePercent: Int = 10) =
+        PlanStateBuilder.build(PlanBasis.from(data.plannedLedger, data.today), salary, savePercent, hasBudgets = true)
+
+    @Test @Config(qualifiers = TALLEST)
+    fun planPayments() = shoot("12-plan-payments") { PlanContent(plannedState()) }
+
+    @Test @Config(qualifiers = TALLEST)
+    fun planPaymentsDark() = shoot("12-plan-payments-dark", dark = true) { PlanContent(plannedState()) }
+
+    /**
+     * Spending like a person's who showed their plan: 1,200,000 salary, 800,000 of payments, 20% saved,
+     * and about 1.6 million usually spent, most of it flexible and a third never sorted. Made-up amounts.
+     */
+    private val heavyBasis by lazy {
+        val added = LocalDateTime.of(2026, 12, 1, 9, 0)
+        PlanBasis(
+            usual = mapOf(
+                Categories.TRANSPORT to 50_300L, Categories.GROCERIES to 19_100L, Categories.TAXES_GOV to 9_830L,
+                Categories.FEES to 8_990L, Categories.AIRTIME_DATA to 3_970L, Categories.UTILITIES to 55_000L,
+                Categories.OTHER to 571_000L, Categories.CARD_PAYMENTS to 318_000L, Categories.ONLINE_PAYMENTS to 315_000L,
+                Categories.SENT_PEOPLE to 135_000L, Categories.CASH to 54_500L, Categories.ENTERTAINMENT to 51_900L,
+                Categories.EATING_OUT to 42_800L, Categories.GIFTS to 4_070L,
+            ),
+            months = 3,
+            found = null,
+            payments = listOf(
+                PlannedStatus(PlannedPayment(1, "Tuition", 450_000, monthly = true, addedAt = added), 450_000, 0, null, emptyList()),
+                PlannedStatus(PlannedPayment(2, "Bank loan", 350_000, monthly = true, addedAt = added), 350_000, 0, null, emptyList()),
+            ),
+            unsortedMinor = 571_000,
+        )
+    }
+
+    private fun heavyState() = PlanStateBuilder.build(heavyBasis, "1200000", 20, hasBudgets = true)
+
+    @Test @Config(qualifiers = TALLEST)
+    fun planHeavy() = shoot("12-plan-heavy") { PlanContent(heavyState()) }
+
+    @Test @Config(qualifiers = TALLEST)
+    fun planHeavyDark() = shoot("12-plan-heavy-dark", dark = true) { PlanContent(heavyState()) }
+
+    /** Each line opens its category's payments, and unsorted spending points to sorting. */
+    @Test fun planLinesOpenWhatsInThem() {
+        var opened: Category? = null
+        var sorted = 0
+        compose.setContent { MyFinanceTheme { PlanContent(heavyState(), onOpenCategory = { opened = it }, onOpenSort = { sorted++ }) } }
+        compose.onNodeWithText("was never sorted", substring = true).assertExists()
+        compose.onNodeWithText("Essentials keep what they usually take", substring = true).assertExists()
+        compose.onNodeWithText("Sort spending").performScrollTo().performClick()
+        assertEquals(1, sorted)
+        compose.onNodeWithText("Card payments").performScrollTo().performClick()
+        assertEquals(Categories.CARD_PAYMENTS, opened)
+    }
+
+    /** Home with the school fees paid: the chart's budget line counts them, and the card says so. */
+    @Test @Config(qualifiers = TALL)
+    fun homeWithPayments() = shoot("01-home-payments") {
+        val state = HomeStateBuilder.build(data.summaries, data.plannedLedger, data.budgets, 0, data.today, zone = data.offset, bank = bankConnected)
+        HomeContent(state, momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+    }
+
+    /** 865,000 can't cover 800,000 of payments and 20% saved: the plan says so and can't be used. */
+    @Test fun planShort() {
+        compose.setContent { MyFinanceTheme { PlanContent(plannedState("865000", 20)) } }
+        compose.onNodeWithText("come to 108,000 RWF more than your salary", substring = true).assertExists()
+        compose.onNodeWithText("Use this plan").performScrollTo().assertIsNotEnabled()
+    }
+
+    /** The add-a-payment dialog's content, drawn on the dialog's colour (the dialog is a separate window). */
+    /**
+     * The add-a-payment dialog's fields, drawn in place over the plan with a scrim: Robolectric
+     * can't capture a dialog window (and its text fields never settle there).
+     */
+    @Test fun addPaymentFields() = shoot("12-plan-add-payment") {
+        Box {
+            PlanContent(PlanStateBuilder.build(PlanBasis(emptyMap(), 0, null), "", 20, hasBudgets = false))
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)), contentAlignment = Alignment.Center) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                ) {
+                    Column(Modifier.padding(24.dp)) {
+                        Text("Add a payment to make", style = MaterialTheme.typography.headlineSmall)
+                        Spacer(Modifier.height(16.dp))
+                        PaymentFields(PaymentDraft("School fees", "450000", monthly = false), onChange = {})
+                        Spacer(Modifier.height(24.dp))
+                        Row(Modifier.align(Alignment.End)) {
+                            TextButton(onClick = {}) { Text("Cancel") }
+                            TextButton(onClick = {}) { Text("Add") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test @Config(qualifiers = TALL)
+    fun budgetsWithPayments() = shoot("04-budgets-with-payments") {
+        BudgetsContent(BudgetsStateBuilder.build(data.plannedLedger, data.budgets, true, data.today, salaryMinor = 1_500_000, savePercent = 10))
+    }
+
+    /** The school fees, linked to the plan by their amount. */
+    @Test fun transactionPlanned() = shoot("06-transaction-planned") {
+        val ledger = data.plannedLedger
+        val row = ledger.rows.first { it.entity.dedupKey == "sample:school-fees" }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, planned = row.planned, plannedOptions = ledger.planned.payments), today = data.today)
+    }
+
+    @Test fun linkingAPayment() {
+        var picked: Long? = null
+        val ledger = data.plannedLedger
+        val row = ledger.rows.first { it.entity.counterparty == "Blue Lake Cafe" }
+        compose.setContent {
+            MyFinanceTheme {
+                TransactionContent(TransactionDetail(row.entity, row.wallet, row, plannedOptions = ledger.planned.payments), onPlanned = { picked = it }, today = data.today)
+            }
+        }
+        compose.onNodeWithText("Is this one of them?").performScrollTo().performClick()
+        compose.onNodeWithText("Which payment is this?").assertExists()
+        compose.onNode(hasText("Loan") and hasAnyAncestor(isDialog())).performClick()
+        assertEquals(2L, picked)
+    }
+
+    @Test fun planWithoutBudgetsAppliesAtOnce() {
+        var used = 0
+        compose.setContent { MyFinanceTheme { PlanContent(planState("865000", hasBudgets = false), onUse = { used++ }) } }
+        compose.onNodeWithText("Use this plan").performScrollTo().performClick()
+        assertEquals(1, used)
+        compose.onNodeWithText("Replace your budgets?").assertDoesNotExist()
+    }
+
+    private fun categoryState(key: String) = CategoryStateBuilder.build(data.ledger, data.budgets, key, december, "RWF", data.today)
+
+    @Test @Config(qualifiers = TALL)
+    fun category() = shoot("05-category-groceries") { CategoryContent(categoryState("groceries")) }
+
+    @Test fun categoryNoBudget() = shoot("05-category-health") { CategoryContent(categoryState("health")) }
+
+    @Test fun categoryFees() = shoot("05-category-fees") { CategoryContent(categoryState("fees")) }
+
+    @Test fun transaction() = shoot("06-transaction") {
+        val row = data.ledger.rows.first { it.entity.counterparty == "Blue Lake Cafe" }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
+    }
+
+    @Test fun transactionDark() = shoot("06-transaction-dark", dark = true) {
+        val row = data.ledger.rows.first { it.entity.counterparty == "ERIC HABIMANA" }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
+    }
+
+    @Test fun transactionLoan() = shoot("06-transaction-loan") {
+        val row = data.ledger.rows.first { it.entity.counterparty == "PATRICK NSHUTI" && it.categorized.category.key == "loans" && it.entity.direction == Direction.DEBIT }
+        val loans = data.ledger.loans
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, loans.accountFor(row.id), loans.accounts.map { it.name }), today = data.today)
+    }
+
+    /** A moto fare paid to a rider by MoMo transfer: the app guesses Transport. */
+    @Test fun transactionGuess() = shoot("06-transaction-guess") {
+        val row = data.ledger.rows.first { it.categorized.source == app.myfinance.insights.CategorySource.GUESS }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
+    }
+
+    /** Money moved from I&M to the owner's MoMo, saved before the app knew the owner's name. */
+    @Test fun transactionOwnTransfer() = shoot("06-transaction-own-transfer") {
+        val row = data.ledger.rows.last { it.entity.template == app.myfinance.parser.Template.IMBANK_EMAIL_ALERT && it.entity.counterparty == "SAMPLE OWNER" }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
+    }
+
+    /** The same move with a reason after the owner's name, saved as spending: a day of 43,000 rather than 93,000. */
+    @Test fun activityOwnTransfer() = shoot("03-activity-own-transfer") {
+        val ledger = data.ledgerWithToday(data.arrivedOnMomo, data.leftBank("SAMPLE OWNER MOMO TOP UP"))
+        ActivityContent(ActivityStateBuilder.build(ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today), query = "")
+    }
+
+    @Test fun transactionOwnTransferWithReason() = shoot("06-transaction-own-transfer-reason") {
+        val row = data.ledgerWithToday(data.arrivedOnMomo, data.leftBank("SAMPLE OWNER MOMO TOP UP")).rows.single { it.id == data.leftBank(null).id }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
+    }
+
+    /** A payment to someone the owner always lends to, with the "Always a loan" switch on. */
+    @Test fun transactionLendPerson() = shoot("06-transaction-lend-person") {
+        val row = data.ledger.rows.first { it.entity.counterparty == "UWERA SANDRINE" }
+        val loans = data.ledger.loans
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, loans.accountFor(row.id), loans.accounts.map { it.name }, alwaysLoan = true), today = data.today)
+    }
+
+    private fun loansState() = LoansStateBuilder.build(data.ledger, data.rules)
+
+    @Test @Config(qualifiers = TALL)
+    fun loans() = shoot("09-loans") { LoansContent(loansState(), expandedKeys = setOf("n:SANDRINE UWERA")) }
+
+    @Test fun loansDark() = shoot("09-loans-dark", dark = true) { LoansContent(loansState()) }
+
+    @Test fun loansEmpty() = shoot("09-loans-empty") { LoansContent(LoansUiState(loading = false)) }
+
+    @Test fun activityTransfers() = shoot("03-activity-between-accounts") {
+        ActivityContent(ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.MOVES, data.today), query = "")
+    }
+
+    @Test fun sort() = shoot("07-sort") { SortContent(SortStateBuilder.build(data.ledger)) }
+
+    // --- Binance ------------------------------------------------------------------------------------
+
+    private fun binanceUi() = BinanceUi.build(data.binanceState, data.today)
+
+    @Test @Config(qualifiers = TALL)
+    fun binance() = shoot("13-binance") { BinanceContent(binanceUi(), BinanceActions()) }
+
+    @Test fun binanceDark() = shoot("13-binance-dark", dark = true) { BinanceContent(binanceUi(), BinanceActions()) }
+
+    @Test fun binanceEmpty() = shoot("13-binance-empty") {
+        val state = BinanceStateBuilder.build(data.ledger.copy(rows = data.ledger.rows.filter { it.wallet.type != Wallet.BINANCE }), emptyList(), null, null, data.today, shown = true)
+        BinanceContent(BinanceUi.build(state, data.today), BinanceActions())
+    }
+
+    /** The money taken out at an agent on 12 December, filed under Savings & crypto, being recorded as a buy. */
+    @Test @Config(qualifiers = TALL)
+    fun buyUsdt() = shoot("13-binance-buy") {
+        val state = data.binanceState
+        val saved = data.binanceLedger.rows.first { it.entity.dedupKey == "sample:savings" }
+        val ui = BuyUiState(
+            payments = BuyUi.choices(state, saved, data.today),
+            form = BuyForm(selected = saved.id, usdt = BuyUi.suggestion(saved.entity.amountMinor, state.rate?.rwfPerUsdt)),
+            rate = state.rate?.rwfPerUsdt,
+        )
+        BuyUsdtContent(ui, onBack = {}, onSelect = {}, onUsdt = {}, onAlways = {}, onSave = {})
+    }
+
+    /** Binance connected with a read-only key: the balance from this morning's sync, and a P2P buy waiting for its payment. */
+    @Test @Config(qualifiers = TALL)
+    fun binanceSynced() = shoot("13-binance-synced") {
+        BinanceContent(BinanceUi.build(data.binanceSyncedState, data.today), BinanceActions())
+    }
+
+    @Test fun binanceSyncedDark() = shoot("13-binance-synced-dark", dark = true) {
+        BinanceContent(BinanceUi.build(data.binanceSyncedState, data.today), BinanceActions())
+    }
+
+    /** A sync that failed says why, with a way to try again or change the key. */
+    @Test fun binanceSyncError() = shoot("13-binance-sync-error") {
+        val link = data.binanceSync.link!!.copy(error = "Binance didn't accept this key. Copy the API key and the secret key again, in full.")
+        val state = data.binanceSyncedState.copy(link = link)
+        BinanceContent(BinanceUi.build(state, data.today), BinanceActions())
+    }
+
+    @Test @Config(qualifiers = TALL)
+    fun binanceConnect() = shoot("13-binance-connect") {
+        BinanceConnectContent(
+            ConnectUiState(error = "This key can also trade. For your safety the app only takes a key that can do nothing but read: make one with only \"Enable Reading\" ticked, and delete this one in Binance."),
+            apiKey = rememberTextFieldState("Xk3pQ9vR2mT8wL5nB7cY1dF6gH4jK0sA9zE2uI8oP3qW5rT7yU1iO4pL6kJ8hG2f"),
+            secret = rememberTextFieldState("made-up-secret-for-the-screenshot-only-0000000000000000000000000"),
+            onBack = {},
+            onConnect = {},
+        )
+    }
+
+    /** Picking the MoMo or I&M payment for the P2P buy no payment was found for. */
+    @Test @Config(qualifiers = TALL)
+    fun binancePickPayment() = shoot("13-binance-pick-payment") {
+        val state = data.binanceSyncedState
+        val row = data.syncedLedger.rows.first { it.id == data.syncedBuy.id }
+        val payments = BuyUi.choices(state, null, data.today).sortedBy { kotlin.math.abs(it.row.entity.occurredAt - row.entity.occurredAt) }
+        val ui = BuyUiState(
+            payments = payments,
+            form = BuyForm(selected = payments.firstOrNull()?.id),
+            rate = state.rate?.rwfPerUsdt,
+            linking = BuyUi.target(row, data.today),
+        )
+        BuyUsdtContent(ui, onBack = {}, onSelect = {}, onUsdt = {}, onAlways = {}, onSave = {})
+    }
+
+    @Test @Config(qualifiers = TALL)
+    fun binanceEntry() = shoot("13-binance-entry") {
+        AddBinanceContent(
+            AddBinanceUiState(type = EntryType.SPENT, amount = "12.50", note = "Sunset Books", categoryKey = "shopping", date = data.today, rate = java.math.BigDecimal("1460")),
+        )
+    }
+
+    /** The "Update balance" dialog's content, drawn over the screen (a dialog window can't be captured here). */
+    @Test fun binanceBalanceDialog() = shoot("13-binance-balance") {
+        Box {
+            BinanceContent(binanceUi(), BinanceActions())
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)), contentAlignment = Alignment.Center) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                ) {
+                    Column(Modifier.padding(24.dp)) {
+                        Text("Your Binance balance", style = MaterialTheme.typography.headlineSmall)
+                        Spacer(Modifier.height(16.dp))
+                        BalanceFields("301.42", onValue = {}, error = null)
+                        Spacer(Modifier.height(24.dp))
+                        Row(Modifier.align(Alignment.End)) {
+                            TextButton(onClick = {}) { Text("Cancel") }
+                            TextButton(onClick = {}) { Text("Save") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** The MoMo payment that bought December's USDT: savings, not spending, and linked to the USDT. */
+    @Test fun transactionUsdtBuy() = shoot("06-transaction-usdt-buy") {
+        val row = data.binanceLedger.rows.first { it.entity.dedupKey == "sample:usdt-buy" }
+        val buy = data.binanceState.buys.first { it.paymentId == row.id }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, buy = buy), today = data.today)
+    }
+
+    /** A cash-out filed under Savings & crypto with no USDT recorded yet. */
+    @Test fun transactionRecordBuy() = shoot("06-transaction-record-buy") {
+        val row = data.binanceLedger.rows.first { it.entity.dedupKey == "sample:savings" }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, canRecordBuy = true), today = data.today)
+    }
+
+    @Test fun recordingABuyFromAPayment() {
+        var opened: Long? = null
+        val row = data.binanceLedger.rows.first { it.entity.dedupKey == "sample:savings" }
+        compose.setContent {
+            MyFinanceTheme {
+                TransactionContent(TransactionDetail(row.entity, row.wallet, row, canRecordBuy = true), onBoughtUsdt = { opened = it }, today = data.today)
+            }
+        }
+        compose.onNodeWithText("Did this buy USDT?").performScrollTo().performClick()
+        assertEquals(row.id, opened)
+    }
+
+    @Test fun undoingABuyAsksFirst() {
+        var undone = 0
+        val row = data.binanceLedger.rows.first { it.entity.dedupKey == "sample:usdt-buy" }
+        val buy = data.binanceState.buys.first { it.paymentId == row.id }
+        compose.setContent {
+            MyFinanceTheme {
+                TransactionContent(TransactionDetail(row.entity, row.wallet, row, buy = buy), onUndoBuy = { undone++ }, today = data.today)
+            }
+        }
+        compose.onNodeWithText("Undo").performScrollTo().performClick()
+        compose.onNodeWithText("Undo this buy?").assertExists()
+        assertEquals(0, undone)
+        compose.onNodeWithText("Undo the buy").performClick()
+        assertEquals(1, undone)
+    }
+
+    @Test fun rules() = shoot("08-rules") { RulesContent(RulesStateBuilder.build(data.rules, data.ledger)) }
+
+    private val backupAt = 1_797_854_700_000L
+
+    @Test fun yourData() = still("10-your-data") {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            YourDataCard(lastBackupMs = null, status = DataStatus.Idle, onBackUp = {}, onRestore = {}, onExport = {})
+            YourDataCard(
+                lastBackupMs = backupAt,
+                status = DataStatus.Done("Backup saved, with 2,712 transactions, 14 rules and 3 budgets. Keep the file and its password somewhere safe."),
+                onBackUp = {}, onRestore = {}, onExport = {},
+            )
+        }
+    }
+
+    @Test fun yourDataDark() = still("10-your-data-dark", dark = true) {
+        Column(Modifier.padding(16.dp)) {
+            YourDataCard(lastBackupMs = backupAt, status = DataStatus.Working("Locking and saving your backup…"), onBackUp = {}, onRestore = {}, onExport = {}, enabled = false)
+        }
+    }
+
+    /** Dialogs open in their own window, which these screenshots can't capture: the text is checked instead. */
+    @Test fun restoreConfirm() {
+        compose.setContent {
+            MyFinanceTheme {
+                RestoreConfirmDialog(BackupPreview(backupAt, "0.3.3", transactions = 2_712, rules = 14, budgets = 3, settlements = 2), onRestore = {}, onDismiss = {})
+            }
+        }
+        compose.onNodeWithText("Restore this backup?").assertExists()
+        compose.onNodeWithText("It has 2,712 transactions, 14 rules, 3 budgets and 2 loans marked paid back.", substring = true).assertExists()
+        compose.onNodeWithText("Nothing on this phone is deleted.", substring = true).assertExists()
+    }
+
+    /** The category sheet's content, drawn on the sheet's colour (the sheet itself is a separate window). */
+    @Test @Config(qualifiers = TALL)
+    fun pickerLoanCaption() = still("11-picker-loan") {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), modifier = Modifier.padding(top = 24.dp)) {
+            CategoryPickerContent(
+                current = Categories.SENT_PEOPLE,
+                direction = Direction.DEBIT,
+                payee = "Sandrine Uwera",
+                canAlwaysLoan = true,
+                onPick = { _, _ -> },
+                modifier = Modifier.padding(top = 24.dp),
+            )
+        }
+    }
+
+    /** The sample's own months, with its salary in the plan and Home's total to start from. */
+    private fun independenceInputs() = IndependenceInputs.from(
+        data.binanceLedger, data.summaries, data.binanceState, IndependenceSettings(salaryMinor = 865_000, planPercent = 20), data.today,
+    )
+
+    private fun independenceState(percent: Int? = null, growth: Int? = null, inputs: IndependenceInputs = independenceInputs()) =
+        IndependenceStateBuilder.build(inputs, percent, growth, data.today)
+
+    @Test fun independence() = shoot("15-independence") { IndependenceContent(independenceState()) }
+
+    @Test fun independenceDark() = shoot("15-independence-dark", dark = true) { IndependenceContent(independenceState()) }
+
+    @Test @Config(qualifiers = TALL)
+    fun independenceFull() = shoot("15-independence-full") { IndependenceContent(independenceState()) }
+
+    @Test @Config(qualifiers = TALL)
+    fun independenceSavingMore() = shoot("15-independence-saving-more-dark", dark = true) { IndependenceContent(independenceState(percent = 45, growth = 3)) }
+
+    /**
+     * Spending more than comes in, with payments to make that are new: it starts from the plan's share and
+     * says why. Made-up amounts, shaped like the plan of [heavyBasis].
+     */
+    private fun shortInputs(): IndependenceInputs {
+        val sample = independenceInputs()
+        val months = sample.basis.usual!!.months
+        return IndependenceInputs(
+            basis = IndependenceBasis(UsualFlow(months, 1_230_000, 1_412_300, 14_600, 402_000, 88_000), salaryMinor = 1_200_000, planPercent = 20, haveMinor = 412_350),
+            payments = heavyBasis.payments.map { it.payment },
+            paymentsSeenMinor = 350_000,
+        )
+    }
+
+    @Test @Config(qualifiers = TALL)
+    fun independenceNothingKept() = shoot("15-independence-nothing-kept") { IndependenceContent(independenceState(percent = 40, inputs = shortInputs())) }
+
+    @Test fun independenceHidden() = shoot("15-independence-hidden") {
+        CompositionLocalProvider(LocalHideAmounts provides true) { IndependenceContent(independenceState(growth = 0)) }
+    }
+
+    /** No salary seen and none typed: it asks for one, and still explains itself. */
+    @Test fun independenceNoIncome() = shoot("15-independence-no-income") {
+        IndependenceContent(independenceState(inputs = IndependenceInputs(IndependenceBasis(null, null, 20, 64_000))))
+    }
+
+    @Test fun independenceSlidersAndList() {
+        val shares = mutableListOf<Int?>()
+        val growths = mutableListOf<Int>()
+        var kept = 0
+        compose.setContent {
+            MyFinanceTheme {
+                IndependenceContent(independenceState(percent = 45), IndependenceActions(onShare = { shares += it }, onGrowth = { growths += it }, onGrowthDone = { kept++ }))
+            }
+        }
+        compose.onNodeWithContentDescription("Share of what comes in that you save").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(33.4f) }
+        assertEquals(listOf<Int?>(33), shares)
+        compose.onNodeWithContentDescription("Growth of your savings a year, after inflation").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(2.8f) }
+        assertEquals(listOf(3), growths)
+        assertEquals(1, kept)
+        compose.onNodeWithText("30%").performScrollTo().performClick()
+        // Back to your own share, not to a number.
+        compose.onNodeWithText("Back to the", substring = true).performScrollTo().performClick()
+        assertEquals(listOf(33, 30, null), shares)
+    }
+
+    @Test fun planAndInsightsLeadToIndependence() {
+        var share = 0
+        compose.setContent { MyFinanceTheme { PlanContent(planState("865000"), onOpenIndependence = { share = it }) } }
+        compose.onNodeWithText("When could I live off 20% saved?").performScrollTo().performClick()
+        assertEquals(20, share)
+    }
+
+    /** The home screen widget as Android draws it from its RemoteViews, on a made-up wallpaper. */
+    @Test fun widget() {
+        val home = homeState()
+        val at = data.today.atTime(21, 49)
+        val shown = WidgetContent.from(home, hideAmounts = false, at)
+        val hidden = WidgetContent.from(home, hideAmounts = true, at)
+        still("14-widget") {
+            Column(
+                Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B3A55), Color(0xFF16202F)))).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                AndroidView(
+                    factory = { ctx -> WidgetViews.full(ctx, shown).apply(ctx, FrameLayout(ctx)) },
+                    modifier = Modifier.fillMaxWidth().height(200.dp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    AndroidView(
+                        factory = { ctx -> WidgetViews.small(ctx, shown).apply(ctx, FrameLayout(ctx)) },
+                        modifier = Modifier.weight(1f).height(84.dp),
+                    )
+                    AndroidView(
+                        factory = { ctx -> WidgetViews.small(ctx, hidden).apply(ctx, FrameLayout(ctx)) },
+                        modifier = Modifier.weight(1f).height(84.dp),
+                    )
+                }
+                AndroidView(
+                    factory = { ctx -> WidgetViews.medium(ctx, shown).apply(ctx, FrameLayout(ctx)) },
+                    modifier = Modifier.fillMaxWidth().height(132.dp),
+                )
+                AndroidView(
+                    factory = { ctx -> WidgetViews.full(ctx, hidden).apply(ctx, FrameLayout(ctx)) },
+                    modifier = Modifier.fillMaxWidth().height(160.dp),
+                )
+            }
+        }
+    }
+}
+
+private const val PHONE = "w400dp-h880dp-xhdpi"
+private const val TALL = "w400dp-h1900dp-xhdpi"
+private const val TALLEST = "w400dp-h3400dp-xhdpi"
+
+/** Longer than anything on a screen moves by itself. */
+private const val COMES_TO_REST_MS = 3_000L

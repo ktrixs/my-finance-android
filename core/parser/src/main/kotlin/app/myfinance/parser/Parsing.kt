@@ -38,11 +38,10 @@ internal object ParseUtils {
 
     fun normalizeSpaces(text: String): String = text.replace(' ', ' ').replace(SPACES, " ").trim()
 
-    private fun nameTokens(s: String): Set<String> =
+    private fun nameTokens(s: String): List<String> =
         normalizeSpaces(s).uppercase(Locale.ROOT).split(' ')
             .map { it.trim('.', ',') }
             .filter { it.isNotEmpty() }
-            .toSet()
 
     /**
      * True when [candidate] names the owner. Word order and case are ignored, because banks
@@ -51,9 +50,20 @@ internal object ParseUtils {
      */
     fun isOwnerName(candidate: String?, ownerName: String?): Boolean {
         if (candidate.isNullOrBlank() || ownerName.isNullOrBlank()) return false
-        val owner = nameTokens(ownerName)
-        val cand = nameTokens(candidate)
+        val owner = nameTokens(ownerName).toSet()
+        val cand = nameTokens(candidate).toSet()
         return owner.isNotEmpty() && cand.containsAll(owner) && cand.size - owner.size <= 1
+    }
+
+    /**
+     * True when [text] begins with the owner's whole name, in either order, and goes on with other words: I&M
+     * writes the reason typed for a transfer, and its own code, straight after the name ("JEAN MUGISHA MOMO TOP
+     * UP PFZ"). The owner's name further on is only part of a reason ("ANGEL RUSARO FROM JEAN MUGISHA").
+     */
+    fun startsWithOwnerName(text: String?, ownerName: String?): Boolean {
+        if (text.isNullOrBlank() || ownerName.isNullOrBlank()) return false
+        val owner = nameTokens(ownerName)
+        return owner.size >= 2 && nameTokens(text).take(owner.size).sorted() == owner.sorted()
     }
 
     private val LOCAL_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")

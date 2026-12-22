@@ -1,5 +1,8 @@
 package app.myfinance.ingest
 
+import androidx.room.withTransaction
+import app.myfinance.budget.BudgetWatcher
+import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.db.ReviewItemEntity
 import app.myfinance.data.db.TransactionDao
@@ -13,9 +16,8 @@ import app.myfinance.parser.ParserEngine
 import app.myfinance.parser.RawMessage
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Wallet
-import kotlinx.coroutines.sync.Mutex
+import app.myfinance.widget.WidgetUpdater
 import org.jsoup.Jsoup
-import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
 import java.util.Locale
 import javax.inject.Inject
@@ -24,6 +26,9 @@ import javax.inject.Singleton
 /** What happened to one incoming message. */
 sealed interface IngestOutcome {
     data class Saved(val transactionId: Long) : IngestOutcome
+
+    /** An alert saved earlier without its details, now read in full: the saved row got them. */
+    data class Completed(val transactionId: Long) : IngestOutcome
 
     /** The same transaction was already saved (for example from both the SMS and its notification). */
     data object Duplicate : IngestOutcome
@@ -35,9 +40,16 @@ sealed interface IngestOutcome {
 }
 
 /** Counts for a batch, such as an SMS inbox import or a Gmail sync. */
-data class IngestSummary(val saved: Int = 0, val duplicates: Int = 0, val skipped: Int = 0, val review: Int = 0) {
+data class IngestSummary(
+    val saved: Int = 0,
+    val duplicates: Int = 0,
+    val skipped: Int = 0,
+    val review: Int = 0,
+    val completed: Int = 0,
+) {
     operator fun plus(outcome: IngestOutcome) = when (outcome) {
         is IngestOutcome.Saved -> copy(saved = saved + 1)
+        is IngestOutcome.Completed -> copy(completed = completed + 1)
         IngestOutcome.Duplicate -> copy(duplicates = duplicates + 1)
         is IngestOutcome.Skipped -> copy(skipped = skipped + 1)
         IngestOutcome.NeedsReview -> copy(review = review + 1)
@@ -50,16 +62,28 @@ data class IngestSummary(val saved: Int = 0, val duplicates: Int = 0, val skippe
  */
 @Singleton
 class MessageIngestor @Inject constructor(
+    private val db: AppDatabase,
     private val engine: ParserEngine,
     private val settings: SettingsRepository,
     private val wallets: WalletDao,
     private val transactions: TransactionDao,
     private val reviewItems: ReviewItemDao,
+    private val budgets: BudgetWatcher,
+    // Lazy: the widget reads the ledger, which uses this class.
+    private val widgets: dagger.Lazy<WidgetUpdater>,
 ) {
-    private val walletLock = Mutex()
+    private companion object {
+        const val BATCH = 50
+    }
 
-    suspend fun ingest(message: RawMessage, nowMs: Long = System.currentTimeMillis()): IngestOutcome {
-        val context = ParserContext(ownerName = settings.current().ownerName.ifBlank { null })
+    /** With [checkBudgets], a saved transaction also triggers the budget alerts check. */
+    suspend fun ingest(
+        message: RawMessage,
+        nowMs: Long = System.currentTimeMillis(),
+        checkBudgets: Boolean = true,
+    ): IngestOutcome {
+        val current = settings.current()
+        val context = ParserContext(ownerName = current.ownerName.ifBlank { current.learnedNames.firstOrNull() })
         // A layout that trips a parser goes to review instead of stopping a whole import or sync.
         val result = try {
             engine.parse(message, context)
@@ -70,9 +94,25 @@ class MessageIngestor @Inject constructor(
         return when (result) {
             is ParseResult.Parsed -> {
                 val tx = result.transaction
+                // I&M's greeting names the account holder: you. Remembered so your own transfers are known.
+                tx.accountHolder?.let { if (it !in current.learnedNames) settings.learnAccountHolder(it) }
                 val walletId = walletId(tx.wallet, tx.currency)
-                val id = transactions.insert(TransactionMapper.toEntity(tx, walletId, message.channel, nowMs))
-                if (id == -1L) IngestOutcome.Duplicate else IngestOutcome.Saved(id)
+                val entity = TransactionMapper.toEntity(tx, walletId, message.channel, nowMs)
+                EarlierAlerts.complete(transactions, entity, message.receivedAt?.toInstant()?.toEpochMilli())
+                    ?.let {
+                        if (checkBudgets) widgets.get().refresh()
+                        return IngestOutcome.Completed(it)
+                    }
+                val id = transactions.insert(entity)
+                if (id == -1L) {
+                    IngestOutcome.Duplicate
+                } else {
+                    if (checkBudgets) {
+                        budgets.checkSoon()
+                        widgets.get().refresh()
+                    }
+                    IngestOutcome.Saved(id)
+                }
             }
             is ParseResult.Ignored -> IngestOutcome.Skipped(result.reason)
             is ParseResult.Unrecognized -> {
@@ -91,17 +131,31 @@ class MessageIngestor @Inject constructor(
         }
     }
 
-    suspend fun ingestAll(messages: List<RawMessage>): IngestSummary =
-        messages.fold(IngestSummary()) { summary, message -> summary + ingest(message) }
+    /**
+     * Imports a batch, then checks the budgets once rather than after every message. Saved [BATCH] at a time:
+     * writing them together is much faster, and the screens catch up once per batch instead of once per message.
+     */
+    suspend fun ingestAll(messages: List<RawMessage>): IngestSummary {
+        val summary = messages.chunked(BATCH).fold(IngestSummary()) { before, batch ->
+            db.withTransaction { batch.fold(before) { summary, message -> summary + ingest(message, checkBudgets = false) } }
+        }
+        if (summary.saved > 0) budgets.checkSoon()
+        if (summary.saved > 0 || summary.completed > 0) widgets.get().refresh()
+        return summary
+    }
 
-    /** The id of the wallet row for [type] in [currency], created the first time it is needed. */
-    suspend fun walletId(type: Wallet, currency: String): Long = walletLock.withLock {
+    /**
+     * The id of the wallet row for [type] in [currency], created the first time it is needed. The table keeps
+     * the row unique, so no lock is needed here. One would freeze both sides if a message held it while waiting
+     * for an import to finish writing, and that import came to its own first message from the same wallet.
+     */
+    suspend fun walletId(type: Wallet, currency: String): Long {
         val code = currency.uppercase(Locale.ROOT)
-        wallets.find(type, code)?.let { return@withLock it.id }
+        wallets.find(type, code)?.let { return it.id }
         val id = wallets.insert(
             WalletEntity(type = type, currency = code, displayName = TransactionMapper.walletDisplayName(type, code)),
         )
-        if (id != -1L) id else requireNotNull(wallets.find(type, code)).id
+        return if (id != -1L) id else requireNotNull(wallets.find(type, code)).id
     }
 
     /** What the review screen shows: an email's subject and text without its HTML. */

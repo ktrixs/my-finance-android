@@ -1,0 +1,92 @@
+package app.myfinance.data.backup
+
+import app.myfinance.data.LedgerRow
+import app.myfinance.data.Money
+import app.myfinance.insights.CategorySource
+import app.myfinance.insights.Names
+import app.myfinance.parser.Direction
+import app.myfinance.ui.TxText
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+/**
+ * Transactions as a spreadsheet (CSV) that Excel and Google Sheets open: one row each, money in as
+ * positive amounts and money out as negative, so a column total is what moved.
+ */
+object CsvExport {
+    val HEADER = listOf(
+        "Date", "Time", "Account", "What", "Category", "Counts as", "Payment to make", "Amount", "Fee", "Currency",
+        "Balance after", "Who", "Phone", "Details", "Note", "Sorted by", "Reference",
+    )
+
+    private val DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+    private val TIME = DateTimeFormatter.ofPattern("HH:mm")
+
+    /** Writes [rows] in the order given, after a byte-order mark so Excel reads the text as UTF-8. */
+    fun write(rows: List<LedgerRow>, out: Appendable) {
+        out.append('\uFEFF')
+        line(out, HEADER.map(::text))
+        rows.forEach { line(out, cells(it)) }
+    }
+
+    fun cells(row: LedgerRow): List<String> {
+        val e = row.entity
+        val at = Instant.ofEpochMilli(e.occurredAt).atOffset(ZoneOffset.ofTotalSeconds(e.utcOffsetSeconds))
+        val amount = Money.fromMinor(e.amountMinor, e.currency).let { if (e.direction == Direction.DEBIT) it.negate() else it }
+        return listOf(
+            text(at.format(DATE)),
+            text(at.format(TIME)),
+            text(TxText.wallet(row.wallet.type)),
+            text(TxText.title(row)),
+            text(row.categorized.category.name),
+            text(TxText.kind(row)),
+            text(row.planned?.name),
+            number(amount),
+            number(Money.fromMinor(e.feeMinor, e.currency)),
+            text(e.currency),
+            e.balanceAfterMinor?.let { number(Money.fromMinor(it, e.currency)) }.orEmpty(),
+            text(e.counterparty?.let(Names::display)),
+            text(e.counterpartyPhone),
+            text(e.description),
+            text(e.note),
+            text(sortedBy(row.categorized.source)),
+            text(e.externalId),
+        )
+    }
+
+    private fun sortedBy(source: CategorySource): String = when (source) {
+        CategorySource.YOU -> "You"
+        CategorySource.RULE -> "Your rule"
+        CategorySource.AUTO -> "The app"
+        CategorySource.UNSORTED -> "Not sorted yet"
+        CategorySource.LOAN -> "Loan repayment"
+        CategorySource.GUESS -> "Guess"
+    }
+
+    private fun line(out: Appendable, cells: List<String>) {
+        cells.forEachIndexed { i, cell ->
+            if (i > 0) out.append(',')
+            out.append(cell)
+        }
+        out.append("\r\n")
+    }
+
+    private fun number(value: java.math.BigDecimal): String = value.stripTrailingZeros().toPlainString()
+
+    /**
+     * A text cell, quoted when it needs to be. Text starting like a formula (=, +, -, @) gets a
+     * leading apostrophe, so a payee's name can never run as a formula in a spreadsheet.
+     */
+    fun text(value: String?): String {
+        if (value.isNullOrEmpty()) return ""
+        val safe = if (value[0] in FORMULA_STARTS) "'$value" else value
+        return if (safe.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
+            "\"" + safe.replace("\"", "\"\"") + "\""
+        } else {
+            safe
+        }
+    }
+
+    private val FORMULA_STARTS = setOf('=', '+', '-', '@', '\t', '\r')
+}

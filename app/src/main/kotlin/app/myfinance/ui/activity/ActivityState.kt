@@ -1,0 +1,104 @@
+package app.myfinance.ui.activity
+
+import app.myfinance.data.Ledger
+import app.myfinance.data.LedgerRow
+import app.myfinance.data.Money
+import app.myfinance.data.db.WalletEntity
+import app.myfinance.insights.CategoryType
+import app.myfinance.parser.Direction
+import app.myfinance.parser.Wallet
+import app.myfinance.ui.TxText
+import app.myfinance.ui.components.DayGroup
+import app.myfinance.ui.components.groupByDay
+import app.myfinance.ui.components.spendingMinor
+import java.time.LocalDate
+import java.util.Locale
+
+enum class WalletFilter(val label: String, val types: Set<Wallet>?) {
+    ALL("All accounts", null),
+    MOMO("MoMo", setOf(Wallet.MOMO, Wallet.MOMO_ADVANCE)),
+    IM_BANK("I&M Bank", setOf(Wallet.IM_BANK)),
+    BINANCE("Binance", setOf(Wallet.BINANCE)),
+}
+
+enum class FlowFilter(val label: String) {
+    ALL("Everything"),
+    OUT("Money out"),
+    IN("Money in"),
+    MOVES("Between accounts"),
+}
+
+data class ActivityUiState(
+    val loading: Boolean = true,
+    val walletFilters: List<WalletFilter> = listOf(WalletFilter.ALL),
+    val wallet: WalletFilter = WalletFilter.ALL,
+    val flow: FlowFilter = FlowFilter.ALL,
+    val searching: Boolean = false,
+    val days: List<DayGroup> = emptyList(),
+    val count: Int = 0,
+    /** Totals of what is listed, in RWF, shown while searching or filtering. */
+    val outMinor: Long = 0,
+    val inMinor: Long = 0,
+    val binanceShown: Boolean = false,
+)
+
+object ActivityStateBuilder {
+    fun build(
+        ledger: Ledger,
+        wallets: List<WalletEntity>,
+        query: String,
+        wallet: WalletFilter,
+        flow: FlowFilter,
+        today: LocalDate,
+    ): ActivityUiState {
+        val shownTypes = wallets.filter { it.enabled }.map { it.type }.toSet()
+        val filters = WalletFilter.entries.filter { f -> f.types == null || f.types.any { it in shownTypes } }
+        val activeWallet = wallet.takeIf { it in filters } ?: WalletFilter.ALL
+        val words = query.trim().lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val rows = ledger.rows.filter { row ->
+            (activeWallet.types == null || row.wallet.type in activeWallet.types) && fits(row, flow) && matches(row, words)
+        }
+        val rwf = rows.filter { it.entity.currency == "RWF" }
+        return ActivityUiState(
+            loading = false,
+            walletFilters = if (filters.size > 2) filters else listOf(WalletFilter.ALL),
+            wallet = activeWallet,
+            flow = flow,
+            searching = words.isNotEmpty() || flow != FlowFilter.ALL || activeWallet != WalletFilter.ALL,
+            days = groupByDay(rows, today),
+            count = rows.size,
+            outMinor = rwf.sumOf { it.spendingMinor() }.coerceAtLeast(0),
+            inMinor = rwf.filter { it.categorized.category.type == CategoryType.INCOME }.sumOf { it.entity.amountMinor },
+            binanceShown = Wallet.BINANCE in shownTypes,
+        )
+    }
+
+    private fun fits(row: LedgerRow, flow: FlowFilter): Boolean {
+        val transfer = row.categorized.category.type == CategoryType.TRANSFER
+        val credit = row.entity.direction == Direction.CREDIT
+        return when (flow) {
+            FlowFilter.ALL -> true
+            FlowFilter.OUT -> !transfer && !credit
+            FlowFilter.IN -> !transfer && credit
+            FlowFilter.MOVES -> transfer
+        }
+    }
+
+    /** Every word must appear in the payee, details, note, category, account or amount. */
+    private fun matches(row: LedgerRow, words: List<String>): Boolean {
+        if (words.isEmpty()) return true
+        val e = row.entity
+        val text = listOfNotNull(
+            TxText.title(row),
+            e.counterparty,
+            e.description,
+            e.note,
+            row.categorized.category.name,
+            row.planned?.name,
+            row.wallet.displayName,
+            Money.number(e.amountMinor, e.currency),
+            Money.fromMinor(e.amountMinor, e.currency).toPlainString(),
+        ).joinToString(" ").lowercase(Locale.ROOT)
+        return words.all { it in text }
+    }
+}

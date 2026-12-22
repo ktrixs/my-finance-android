@@ -19,7 +19,15 @@ enum class Wallet {
 }
 
 /** Where a raw message came from. */
-enum class SourceChannel { SMS, NOTIFICATION, EMAIL, MANUAL }
+enum class SourceChannel {
+    SMS,
+    NOTIFICATION,
+    EMAIL,
+    MANUAL,
+
+    /** Read from an account's own API: Binance P2P orders, with a read-only key. */
+    API,
+}
 
 /** Money left the wallet (DEBIT) or came in (CREDIT). */
 enum class Direction { DEBIT, CREDIT }
@@ -133,6 +141,8 @@ data class ParsedTransaction(
     val token: String? = null,
     /** Overdraft still available after this transaction, as a MoMoAdvance message states it. */
     val overdraftAvailable: BigDecimal? = null,
+    /** The account holder's name as the bank's greeting writes it (I&M alerts), so the app can learn yours. */
+    val accountHolder: String? = null,
 )
 
 sealed interface ParseResult {

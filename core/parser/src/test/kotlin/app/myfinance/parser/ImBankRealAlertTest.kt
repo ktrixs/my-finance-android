@@ -4,6 +4,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -235,12 +237,104 @@ class ImBankRealAlertTest {
     }
 
     @Test
-    fun `without an owner name, money from yourself counts as income`() {
+    fun `without a typed name, the greeting's name still marks money from yourself as a transfer`() {
         val tx = parse(
             Alert("Credit", "EKASH 32602282630 FROM JEAN MUGISHA", "280,000", "14-12-2026", "08:46", "285,555"),
             receivedAt = "2026-12-14T06:47:11Z",
             context = ParserContext(ownerName = null),
         )
+        assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
+        assertEquals(Wallet.MOMO, tx.counterpartyWallet)
+        assertEquals("MUGISHA JEAN", tx.accountHolder)
+    }
+
+    @Test
+    fun `without a typed name, money sent to your own name goes to your MoMo`() {
+        val tx = parse(
+            Alert("Debit", "MB EKASH TO JEAN MUGISHA PFZ", "50,000", "19-12-2026", "11:07", "30,600"),
+            receivedAt = "2026-12-19T09:07:40Z",
+            context = ParserContext(ownerName = null),
+        )
+        assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
+        assertEquals(Wallet.MOMO, tx.counterpartyWallet)
+        assertEquals("JEAN MUGISHA", tx.counterparty)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "MB EKASH TO JEAN MUGISHA MOMO PFZ", "MB EKASH TO JEAN MUGISHA MOMO TOP UP PFZ", "MB EKASH TO MUGISHA JEAN MOMO WALLET FOR FOOD",
+            "MB EKASH TO JEAN MUGISHA, MOMO - WEEK 51 PAY", "JEAN MUGISHA MOMO WALLET TRANSFER", "MUGISHA JEAN MOBILE MONEY 0780000000",
+        ],
+    )
+    fun `money sent to your own name goes to your MoMo, whatever reason follows it`(description: String) {
+        val alert = Alert("Debit", description, "50,000", "22-12-2026", "13:23", "104,000")
+        // With the name you typed, and with only the bank's greeting to go by.
+        for (name in listOf("Jean Mugisha", null)) {
+            val tx = parse(alert, receivedAt = "2026-12-22T11:24:10Z", context = ParserContext(ownerName = name))
+            assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
+            assertEquals(Wallet.MOMO, tx.counterpartyWallet)
+            assertEquals(description, tx.description)
+        }
+    }
+
+    @Test
+    fun `your own money keeps the words the bank wrote`() {
+        val out = parse(
+            Alert("Debit", "MB EKASH TO JEAN MUGISHA MOMO TOP UP PFZ", "50,000", "22-12-2026", "13:23", "104,000"),
+            receivedAt = "2026-12-22T11:24:10Z",
+        )
+        assertEquals("JEAN MUGISHA MOMO TOP UP", out.counterparty)
+        val back = parse(
+            Alert("Credit", "EKASH 32602282630 FROM JEAN MUGISHA MOMO SAVING", "20,000", "22-12-2026", "15:02", "124,000"),
+            receivedAt = "2026-12-22T13:03:10Z",
+        )
+        assertEquals(TxKind.INTERNAL_TRANSFER, back.kind)
+        assertEquals(Wallet.MOMO, back.counterpartyWallet)
+        assertEquals("32602282630", back.linkedExternalId)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "MB EKASH TO JEAN BOSCO MUGISHA NDOLI PFZ", "MB EKASH TO ANGEL RUSARO FROM JEAN MUGISHA PFZ", "MB EKASH TO JEAN MOMO TOP UP PFZ",
+            "JEAN MUGISHA LOAN REPAYMENT DECEMBER", "ATM WITHDRAWAL KIGALI JEAN MUGISHA",
+        ],
+    )
+    fun `your name in part, in a reason or on another kind of payment isn't a transfer to your MoMo`(description: String) {
+        val tx = parse(Alert("Debit", description, "50,000", "22-12-2026", "13:23", "104,000"), receivedAt = "2026-12-22T11:24:10Z")
+        assertEquals(TxKind.EXPENSE, tx.kind)
+        assertNull(tx.counterpartyWallet)
+    }
+
+    @Test
+    fun `money sent to someone else stays spending`() {
+        val tx = parse(
+            Alert("Debit", "MB EKASH TO ANGEL RUSARO PAY", "12,000", "19-12-2026", "11:07", "30,600"),
+            receivedAt = "2026-12-19T09:07:40Z",
+            context = ParserContext(ownerName = null),
+        )
+        assertEquals(TxKind.EXPENSE, tx.kind)
+        assertNull(tx.counterpartyWallet)
+        assertEquals("ANGEL RUSARO", tx.counterparty)
+    }
+
+    @Test
+    fun `a generic greeting names no one`() {
+        val body = html(Alert("Credit", "EKASH 32602282630 FROM JEAN MUGISHA", "280,000", "14-12-2026", "08:46", "285,555"))
+            .replace("MUGISHA JEAN", "Valued Customer")
+        val result = engine.parse(
+            RawMessage(
+                channel = SourceChannel.EMAIL,
+                body = body,
+                sender = "iMbanking@imbank.co.rw",
+                subject = "IMBank RW Transaction Alert [Credit: 280,000 RWF]",
+                receivedAt = OffsetDateTime.parse("2026-12-14T06:47:11Z"),
+            ),
+            ParserContext(ownerName = null),
+        )
+        val tx = assertInstanceOf(ParseResult.Parsed::class.java, result).transaction
+        assertNull(tx.accountHolder)
         assertEquals(TxKind.INCOME, tx.kind)
     }
 

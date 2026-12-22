@@ -25,6 +25,16 @@ class AlertEmailsTest {
     }
 
     @Test
+    fun `reading alerts again goes back to the oldest one missing details, but not past 400 days`() {
+        val last = Instant.parse("2026-12-20T08:00:00Z")
+        val oldest = Instant.parse("2026-09-02T12:00:00Z")
+        assertEquals(oldest.minus(Duration.ofDays(2)), AlertEmails.syncSince(last.toEpochMilli(), now, rereadFrom = oldest))
+        // Never sooner than the normal start, and never further back than 400 days.
+        assertEquals(last.minus(Duration.ofDays(2)), AlertEmails.syncSince(last.toEpochMilli(), now, rereadFrom = now))
+        assertEquals(now.minus(Duration.ofDays(400)), AlertEmails.syncSince(null, now, rereadFrom = Instant.parse("2023-01-01T00:00:00Z")))
+    }
+
+    @Test
     fun `an email becomes a message dated by its Date header, in Kigali time`() {
         val email = AlertEmail("iMbanking@imbank.co.rw", "Subject", "<p>x</p>", Instant.parse("2026-12-19T07:30:00Z"))
         val raw = AlertEmails.toRawMessage(email)

@@ -69,6 +69,87 @@ data class TransactionEntity(
     val token: String?,
     val status: TxStatus = TxStatus.ACTIVE,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    /** The category you picked for this transaction; null lets your rules and the app decide. */
+    @ColumnInfo(name = "category_key") val categoryKey: String? = null,
+    /** A note you wrote on it. */
+    val note: String? = null,
+    /** For a loan: who it is with, when you named someone other than the payee. */
+    @ColumnInfo(name = "loan_with") val loanWith: String? = null,
+    /**
+     * Which payment to make this pays, as you said: null lets the app match it by amount, 0 means
+     * none of them, anything else is a [PlannedPaymentEntity] id.
+     */
+    @ColumnInfo(name = "planned_payment_id") val plannedPaymentId: Long? = null,
+)
+
+/** Money you must pay out of the salary (school fees, a loan): the plan sets it aside before spending. */
+@Entity(tableName = "planned_payments")
+data class PlannedPaymentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    @ColumnInfo(name = "amount_minor") val amountMinor: Long,
+    val currency: String,
+    /** Due every month; otherwise once. */
+    val monthly: Boolean,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    /** The phone's offset when it was added, so "from when you added it" reads in local time. */
+    @ColumnInfo(name = "utc_offset_seconds") val utcOffsetSeconds: Int,
+)
+
+/**
+ * The balance you read in an app whose movements the app can't see (Binance), at a moment. The wallet's
+ * balance is the latest check plus what you recorded after it, so you never have to log every trade.
+ */
+@Entity(tableName = "balance_checks", indices = [Index(value = ["wallet", "checked_at"])])
+data class BalanceCheckEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val wallet: Wallet,
+    val currency: String,
+    @ColumnInfo(name = "balance_minor") val balanceMinor: Long,
+    @ColumnInfo(name = "checked_at") val checkedAt: Long,
+    @ColumnInfo(name = "utc_offset_seconds") val utcOffsetSeconds: Int,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+/** "Every payment to this payee is <category>": made when you sort a transaction and keep the box ticked. */
+@Entity(tableName = "category_rules")
+data class CategoryRuleEntity(
+    /** Who the money goes to or comes from, as MatchKeys writes it. */
+    @PrimaryKey @ColumnInfo(name = "match_key") val matchKey: String,
+    @ColumnInfo(name = "category_key") val categoryKey: String,
+    /** The payee's name as it appeared when you made the rule, for the rules list. */
+    val label: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+/** A monthly spending limit for one category, or for everything when the key is [ALL]. */
+@Entity(tableName = "budgets")
+data class BudgetEntity(
+    @PrimaryKey @ColumnInfo(name = "category_key") val categoryKey: String,
+    val currency: String,
+    @ColumnInfo(name = "limit_minor") val limitMinor: Long,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+) {
+    companion object {
+        const val ALL = "*"
+    }
+}
+
+/**
+ * A loan cleared outside the accounts the app reads: paid back in cash, or forgiven. It moves that
+ * person's balance toward zero by [amountMinor].
+ */
+@Entity(tableName = "loan_settlements")
+data class LoanSettlementEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** The person, as the loan's transactions key them ("n:PATRICK NSHUTI"). */
+    @ColumnInfo(name = "person_key") val personKey: String,
+    @ColumnInfo(name = "person_name") val personName: String,
+    val currency: String,
+    @ColumnInfo(name = "amount_minor") val amountMinor: Long,
+    @ColumnInfo(name = "settled_at") val settledAt: Long,
+    @ColumnInfo(name = "utc_offset_seconds") val utcOffsetSeconds: Int,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
 )
 
 /** An alert no layout matched. Kept (encrypted with the database) until you resolve it. */

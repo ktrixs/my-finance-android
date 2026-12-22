@@ -1,0 +1,348 @@
+package app.myfinance.data
+
+import app.myfinance.data.db.BudgetDao
+import app.myfinance.data.db.BudgetEntity
+import app.myfinance.data.db.CategoryRuleDao
+import app.myfinance.data.db.CategoryRuleEntity
+import app.myfinance.data.db.LoanSettlementDao
+import app.myfinance.data.db.LoanSettlementEntity
+import app.myfinance.data.db.PlannedPaymentDao
+import app.myfinance.data.db.PlannedPaymentEntity
+import app.myfinance.data.db.TransactionDao
+import app.myfinance.data.db.TransactionEntity
+import app.myfinance.data.db.WalletDao
+import app.myfinance.data.db.WalletEntity
+import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.di.ApplicationScope
+import app.myfinance.insights.Analytics
+import app.myfinance.insights.BalancePoint
+import app.myfinance.insights.Budget
+import app.myfinance.insights.Categories
+import app.myfinance.insights.Categorized
+import app.myfinance.insights.Categorizer
+import app.myfinance.insights.CategorizerSettings
+import app.myfinance.insights.LoanBook
+import app.myfinance.insights.LoanSettlement
+import app.myfinance.insights.Loans
+import app.myfinance.insights.MonthSummary
+import app.myfinance.insights.Names
+import app.myfinance.insights.OverdraftState
+import app.myfinance.insights.OverdraftTracker
+import app.myfinance.insights.PersonNames
+import app.myfinance.insights.PlannedBook
+import app.myfinance.insights.PlannedPayment
+import app.myfinance.insights.PlannedPayments
+import app.myfinance.insights.SalaryPlan
+import app.myfinance.insights.Txn
+import app.myfinance.parser.Direction
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.YearMonth
+import java.time.ZoneOffset
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** A saved transaction with its wallet, the category it ends up in, and the payment to make it pays, if any. */
+data class LedgerRow(
+    val entity: TransactionEntity,
+    val wallet: WalletEntity,
+    val categorized: Categorized,
+    val planned: PlannedPayment? = null,
+) {
+    val id: Long get() = entity.id
+}
+
+/** Everything the app knows, categorized: what the insights, budgets and lists are built from. */
+data class Ledger(
+    val rows: List<LedgerRow>,
+    val balances: List<BalancePoint>,
+    /** Money lent and borrowed, person by person. */
+    val loans: LoanBook = LoanBook.EMPTY,
+    /** What is owed on MoMo's overdraft. */
+    val overdraft: OverdraftState = OverdraftState.NEVER_USED,
+    /** Payments to make (school fees, a loan), and the transactions that paid them. */
+    val planned: PlannedBook = PlannedBook.EMPTY,
+) {
+    val categorized: List<Categorized> by lazy { rows.map { it.categorized } }
+
+    /** What budgets count: everything but the payments to make, which the salary plan sets aside. */
+    val budgetable: List<Categorized> by lazy {
+        if (planned.links.isEmpty()) categorized else rows.filter { it.planned == null }.map { it.categorized }
+    }
+
+    private val plannedAmounts: Set<Long> by lazy {
+        planned.payments.map { it.amountMinor }.filter { it >= SAME_PAYMENT_FROM }.toSet()
+    }
+
+    /**
+     * Whether a transaction pays a payment to make: it is linked to one, or it is an earlier payment of
+     * exactly the same amount, from before you added it (last term's school fees).
+     */
+    fun paysPlanned(row: LedgerRow): Boolean =
+        row.planned != null || (row.entity.direction == Direction.DEBIT && row.entity.amountMinor in plannedAmounts)
+
+    /** [month] as your budgets see it. [everything], the month with nothing left out, is reused when it can be. */
+    fun budgetMonth(month: YearMonth, currency: String, today: LocalDate, everything: MonthSummary? = null): MonthSummary =
+        if (planned.links.isEmpty() && everything != null) everything else Analytics.month(budgetable, month, currency, today)
+
+    private companion object {
+        /** From this amount up, a payment of exactly a planned amount is taken to be the same payment. */
+        const val SAME_PAYMENT_FROM = 10_000L
+    }
+}
+
+@Singleton
+class AnalyticsRepository @Inject constructor(
+    private val transactionDao: TransactionDao,
+    private val walletDao: WalletDao,
+    private val ruleDao: CategoryRuleDao,
+    private val budgetDao: BudgetDao,
+    private val settlementDao: LoanSettlementDao,
+    private val plannedDao: PlannedPaymentDao,
+    private val settingsRepository: SettingsRepository,
+    @ApplicationScope scope: CoroutineScope,
+) {
+    /** Everything [ledger] is worked out from, as last read. */
+    private class Read(
+        val transactions: List<TransactionEntity>,
+        val wallets: List<WalletEntity>,
+        val rules: List<CategoryRuleEntity>,
+        val settlements: List<LoanSettlementEntity>,
+        val planned: List<PlannedPaymentEntity>,
+        val settings: CategorizerSettings,
+    )
+
+    /**
+     * Newest first. Null until the first read finishes. Wallets you hid are left out. While an import saves
+     * one batch after another, the rows in between are skipped and only the latest are worked through.
+     */
+    val ledger: StateFlow<Ledger?> = combine(
+        transactionDao.observeAll().distinctUntilChanged(),
+        walletDao.observeAll().distinctUntilChanged(),
+        ruleDao.observeAll().distinctUntilChanged(),
+        combine(settlementDao.observeAll().distinctUntilChanged(), plannedDao.observeAll().distinctUntilChanged(), ::Pair),
+        settingsRepository.settings.map { it.categorizerSettings() }.distinctUntilChanged(),
+    ) { transactions, wallets, rules, (settlements, planned), settings -> Read(transactions, wallets, rules, settlements, planned, settings) }
+        .conflate()
+        .map { build(it.transactions, it.wallets, it.rules, it.settlements, it.settings, it.planned) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(scope, SharingStarted.WhileSubscribed(30_000), null)
+
+    val budgets: Flow<List<Budget>> = budgetDao.observeAll().map { list -> list.map(::toBudget) }
+
+    val rules: Flow<List<CategoryRuleEntity>> = ruleDao.observeAll()
+
+    /** A one-off read, for work done outside the screens (budget alerts). */
+    suspend fun snapshot(): Ledger = build(
+        transactionDao.allActive(),
+        walletDao.all(),
+        ruleDao.all(),
+        settlementDao.all(),
+        settingsRepository.current().categorizerSettings(),
+        plannedDao.all(),
+    )
+
+    suspend fun budgetsNow(): List<Budget> = budgetDao.all().map(::toBudget)
+
+    /** The ids of your own money moving between your accounts, as the screens show it. */
+    suspend fun ownTransfersNow(): Set<Long> =
+        snapshot().rows.filter { it.categorized.category == Categories.TRANSFERS }.map { it.id }.toSet()
+
+    /**
+     * Puts a transaction in [categoryKey]. With [everyTime], every transaction to or from the same payee
+     * goes there too, now and in future; otherwise only this one.
+     */
+    suspend fun setCategory(row: LedgerRow, categoryKey: String, everyTime: Boolean, nowMs: Long = System.currentTimeMillis()) {
+        val key = row.categorized.matchKey
+        if (everyTime && key != null) {
+            val label = Names.display(row.entity.counterparty?.takeIf { it.isNotBlank() } ?: row.entity.description?.takeIf { it.isNotBlank() } ?: key.substringAfter(':'))
+            ruleDao.upsert(CategoryRuleEntity(key, categoryKey, label, nowMs))
+            transactionDao.setCategory(row.id, null)
+        } else {
+            transactionDao.setCategory(row.id, categoryKey)
+        }
+    }
+
+    /** Files every payment to one payee under [categoryKey] (from "Sort your spending"). */
+    suspend fun addRule(matchKey: String, label: String, categoryKey: String, nowMs: Long = System.currentTimeMillis()) =
+        ruleDao.upsert(CategoryRuleEntity(matchKey, categoryKey, label, nowMs))
+
+    suspend fun removeRule(matchKey: String) = ruleDao.delete(matchKey)
+
+    /**
+     * Makes everything to and from [name] a loan, however MoMo or I&M spells the name. Rules for one
+     * spelling of the same person are dropped, so they don't keep some payments out of Loans.
+     */
+    suspend fun addLendPerson(name: String, nowMs: Long = System.currentTimeMillis()) {
+        val clean = name.trim().ifEmpty { return }
+        ruleDao.all()
+            .filter { rule -> rule.matchKey.startsWith("n:") && PersonNames.same(rule.matchKey.removePrefix("n:"), clean) }
+            .forEach { ruleDao.delete(it.matchKey) }
+        ruleDao.upsert(CategoryRuleEntity(PersonNames.ruleKey(clean), Categories.LOANS.key, Names.display(clean), nowMs))
+    }
+
+    /** Stops treating everything to and from [name] as a loan (every rule for that person goes). */
+    suspend fun removeLendPerson(name: String) {
+        ruleDao.all()
+            .filter { rule -> PersonNames.nameOfRule(rule.matchKey)?.let { PersonNames.same(it, name) } == true }
+            .forEach { ruleDao.delete(it.matchKey) }
+    }
+
+    suspend fun setNote(id: Long, note: String?) = transactionDao.setNote(id, note?.trim()?.ifEmpty { null })
+
+    /** Says who a loan is with, when it isn't the payee; null goes back to the payee. */
+    suspend fun setLoanWith(id: Long, name: String?) = transactionDao.setLoanWith(id, name?.trim()?.ifEmpty { null })
+
+    /** Records [amountMinor] of a loan with [personKey] as paid back in cash or forgiven. */
+    suspend fun settleLoan(personKey: String, name: String, currency: String, amountMinor: Long, at: OffsetDateTime = OffsetDateTime.now()): Long =
+        settlementDao.insert(
+            LoanSettlementEntity(
+                personKey = personKey,
+                personName = name,
+                currency = currency,
+                amountMinor = amountMinor,
+                settledAt = at.toInstant().toEpochMilli(),
+                utcOffsetSeconds = at.offset.totalSeconds,
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+
+    suspend fun removeSettlement(id: Long) = settlementDao.delete(id)
+
+    /** Adds a payment to make, such as school fees; returns its id. */
+    suspend fun addPlannedPayment(name: String, amountMinor: Long, monthly: Boolean, at: OffsetDateTime = OffsetDateTime.now()): Long =
+        plannedDao.insert(
+            PlannedPaymentEntity(
+                name = name.trim(),
+                amountMinor = amountMinor,
+                currency = "RWF",
+                monthly = monthly,
+                createdAt = at.toInstant().toEpochMilli(),
+                utcOffsetSeconds = at.offset.totalSeconds,
+            ),
+        )
+
+    suspend fun updatePlannedPayment(id: Long, name: String, amountMinor: Long, monthly: Boolean) {
+        val current = plannedDao.all().firstOrNull { it.id == id } ?: return
+        plannedDao.update(current.copy(name = name.trim(), amountMinor = amountMinor, monthly = monthly))
+    }
+
+    /** Removes a payment to make. Transactions you linked to it go back to being matched by amount. */
+    suspend fun removePlannedPayment(id: Long) {
+        transactionDao.forgetPlannedPayment(id)
+        plannedDao.delete(id)
+    }
+
+    /**
+     * Says which payment to make a transaction pays: a payment's id, [PlannedPayments.NONE] for none of
+     * them, or null to let the app match it by amount.
+     */
+    suspend fun setPlannedPayment(txId: Long, choice: Long?) = transactionDao.setPlannedPayment(txId, choice)
+
+    suspend fun setBudget(categoryKey: String?, limitMinor: Long, nowMs: Long = System.currentTimeMillis()) =
+        budgetDao.upsert(BudgetEntity(categoryKey ?: BudgetEntity.ALL, "RWF", limitMinor, nowMs))
+
+    suspend fun removeBudget(categoryKey: String?) = budgetDao.delete(categoryKey ?: BudgetEntity.ALL)
+
+    /**
+     * Makes [plan] your budgets: the monthly budget is what the salary leaves after payments to make and
+     * saving, and each category in the plan gets its amount. A category the plan gives nothing loses
+     * its budget, so no old budget says otherwise. Budgets for categories outside the plan stay.
+     */
+    suspend fun applyPlan(plan: SalaryPlan, nowMs: Long = System.currentTimeMillis()) {
+        plan.budgets().forEach { (key, limit) -> if (limit != null) setBudget(key, limit, nowMs) else removeBudget(key) }
+    }
+
+    private fun toBudget(entity: BudgetEntity) = Budget(
+        categoryKey = entity.categoryKey.takeIf { it != BudgetEntity.ALL },
+        limitMinor = entity.limitMinor,
+        currency = entity.currency,
+    )
+
+    companion object {
+        fun build(
+            txs: List<TransactionEntity>,
+            wallets: List<WalletEntity>,
+            rules: List<CategoryRuleEntity>,
+            settlements: List<LoanSettlementEntity> = emptyList(),
+            settings: CategorizerSettings = CategorizerSettings(),
+            planned: List<PlannedPaymentEntity> = emptyList(),
+        ): Ledger {
+            val walletById = wallets.associateBy { it.id }
+            val shown = txs.mapNotNull { e ->
+                val wallet = walletById[e.walletId]?.takeIf { it.enabled } ?: return@mapNotNull null
+                Triple(e, wallet, toTxn(e, wallet))
+            }
+            val categorizer = Categorizer(rules.associate { it.matchKey to it.categoryKey }, settings, shown.map { it.third })
+            val first = shown.map { (e, wallet, txn) -> LedgerRow(e, wallet, categorizer.categorize(txn)) }
+            // Loans may re-file repayments, so they are worked out before anything is added up.
+            val loans = Loans.build(first.map { it.categorized }, settlements.map(::toSettlement))
+            val withLoans = first.mapIndexed { i, row -> row.copy(categorized = loans.categorized[i]) }
+            // Payments to make are matched last, so an own transfer or a loan is already known as one.
+            val book = PlannedPayments.match(planned.map(::toPlanned), withLoans.map { it.categorized })
+            val rows = if (book.links.isEmpty()) withLoans else withLoans.map { row -> book.paymentFor(row.id)?.let { row.copy(planned = it) } ?: row }
+            val balances = rows.mapNotNull { row ->
+                val balance = row.entity.balanceAfterMinor ?: return@mapNotNull null
+                if (row.entity.currency != "RWF") return@mapNotNull null
+                BalancePoint(row.wallet.id, row.categorized.txn.at, balance)
+            }
+            val overdraft = OverdraftTracker.state(rows.map { it.categorized.txn })
+            return Ledger(rows, balances, loans, overdraft, book)
+        }
+
+        private fun toPlanned(e: PlannedPaymentEntity) = PlannedPayment(
+            id = e.id,
+            name = e.name,
+            amountMinor = e.amountMinor,
+            currency = e.currency,
+            monthly = e.monthly,
+            addedAt = Instant.ofEpochMilli(e.createdAt).atOffset(ZoneOffset.ofTotalSeconds(e.utcOffsetSeconds)).toLocalDateTime(),
+        )
+
+        private fun toSettlement(e: LoanSettlementEntity) = LoanSettlement(
+            id = e.id,
+            personKey = e.personKey,
+            name = e.personName,
+            currency = e.currency,
+            amountMinor = e.amountMinor,
+            at = Instant.ofEpochMilli(e.settledAt).atOffset(ZoneOffset.ofTotalSeconds(e.utcOffsetSeconds)).toLocalDateTime(),
+        )
+
+        fun toTxn(e: TransactionEntity, wallet: WalletEntity) = Txn(
+            id = e.id,
+            wallet = wallet.type,
+            direction = e.direction,
+            kind = e.kind,
+            template = e.template,
+            source = e.source,
+            amountMinor = e.amountMinor,
+            feeMinor = e.feeMinor,
+            currency = e.currency,
+            at = Instant.ofEpochMilli(e.occurredAt).atOffset(ZoneOffset.ofTotalSeconds(e.utcOffsetSeconds)).toLocalDateTime(),
+            counterparty = e.counterparty,
+            counterpartyBank = e.counterpartyBank,
+            description = e.description,
+            categoryOverride = e.categoryKey,
+            note = e.note,
+            balanceAfterMinor = e.balanceAfterMinor,
+            overdraftAvailableMinor = e.overdraftAvailableMinor,
+            loanWith = e.loanWith,
+            plannedChoice = e.plannedPaymentId,
+            conversionId = e.conversionId,
+            reference = e.externalId,
+            linkedReference = e.linkedExternalId,
+        )
+    }
+}

@@ -10,8 +10,6 @@ import javax.mail.FetchProfile
 import javax.mail.Folder
 import javax.mail.Message
 import javax.mail.MessagingException
-import javax.mail.Multipart
-import javax.mail.Part
 import javax.mail.Session
 import javax.mail.Store
 import javax.mail.internet.InternetAddress
@@ -98,21 +96,8 @@ class ImapAlertClient @Inject constructor() {
     private fun toAlert(message: Message): AlertEmail? {
         val sentAt = (message.sentDate ?: message.receivedDate)?.toInstant() ?: return null
         val from = (message.from?.firstOrNull() as? InternetAddress)?.address
-        val body = bodyOf(message) ?: return null
+        val body = MimeText.bodyOf(message).orEmpty()
         return AlertEmail(from = from, subject = message.subject, body = body, sentAt = sentAt)
-    }
-
-    /** The HTML part when there is one, else the plain text. */
-    private fun bodyOf(part: Part): String? {
-        if (part.isMimeType("text/html")) return part.content as? String
-        if (part.isMimeType("text/plain")) return part.content as? String
-        if (part.isMimeType("multipart/*")) {
-            val multipart = part.content as? Multipart ?: return null
-            val parts = (0 until multipart.count).map { multipart.getBodyPart(it) }
-            parts.firstOrNull { it.isMimeType("text/html") }?.let { return it.content as? String }
-            for (child in parts) bodyOf(child)?.let { return it }
-        }
-        return null
     }
 
     companion object {

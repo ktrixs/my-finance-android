@@ -19,8 +19,8 @@ android {
         applicationId = "app.myfinance"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.2.0"
+        versionCode = 14
+        versionName = "0.4.1"
     }
 
     // "notif" reads MoMo alerts from notifications only and is the first Play release.
@@ -36,6 +36,21 @@ android {
         }
     }
 
+    buildTypes {
+        // What goes on phones. R8 takes out unused code and compiles the rest for speed, and the baseline
+        // profile (src/main/baselineProfiles) tells Android what to compile before it is first used.
+        // -Punshrunk leaves R8 out, to record that profile with the names the source has (see the README).
+        val shrunk = !providers.gradleProperty("unshrunk").isPresent
+        release {
+            isMinifyEnabled = shrunk
+            isShrinkResources = shrunk
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Until there is a Play upload key: the test key every build so far was signed with, so this
+            // one installs over them and keeps their data.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -44,6 +59,13 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    testOptions {
+        unitTests {
+            // Robolectric reads the app's resources (fonts, drawables) for the screenshot tests.
+            isIncludeAndroidResources = true
+        }
     }
 
     packaging {
@@ -77,6 +99,7 @@ ksp {
 
 dependencies {
     implementation(project(":core:parser"))
+    implementation(project(":core:insights"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -113,4 +136,23 @@ dependencies {
 
     testImplementation(libs.junit4)
     testImplementation(libs.coroutines.test)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
+}
+
+tasks.withType<Test>().configureEach {
+    // Robolectric downloads Android's framework jars at test time. A machine that can't reach Maven
+    // Central directly can point it at a mirror with -ProbolectricRepoUrl=... (or in gradle.properties).
+    providers.gradleProperty("robolectricRepoUrl").orNull?.let { systemProperty("robolectric.dependency.repo.url", it) }
+    // Screenshots are written here when -Pscreenshots is given; otherwise the screenshot tests skip.
+    providers.gradleProperty("screenshots").orNull?.let {
+        systemProperty("screenshots.dir", layout.buildDirectory.dir("screenshots").get().asFile.absolutePath)
+    }
+    // The same for the film of the app in motion (MotionFilm), with -Pfilm.
+    providers.gradleProperty("film").orNull?.let {
+        systemProperty("film.dir", layout.buildDirectory.dir("film").get().asFile.absolutePath)
+    }
+    maxHeapSize = "2g"
 }

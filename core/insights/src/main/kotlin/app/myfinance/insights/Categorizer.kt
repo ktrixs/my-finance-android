@@ -1,0 +1,432 @@
+package app.myfinance.insights
+
+import app.myfinance.parser.Direction
+import app.myfinance.parser.SourceChannel
+import app.myfinance.parser.Template
+import app.myfinance.parser.TxKind
+import app.myfinance.parser.Wallet
+
+/** Why a transaction has the category it has. */
+enum class CategorySource {
+    /** You picked it for this transaction. */
+    YOU,
+
+    /** A "use this every time" rule you made for this payee, or for a person you lend to. */
+    RULE,
+
+    /** The app knew it from the message (cash-out, airtime, a supermarket...). */
+    AUTO,
+
+    /** The app had no good guess: it sits in "Other" until you sort it. */
+    UNSORTED,
+
+    /** Money to or from someone you have an open loan with, small enough to be paying it back. */
+    LOAN,
+
+    /** The app's guess from the amount and who it went to: a small payment to a person is a moto fare. */
+    GUESS,
+}
+
+data class Categorized(
+    val txn: Txn,
+    val category: Category,
+    val source: CategorySource,
+    /** Who the money went to or came from, as rules store it; null when the message names no one. */
+    val matchKey: String?,
+)
+
+/** What the app knows besides your rules: your name, and which guesses it may make. */
+data class CategorizerSettings(
+    /**
+     * Your name as you typed it and as I&M's alerts greet you. Money between I&M and MoMo that names
+     * you is your own money moving: neither spending nor income.
+     */
+    val ownerNames: List<String> = emptyList(),
+    /** Payments to people in this range (RWF) are guessed to be transport fares. Null: no guessing. */
+    val fareRangeMinor: LongRange? = DEFAULT_FARES,
+) {
+    companion object {
+        /** What a moto ride costs, 500 to 3,000 RWF. */
+        val DEFAULT_FARES = 500L..3_000L
+    }
+}
+
+/**
+ * Picks each transaction's category: your choice for that transaction first, then your rule for the
+ * payee, then your own money moving, then your rule for a person however their name is spelled, then
+ * your own money again when only its other side tells (see [OwnTransfers]), then what the app can tell
+ * from the message, and last its guesses.
+ */
+class Categorizer(
+    rules: Map<String, String> = emptyMap(),
+    private val settings: CategorizerSettings = CategorizerSettings(),
+    /**
+     * Everything saved: a transfer between your accounts is told by its other side, and the fare guess
+     * leaves out people who are clearly not moto riders.
+     */
+    history: List<Txn> = emptyList(),
+) {
+    private val payeeRules = rules.filterKeys { PersonNames.nameOfRule(it) == null }
+    private val personRules = rules.mapNotNull { (key, category) -> PersonNames.nameOfRule(key)?.let { PersonNames.words(it) to category } }
+    private val ownerWords = settings.ownerNames.map(PersonNames::words).filter { it.isNotEmpty() }
+    private val ownTransfers: Set<Long> by lazy {
+        OwnTransfers.find(history.filter { OwnTransfers.isBetweenBankAndMoMo(it) && mayBeOwn(it) }, ::isYours)
+    }
+    private val notRiders: PersonIndex by lazy { PersonIndex(peopleNotRiders(history, settings.fareRangeMinor)) }
+    private val riderCheck = HashMap<String, Boolean>()
+
+    /** Each name split into words once: the same few people come up again and again. */
+    private val wordsOf = HashMap<String, List<String>>()
+    private fun words(name: String): List<String> = wordsOf.getOrPut(name) { PersonNames.words(name) }
+
+    fun categorize(txn: Txn): Categorized {
+        val key = MatchKeys.of(txn)
+        Categories.byKey(txn.categoryOverride)?.let { return Categorized(txn, it, CategorySource.YOU, key) }
+        // This payment bought USDT on Binance, or this money came from selling some: it is still yours,
+        // saved rather than spent, and coming back from savings rather than earned.
+        if (txn.conversionId != null && txn.wallet != Wallet.BINANCE) {
+            return Categorized(txn, Categories.SAVINGS, CategorySource.AUTO, key)
+        }
+        if (key != null) {
+            Categories.byKey(payeeRules[key])?.takeIf { fits(it, txn) }?.let {
+                return Categorized(txn, it, CategorySource.RULE, key)
+            }
+        }
+        if (isOwnMoneyMoving(txn)) return Categorized(txn, Categories.TRANSFERS, CategorySource.AUTO, key)
+        personRule(txn)?.let { return Categorized(txn, it, CategorySource.RULE, key) }
+        if (txn.id in ownTransfers) return Categorized(txn, Categories.TRANSFERS, CategorySource.AUTO, key)
+        val (category, sure) = BuiltInRules.categorize(txn)
+        if (category == Categories.SENT_PEOPLE && isFare(txn)) {
+            return Categorized(txn, Categories.TRANSPORT, CategorySource.GUESS, key)
+        }
+        return Categorized(txn, category, if (sure) CategorySource.AUTO else CategorySource.UNSORTED, key)
+    }
+
+    fun categorizeAll(txns: List<Txn>): List<Categorized> = txns.map(::categorize)
+
+    /**
+     * Money between your own accounts that names you: an I&M eKash transfer to or from your name (or
+     * its reversal), MoMo money received from or sent to your name, or a MoMo transfer to your name at
+     * I&M. The parser marks most of these when it knows your name; this also catches ones saved before
+     * it did.
+     */
+    private fun isOwnMoneyMoving(t: Txn): Boolean {
+        if (ownerWords.isEmpty()) return false
+        val between = when (t.template) {
+            Template.IMBANK_EMAIL_ALERT, Template.MOMO_P2P_SENT -> true
+            Template.MOMO_RECEIVED, Template.MOMO_RECEIVED_WITH_SENDER_INFO -> true
+            Template.MOMO_BANK_TRANSFER -> t.counterpartyBank == null || t.counterpartyBank == IMBANK
+            else -> false
+        }
+        return between && ownerWords.any { names(t, it) }
+    }
+
+    /**
+     * Whether the money went to or came from [person], however the message spells their name. I&M's lines about
+     * mobile money can go on after the name: the reason typed for the transfer, and the bank's own code.
+     */
+    private fun names(t: Txn, person: List<String>): Boolean {
+        val name = words(t.counterparty?.takeIf { it.isNotBlank() } ?: return false)
+        return PersonNames.sameWords(person, name) ||
+            (t.template == Template.IMBANK_EMAIL_ALERT && PersonNames.startsWith(name, person) && isMobileMoney(t))
+    }
+
+    private fun isMobileMoney(t: Txn): Boolean = MOBILE_MONEY.containsMatchIn(t.description ?: t.counterparty.orEmpty())
+
+    /** Known to be your own money moving: your name is on it, or you filed it under your own accounts. */
+    private fun isYours(t: Txn): Boolean =
+        t.kind == TxKind.INTERNAL_TRANSFER || t.categoryOverride == Categories.TRANSFERS.key || isOwnMoneyMoving(t)
+
+    /** What you placed somewhere else yourself is no transfer between your accounts, nor is what bought USDT. */
+    private fun mayBeOwn(t: Txn): Boolean {
+        val placed = Categories.byKey(t.categoryOverride) ?: Categories.byKey(payeeRules[MatchKeys.of(t)])?.takeIf { fits(it, t) }
+        if (placed != null) return placed == Categories.TRANSFERS
+        return t.conversionId == null && (isOwnMoneyMoving(t) || personRule(t) == null)
+    }
+
+    /** Your rule for a person (someone you lend to), whichever way the message spells their name. */
+    private fun personRule(t: Txn): Category? {
+        if (personRules.isEmpty() || t.template !in PERSON_TEMPLATES) return null
+        val categoryKey = personRules.firstOrNull { (person, _) -> names(t, person) }?.second ?: return null
+        return Categories.byKey(categoryKey)?.takeIf { fits(it, t) }
+    }
+
+    /**
+     * The fare guess: a MoMo transfer to a person, in the fare range, to someone who isn't clearly a
+     * friend. Someone who has sent you money, or got more than a fare from you, is not a moto rider.
+     */
+    private fun isFare(t: Txn): Boolean {
+        val range = settings.fareRangeMinor ?: return false
+        if (t.template != Template.MOMO_P2P_SENT || t.currency != "RWF" || t.amountMinor !in range) return false
+        val name = t.counterparty?.takeIf { it.isNotBlank() } ?: return true
+        val known = riderCheck.getOrPut(name) { notRiders.containsWords(words(name)) }
+        return !known
+    }
+
+    companion object {
+        internal const val IMBANK = "IMBANK"
+
+        /** How I&M speaks of money going to or coming from a phone: "MB EKASH TO ...", "MOMO", "MOBILE MONEY". */
+        private val MOBILE_MONEY = Regex("""\b(?:E-?KASH|MOMO|MOBILE\s*MONEY|WALLET)\b""", RegexOption.IGNORE_CASE)
+
+        /** Layouts where the other side is a person: rules for a person apply to these only. */
+        private val PERSON_TEMPLATES = setOf(
+            Template.MOMO_P2P_SENT, Template.MOMO_RECEIVED, Template.MOMO_RECEIVED_WITH_SENDER_INFO,
+            Template.MOMO_BANK_TRANSFER, Template.IMBANK_EMAIL_ALERT, null,
+        )
+
+        /**
+         * A rule made from a payment applies to payments, one made from money received applies to
+         * money received, so paying your landlord doesn't turn their transfers to you into rent.
+         */
+        fun fits(category: Category, txn: Txn): Boolean = when (category.type) {
+            // Loans run both ways: what you lend comes back, what you borrow goes back.
+            CategoryType.TRANSFER, CategoryType.LOAN -> true
+            CategoryType.SPENDING -> txn.direction == Direction.DEBIT || txn.kind == TxKind.REFUND
+            CategoryType.INCOME -> txn.direction == Direction.CREDIT
+        }
+
+        /** People who have sent you money, or got more than a fare from you: friends, family, not moto riders. */
+        internal fun peopleNotRiders(history: List<Txn>, fares: LongRange?): List<String> {
+            if (fares == null) return emptyList()
+            return history.asSequence()
+                .filter { t ->
+                    when (t.direction) {
+                        Direction.CREDIT -> t.kind == TxKind.INCOME && t.template in PERSON_TEMPLATES
+                        Direction.DEBIT -> t.amountMinor > fares.last && t.currency == "RWF" &&
+                            (t.template == Template.MOMO_P2P_SENT || t.template == Template.IMBANK_EMAIL_ALERT)
+                    }
+                }
+                .mapNotNull { it.counterparty?.takeIf(String::isNotBlank) }
+                .distinctBy(MatchKeys::normalize)
+                .toList()
+        }
+    }
+}
+
+/** What the app can tell on its own, from the message layout and the payee's name. */
+internal object BuiltInRules {
+    fun categorize(t: Txn): Pair<Category, Boolean> {
+        if (t.kind == TxKind.INTERNAL_TRANSFER) return Categories.TRANSFERS to true
+        val text = searchText(t)
+        return when (t.template) {
+            Template.MOMO_ADVANCE_USED, Template.MOMO_ADVANCE_REPAID, Template.MOMO_BANK_DEPOSIT ->
+                Categories.TRANSFERS to true
+            Template.MOMO_CASH_OUT -> Categories.CASH to true
+            Template.MOMO_P2P_SENT, Template.MOMO_BANK_TRANSFER ->
+                (Keywords.match(text, Direction.DEBIT) ?: Categories.SENT_PEOPLE) to true
+            Template.MOMO_BILL_PAYMENT -> Keywords.match(text, Direction.DEBIT)?.let { it to true }
+                ?: (Categories.OTHER to false)
+            Template.MOMO_REQUEST_TO_PAY -> when {
+                // MTN's own company tops up its virtual Visa card this way.
+                text.contains("MOBILE MONEY RWANDA") -> Categories.CARD_PAYMENTS to true
+                else -> (Keywords.match(text, Direction.DEBIT) ?: Categories.ONLINE_PAYMENTS) to true
+            }
+            Template.MOMO_RECEIVED, Template.MOMO_RECEIVED_WITH_SENDER_INFO -> when {
+                // Money left on MoMo's virtual card coming back lowers card spending.
+                t.kind == TxKind.REFUND && text.contains("CARD OFFLOAD") -> Categories.CARD_PAYMENTS to true
+                t.kind == TxKind.REFUND -> Categories.REFUNDS to true
+                text.contains("WITHDRAWAL") -> Categories.OTHER_INCOME to true
+                else -> (Keywords.match(text, Direction.CREDIT) ?: Categories.FROM_PEOPLE) to true
+            }
+            Template.MOMO_MERCHANT_PAYMENT -> Keywords.match(text, Direction.DEBIT)?.let { it to true }
+                ?: (Categories.OTHER to false)
+            Template.IMBANK_EMAIL_ALERT, null -> generic(t, text)
+        }
+    }
+
+    private fun generic(t: Txn, text: String): Pair<Category, Boolean> {
+        if (t.direction == Direction.CREDIT) {
+            if (t.kind == TxKind.REFUND) return Categories.REFUNDS to true
+            Keywords.match(text, Direction.CREDIT)?.let { return it to true }
+            return if (t.counterparty != null) Categories.FROM_PEOPLE to true else Categories.OTHER_INCOME to false
+        }
+        Keywords.match(text, Direction.DEBIT)?.let { return it to true }
+        // "MB EKASH TO <name>" from I&M: money sent to someone's MoMo.
+        if (t.source == SourceChannel.EMAIL && t.counterparty != null) return Categories.SENT_PEOPLE to true
+        return Categories.OTHER to false
+    }
+
+    private fun searchText(t: Txn): String =
+        listOfNotNull(t.counterparty, t.description, t.counterpartyBank).joinToString(" ") { MatchKeys.normalize(it) }
+}
+
+/** Words in payee names and bank descriptions that give the category away. Whole words only. */
+internal object Keywords {
+    internal class Entry(val category: Category, val words: List<String>)
+
+    // First match wins, so the narrower lists come first.
+    internal val debit = listOf(
+        Entry(
+            Categories.FEES,
+            listOf(
+                "CHARGE", "CHARGES", "COMMISSION", "FEE", "FEES", "EXCISE", "LEDGER FEE", "SMS ALERT",
+                "MAINTENANCE", "SERVICE CHARGE", "STAMP DUTY",
+            ),
+        ),
+        Entry(Categories.CASH, listOf("ATM", "CASH WITHDRAWAL", "WITHDRAWAL")),
+        Entry(
+            Categories.SAVINGS,
+            listOf("BINANCE", "EJO HEZA", "SAVINGS", "SACCO", "INVESTMENT", "INVEST", "TREASURY BOND"),
+        ),
+        Entry(
+            Categories.UTILITIES,
+            listOf(
+                "CASH POWER", "CASHPOWER", "ELECTRICITY", "REG", "EUCL", "WASAC", "WATER", "BBOXX", "MOBISOL",
+                "ENGIE", "SOLAR",
+            ),
+        ),
+        Entry(
+            Categories.AIRTIME_DATA,
+            listOf(
+                "AIRTIME", "BUNDLE", "BUNDLES", "INTERNET", "DATA", "MTN", "AIRTEL", "WIFI", "FIBER", "FIBRE",
+                "CANALBOX", "LIQUID",
+            ),
+        ),
+        Entry(
+            Categories.TV_SUBSCRIPTIONS,
+            listOf(
+                "CANAL", "CANALPLUS", "CANAL PLUS", "DSTV", "GOTV", "STARTIMES", "STAR TIMES", "NETFLIX", "SHOWMAX",
+                "SPOTIFY", "YOUTUBE", "APPLE", "ICLOUD", "GOOGLE", "PRIME VIDEO", "DISNEY", "OPENAI", "CHATGPT",
+            ),
+        ),
+        Entry(
+            Categories.GROCERIES,
+            listOf(
+                "SUPERMARKET", "SUPERMARCHE", "SUPER MARKET", "MARKET", "MARCHE", "ALIMENTATION", "GROCERY",
+                "GROCERIES", "BUTCHERY", "BUTCHER", "BOUCHERIE", "MINIMARKET", "MINI MARKET", "SIMBA", "T2000",
+                "CARREFOUR", "FRESH", "DAIRY",
+            ),
+        ),
+        Entry(
+            Categories.EATING_OUT,
+            listOf(
+                "RESTAURANT", "RESTO", "CAFE", "COFFEE", "KAWA", "BAR", "PUB", "GRILL", "PIZZA", "PIZZERIA", "BURGER",
+                "BURGERS", "CHICKEN", "KFC", "JAVA HOUSE", "BAKERY", "PATISSERIE", "BOULANGERIE", "BISTRO",
+                "BRASSERIE", "LOUNGE", "CANTEEN", "CANTINE", "BROCHETTE", "KITCHEN", "EATERY", "SNACK", "SNACKS",
+                "FOOD", "FOODS", "ICE CREAM",
+            ),
+        ),
+        Entry(
+            Categories.TRANSPORT,
+            listOf(
+                "FUEL", "PETROL", "PETROLEUM", "SERVICE STATION", "FILLING STATION", "ENGEN", "KOBIL", "MERU",
+                "RUBIS", "TOTALENERGIES", "TOTAL ENERGIES", "GULF", "OILCOM", "TAXI", "CAB", "MOTO", "YEGO", "MOVE",
+                "UBER", "BOLT", "VOLKSWAGEN", "BUS", "RITCO", "VOLCANO", "TAP & GO", "TAP AND GO", "AC GROUP",
+                "PARKING", "CAR WASH", "GARAGE", "RWANDAIR", "AIRLINE", "AIRLINES", "AIRWAYS", "FLIGHT", "TRANSPORT",
+            ),
+        ),
+        Entry(
+            Categories.HEALTH,
+            listOf(
+                "PHARMACY", "PHARMACIE", "PHARMA", "CLINIC", "CLINIQUE", "HOSPITAL", "HOPITAL", "POLYCLINIC",
+                "POLYCLINIQUE", "DENTAL", "DENTIST", "MEDICAL", "HEALTH", "HEALTHCARE", "LABORATORY", "LABORATOIRE",
+                "OPTICAL", "OPTIQUE", "DOCTOR", "KING FAISAL", "CHUK",
+            ),
+        ),
+        Entry(
+            Categories.EDUCATION,
+            listOf(
+                "SCHOOL", "SCHOOLS", "ECOLE", "ACADEMY", "ACADEMIE", "UNIVERSITY", "UNIVERSITE", "COLLEGE", "INSTITUTE",
+                "INSTITUT", "TRAINING", "BOOKSHOP", "LIBRAIRIE", "BOOKS", "TUITION", "NURSERY", "KINDERGARTEN", "LYCEE",
+                "COURSERA", "UDEMY",
+            ),
+        ),
+        Entry(
+            Categories.PERSONAL_CARE,
+            listOf(
+                "SALON", "BARBER", "BARBERSHOP", "BEAUTY", "SPA", "COSMETICS", "COSMETIQUE", "GYM", "FITNESS",
+                "WELLNESS", "MASSAGE", "NAILS",
+            ),
+        ),
+        Entry(
+            Categories.ENTERTAINMENT,
+            listOf(
+                "CINEMA", "MOVIES", "GAMES", "GAMING", "BET", "BETTING", "BETPAWA", "SPORTYBET", "CASINO", "LOTTO",
+                "LOTTERY", "CLUB", "NIGHTCLUB", "EVENT", "EVENTS", "TICKET", "TICKETS", "CONCERT", "ZOO", "MUSEUM",
+                "PLAYSTATION", "STEAM",
+            ),
+        ),
+        Entry(
+            Categories.INSURANCE,
+            listOf(
+                "INSURANCE", "ASSURANCE", "ASSURANCES", "SANLAM", "RADIANT", "BRITAM", "SONARWA", "MUA", "MUTUELLE",
+                "RSSB", "OLD MUTUAL",
+            ),
+        ),
+        Entry(
+            Categories.TAXES_GOV,
+            listOf(
+                "IREMBO", "RRA", "REVENUE AUTHORITY", "TAX", "TAXES", "IMPOT", "GOVERNMENT", "MINISTRY", "DISTRICT",
+                "CITY OF KIGALI", "RURA", "NIDA", "PASSPORT", "IMMIGRATION", "POLICE", "COURT", "NOTARY",
+            ),
+        ),
+        Entry(
+            Categories.GIFTS,
+            listOf(
+                "CHURCH", "EGLISE", "PARISH", "PAROISSE", "MOSQUE", "DONATION", "DONATIONS", "CHARITY", "FOUNDATION",
+                "OFFERING", "TITHE", "WEDDING", "UBUKWE", "INKUNGA",
+            ),
+        ),
+        Entry(
+            Categories.HOME_RENT,
+            listOf(
+                "RENT", "LOYER", "RENTAL", "HOUSING", "REAL ESTATE", "ESTATE", "APARTMENT", "APARTMENTS", "PROPERTY",
+                "FURNITURE", "MEUBLES", "HARDWARE", "QUINCAILLERIE", "GAZ", "COOKING GAS", "LPG",
+            ),
+        ),
+        Entry(
+            Categories.SHOPPING,
+            listOf(
+                "BOUTIQUE", "SHOP", "SHOPS", "STORE", "STORES", "MALL", "FASHION", "CLOTHING", "CLOTHES", "SHOES",
+                "ELECTRONICS", "PHONES", "JUMIA", "AMAZON", "ALIEXPRESS", "SHEIN", "TEMU", "KIKUU", "IKEA",
+            ),
+        ),
+    )
+
+    internal val credit = listOf(
+        Entry(Categories.SALARY, listOf("SALARY", "SALAIRE", "PAYROLL", "WAGES", "WAGE", "PAY", "STIPEND")),
+        Entry(Categories.REFUNDS, listOf("REFUND", "REVERSAL", "REVERSED", "CASHBACK")),
+        Entry(Categories.SAVINGS, listOf("BINANCE", "EJO HEZA", "SACCO")),
+    )
+
+    private val debitIndex = Index(debit)
+    private val creditIndex = Index(credit)
+
+    /** [text] must already be normalized (see [MatchKeys.normalize]). */
+    fun match(text: String, direction: Direction): Category? =
+        (if (direction == Direction.DEBIT) debitIndex else creditIndex).match(text)
+
+    /** The words of [entries] by their first word, so a text is read once however many words there are. */
+    private class Index(private val entries: List<Entry>) {
+        /** A word or phrase, and the place of its category in the list. */
+        private class Phrase(val text: String, val place: Int)
+
+        private val byFirstWord: Map<String, List<Phrase>> = entries
+            .flatMapIndexed { place, entry -> entry.words.map { Phrase(it, place) } }
+            .groupBy { phrase -> phrase.text.takeWhile(MatchKeys::isKeyLetter) }
+
+        fun match(text: String): Category? {
+            var best = entries.size
+            var start = 0
+            while (start < text.length) {
+                if (!MatchKeys.isKeyLetter(text[start])) {
+                    start++
+                    continue
+                }
+                var end = start + 1
+                while (end < text.length && MatchKeys.isKeyLetter(text[end])) end++
+                byFirstWord[text.substring(start, end)]?.forEach { phrase ->
+                    if (phrase.place < best && phrase.isAt(text, start)) best = phrase.place
+                }
+                start = end
+            }
+            return entries.getOrNull(best)?.category
+        }
+
+        private fun Phrase.isAt(whole: String, start: Int): Boolean {
+            val end = start + text.length
+            return whole.startsWith(text, start) && (end == whole.length || !MatchKeys.isKeyLetter(whole[end]))
+        }
+    }
+}

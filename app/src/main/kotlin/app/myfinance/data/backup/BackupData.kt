@@ -1,0 +1,377 @@
+package app.myfinance.data.backup
+
+import app.myfinance.data.db.BalanceCheckEntity
+import app.myfinance.data.db.BudgetEntity
+import app.myfinance.data.db.CategoryRuleEntity
+import app.myfinance.data.db.LoanSettlementEntity
+import app.myfinance.data.db.PlannedPaymentEntity
+import app.myfinance.data.db.ReviewItemEntity
+import app.myfinance.data.db.TransactionEntity
+import app.myfinance.data.db.TxStatus
+import app.myfinance.data.db.WalletEntity
+import app.myfinance.parser.Direction
+import app.myfinance.parser.SourceChannel
+import app.myfinance.parser.Template
+import app.myfinance.parser.TxKind
+import app.myfinance.parser.Wallet
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+
+/** The settings a backup carries. Never the PIN, the fingerprint switch or the Gmail app password. */
+data class BackupSettings(
+    val ownerName: String = "",
+    val learnedNames: Set<String> = emptySet(),
+    val budgetAlerts: Boolean = true,
+    val hideAmounts: Boolean = false,
+    val fareGuess: Boolean = true,
+    val fareMinMinor: Long? = null,
+    val fareMaxMinor: Long? = null,
+    val salaryMinor: Long? = null,
+    val savePercent: Int? = null,
+    /** The growth chosen for living off your savings, in percent a year. */
+    val growthPercent: Int? = null,
+    /** RWF per USDT as typed, and when. */
+    val usdtRate: String? = null,
+    val usdtRateAtMs: Long? = null,
+)
+
+/** Everything you would lose with the phone: what the app read, and everything you sorted, named and set. */
+data class BackupData(
+    val createdAt: Long,
+    val appVersion: String,
+    val wallets: List<WalletEntity>,
+    val transactions: List<TransactionEntity>,
+    val rules: List<CategoryRuleEntity>,
+    val budgets: List<BudgetEntity>,
+    val settlements: List<LoanSettlementEntity>,
+    val reviewItems: List<ReviewItemEntity>,
+    val settings: BackupSettings,
+    /** Payments to make (school fees, a loan); transactions name theirs by these ids. */
+    val plannedPayments: List<PlannedPaymentEntity> = emptyList(),
+    /** Balances you read in the Binance app. */
+    val balanceChecks: List<BalanceCheckEntity> = emptyList(),
+) {
+    /** Transactions still shown (not removed). */
+    val activeTransactions: Int get() = transactions.count { it.status != TxStatus.VOID }
+}
+
+/**
+ * Writes a backup as gzipped JSON and reads it back. Field names follow the database columns. A
+ * row with a value this version doesn't know (a new kind of account, say) is skipped, not fatal.
+ */
+object BackupJson {
+    private const val FORMAT_NAME = "my-finance-backup"
+    private const val VERSION = 1
+
+    /** Bigger than any real backup once unzipped; a file claiming more is not one of ours. */
+    private const val MAX_JSON_BYTES = 256L * 1024 * 1024
+
+    fun encode(data: BackupData): ByteArray {
+        val root = JSONObject()
+            .put("format", FORMAT_NAME)
+            .put("version", VERSION)
+            .put("created_at", data.createdAt)
+            .put("app_version", data.appVersion)
+            .put("wallets", JSONArray(data.wallets.map(::wallet)))
+            .put("transactions", JSONArray(data.transactions.map(::transaction)))
+            .put("category_rules", JSONArray(data.rules.map(::rule)))
+            .put("budgets", JSONArray(data.budgets.map(::budget)))
+            .put("loan_settlements", JSONArray(data.settlements.map(::settlement)))
+            .put("review_items", JSONArray(data.reviewItems.map(::reviewItem)))
+            .put("planned_payments", JSONArray(data.plannedPayments.map(::planned)))
+            .put("balance_checks", JSONArray(data.balanceChecks.map(::balanceCheck)))
+            .put("settings", settings(data.settings))
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { it.write(root.toString().toByteArray(Charsets.UTF_8)) }
+        return out.toByteArray()
+    }
+
+    fun decode(gzipped: ByteArray): BackupData {
+        val text = try {
+            GZIPInputStream(ByteArrayInputStream(gzipped)).use { input -> readLimited(input) }.toString(Charsets.UTF_8)
+        } catch (e: java.io.IOException) {
+            throw NotABackupException()
+        }
+        try {
+            val root = JSONObject(text)
+            if (root.optString("format") != FORMAT_NAME) throw NotABackupException()
+            if (root.getInt("version") > VERSION) throw NewerBackupException()
+            return BackupData(
+                createdAt = root.getLong("created_at"),
+                appVersion = root.optString("app_version"),
+                wallets = root.rows("wallets", ::wallet),
+                transactions = root.rows("transactions", ::transaction),
+                rules = root.rows("category_rules", ::rule),
+                budgets = root.rows("budgets", ::budget),
+                settlements = root.rows("loan_settlements", ::settlement),
+                reviewItems = root.rows("review_items", ::reviewItem),
+                settings = root.optJSONObject("settings")?.let(::settings) ?: BackupSettings(),
+                plannedPayments = root.rows("planned_payments", ::planned),
+                balanceChecks = root.rows("balance_checks", ::balanceCheck),
+            )
+        } catch (e: JSONException) {
+            throw NotABackupException()
+        }
+    }
+
+    private fun readLimited(input: java.io.InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            total += n
+            if (total > MAX_JSON_BYTES) throw NotABackupException()
+            out.write(buffer, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    /** Reads each row of [name]; a row this version can't read is left out. */
+    private fun <T> JSONObject.rows(name: String, read: (JSONObject) -> T): List<T> {
+        val array = optJSONArray(name) ?: return emptyList()
+        return (0 until array.length()).mapNotNull { i ->
+            try {
+                read(array.getJSONObject(i))
+            } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: JSONException) {
+                null
+            }
+        }
+    }
+
+    private fun wallet(w: WalletEntity) = JSONObject()
+        .put("id", w.id)
+        .put("type", w.type.name)
+        .put("currency", w.currency)
+        .put("display_name", w.displayName)
+        .putNullable("account_masked", w.accountMasked)
+        .put("enabled", w.enabled)
+
+    private fun wallet(o: JSONObject) = WalletEntity(
+        id = o.getLong("id"),
+        type = Wallet.valueOf(o.getString("type")),
+        currency = o.getString("currency"),
+        displayName = o.getString("display_name"),
+        accountMasked = o.str("account_masked"),
+        enabled = o.optBoolean("enabled", true),
+    )
+
+    private fun transaction(t: TransactionEntity) = JSONObject()
+        .put("id", t.id)
+        .put("wallet_id", t.walletId)
+        .put("direction", t.direction.name)
+        .put("kind", t.kind.name)
+        .put("amount_minor", t.amountMinor)
+        .put("currency", t.currency)
+        .put("fee_minor", t.feeMinor)
+        .putNullable("balance_after_minor", t.balanceAfterMinor)
+        .put("occurred_at", t.occurredAt)
+        .put("utc_offset_seconds", t.utcOffsetSeconds)
+        .putNullable("counterparty", t.counterparty)
+        .putNullable("counterparty_phone", t.counterpartyPhone)
+        .putNullable("counterparty_bank", t.counterpartyBank)
+        .putNullable("counterparty_wallet", t.counterpartyWallet?.name)
+        .putNullable("description", t.description)
+        .putNullable("category_id", t.categoryId)
+        .put("source", t.source.name)
+        .putNullable("template", t.template?.name)
+        .putNullable("external_id", t.externalId)
+        .put("dedup_key", t.dedupKey)
+        .putNullable("transfer_id", t.transferId)
+        .putNullable("conversion_id", t.conversionId)
+        .putNullable("linked_external_id", t.linkedExternalId)
+        .putNullable("value_date", t.valueDate)
+        .putNullable("overdraft_available_minor", t.overdraftAvailableMinor)
+        .putNullable("token", t.token)
+        .put("status", t.status.name)
+        .put("created_at", t.createdAt)
+        .putNullable("category_key", t.categoryKey)
+        .putNullable("note", t.note)
+        .putNullable("loan_with", t.loanWith)
+        .putNullable("planned_payment_id", t.plannedPaymentId)
+
+    private fun transaction(o: JSONObject) = TransactionEntity(
+        id = o.getLong("id"),
+        walletId = o.getLong("wallet_id"),
+        direction = Direction.valueOf(o.getString("direction")),
+        kind = TxKind.valueOf(o.getString("kind")),
+        amountMinor = o.getLong("amount_minor"),
+        currency = o.getString("currency"),
+        feeMinor = o.optLong("fee_minor", 0),
+        balanceAfterMinor = o.long("balance_after_minor"),
+        occurredAt = o.getLong("occurred_at"),
+        utcOffsetSeconds = o.getInt("utc_offset_seconds"),
+        counterparty = o.str("counterparty"),
+        counterpartyPhone = o.str("counterparty_phone"),
+        counterpartyBank = o.str("counterparty_bank"),
+        counterpartyWallet = o.str("counterparty_wallet")?.let(Wallet::valueOf),
+        description = o.str("description"),
+        categoryId = o.long("category_id"),
+        source = SourceChannel.valueOf(o.getString("source")),
+        template = o.str("template")?.let(Template::valueOf),
+        externalId = o.str("external_id"),
+        dedupKey = o.getString("dedup_key"),
+        transferId = o.long("transfer_id"),
+        conversionId = o.long("conversion_id"),
+        linkedExternalId = o.str("linked_external_id"),
+        valueDate = o.str("value_date"),
+        overdraftAvailableMinor = o.long("overdraft_available_minor"),
+        token = o.str("token"),
+        status = o.str("status")?.let(TxStatus::valueOf) ?: TxStatus.ACTIVE,
+        createdAt = o.getLong("created_at"),
+        categoryKey = o.str("category_key"),
+        note = o.str("note"),
+        loanWith = o.str("loan_with"),
+        plannedPaymentId = o.long("planned_payment_id"),
+    )
+
+    private fun rule(r: CategoryRuleEntity) = JSONObject()
+        .put("match_key", r.matchKey)
+        .put("category_key", r.categoryKey)
+        .put("label", r.label)
+        .put("created_at", r.createdAt)
+
+    private fun rule(o: JSONObject) = CategoryRuleEntity(
+        matchKey = o.getString("match_key"),
+        categoryKey = o.getString("category_key"),
+        label = o.getString("label"),
+        createdAt = o.getLong("created_at"),
+    )
+
+    private fun budget(b: BudgetEntity) = JSONObject()
+        .put("category_key", b.categoryKey)
+        .put("currency", b.currency)
+        .put("limit_minor", b.limitMinor)
+        .put("created_at", b.createdAt)
+
+    private fun budget(o: JSONObject) = BudgetEntity(
+        categoryKey = o.getString("category_key"),
+        currency = o.getString("currency"),
+        limitMinor = o.getLong("limit_minor"),
+        createdAt = o.getLong("created_at"),
+    )
+
+    private fun settlement(s: LoanSettlementEntity) = JSONObject()
+        .put("id", s.id)
+        .put("person_key", s.personKey)
+        .put("person_name", s.personName)
+        .put("currency", s.currency)
+        .put("amount_minor", s.amountMinor)
+        .put("settled_at", s.settledAt)
+        .put("utc_offset_seconds", s.utcOffsetSeconds)
+        .put("created_at", s.createdAt)
+
+    private fun settlement(o: JSONObject) = LoanSettlementEntity(
+        id = o.getLong("id"),
+        personKey = o.getString("person_key"),
+        personName = o.getString("person_name"),
+        currency = o.getString("currency"),
+        amountMinor = o.getLong("amount_minor"),
+        settledAt = o.getLong("settled_at"),
+        utcOffsetSeconds = o.getInt("utc_offset_seconds"),
+        createdAt = o.getLong("created_at"),
+    )
+
+    private fun planned(p: PlannedPaymentEntity) = JSONObject()
+        .put("id", p.id)
+        .put("name", p.name)
+        .put("amount_minor", p.amountMinor)
+        .put("currency", p.currency)
+        .put("monthly", p.monthly)
+        .put("created_at", p.createdAt)
+        .put("utc_offset_seconds", p.utcOffsetSeconds)
+
+    private fun planned(o: JSONObject) = PlannedPaymentEntity(
+        id = o.getLong("id"),
+        name = o.getString("name"),
+        amountMinor = o.getLong("amount_minor"),
+        currency = o.getString("currency"),
+        monthly = o.getBoolean("monthly"),
+        createdAt = o.getLong("created_at"),
+        utcOffsetSeconds = o.getInt("utc_offset_seconds"),
+    )
+
+    private fun balanceCheck(c: BalanceCheckEntity) = JSONObject()
+        .put("id", c.id)
+        .put("wallet", c.wallet.name)
+        .put("currency", c.currency)
+        .put("balance_minor", c.balanceMinor)
+        .put("checked_at", c.checkedAt)
+        .put("utc_offset_seconds", c.utcOffsetSeconds)
+        .put("created_at", c.createdAt)
+
+    private fun balanceCheck(o: JSONObject) = BalanceCheckEntity(
+        id = o.getLong("id"),
+        wallet = Wallet.valueOf(o.getString("wallet")),
+        currency = o.getString("currency"),
+        balanceMinor = o.getLong("balance_minor"),
+        checkedAt = o.getLong("checked_at"),
+        utcOffsetSeconds = o.getInt("utc_offset_seconds"),
+        createdAt = o.getLong("created_at"),
+    )
+
+    private fun reviewItem(r: ReviewItemEntity) = JSONObject()
+        .put("id", r.id)
+        .put("raw_text", r.rawText)
+        .put("channel", r.channel.name)
+        .putNullable("sender", r.sender)
+        .put("received_at", r.receivedAt)
+        .put("reason", r.reason)
+        .put("fingerprint", r.fingerprint)
+
+    private fun reviewItem(o: JSONObject) = ReviewItemEntity(
+        id = o.getLong("id"),
+        rawText = o.getString("raw_text"),
+        channel = SourceChannel.valueOf(o.getString("channel")),
+        sender = o.str("sender"),
+        receivedAt = o.getLong("received_at"),
+        reason = o.getString("reason"),
+        fingerprint = o.getString("fingerprint"),
+    )
+
+    private fun settings(s: BackupSettings) = JSONObject()
+        .put("owner_name", s.ownerName)
+        .put("learned_names", JSONArray(s.learnedNames.sorted()))
+        .put("budget_alerts", s.budgetAlerts)
+        .put("hide_amounts", s.hideAmounts)
+        .put("fare_guess", s.fareGuess)
+        .putNullable("fare_min_minor", s.fareMinMinor)
+        .putNullable("fare_max_minor", s.fareMaxMinor)
+        .putNullable("salary_minor", s.salaryMinor)
+        .putNullable("save_percent", s.savePercent)
+        .putNullable("growth_percent", s.growthPercent)
+        .putNullable("usdt_rate", s.usdtRate)
+        .putNullable("usdt_rate_at_ms", s.usdtRateAtMs)
+
+    private fun settings(o: JSONObject) = BackupSettings(
+        ownerName = o.optString("owner_name", ""),
+        learnedNames = o.optJSONArray("learned_names")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
+        budgetAlerts = o.optBoolean("budget_alerts", true),
+        hideAmounts = o.optBoolean("hide_amounts", false),
+        fareGuess = o.optBoolean("fare_guess", true),
+        fareMinMinor = o.long("fare_min_minor"),
+        fareMaxMinor = o.long("fare_max_minor"),
+        salaryMinor = o.long("salary_minor"),
+        savePercent = o.int("save_percent"),
+        growthPercent = o.int("growth_percent"),
+        usdtRate = if (o.has("usdt_rate")) o.str("usdt_rate") else null,
+        usdtRateAtMs = if (o.has("usdt_rate_at_ms")) o.long("usdt_rate_at_ms") else null,
+    )
+
+    private fun JSONObject.putNullable(name: String, value: Any?): JSONObject = put(name, value ?: JSONObject.NULL)
+
+    /** A string, or null when it is missing or null (optString would give "null"). */
+    private fun JSONObject.str(name: String): String? = if (isNull(name)) null else getString(name)
+
+    private fun JSONObject.long(name: String): Long? = if (isNull(name)) null else getLong(name)
+
+    private fun JSONObject.int(name: String): Int? = if (isNull(name)) null else getInt(name)
+}

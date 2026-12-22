@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.security.SecretStore
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ingest.MessageIngestor
@@ -23,17 +24,26 @@ class ImapSyncWorker @AssistedInject constructor(
     private val secrets: SecretStore,
     private val client: ImapAlertClient,
     private val ingestor: MessageIngestor,
+    private val transactions: TransactionDao,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val current = settings.current()
         val email = current.imapEmail ?: return Result.success()
         val password = secrets.getString(SecretStore.IMAP_PASSWORD) ?: return Result.success()
         val startedAt = Instant.now()
-        val since = AlertEmails.syncSince(current.imapLastSyncMs, startedAt)
+        // Alerts saved without their details (before v0.3.7) are read again once, from the oldest of them.
+        val rereadFrom = if (current.imapDetailsReread) null else transactions.oldestAlertMissingDetails()?.let(Instant::ofEpochMilli)
+        val since = AlertEmails.syncSince(current.imapLastSyncMs, startedAt, rereadFrom)
         return try {
             val emails = withContext(Dispatchers.IO) { client.fetch(email, password, since) }
-            ingestor.ingestAll(emails.map(AlertEmails::toRawMessage))
-            settings.recordImapSync(startedAt.toEpochMilli(), error = null)
+            val summary = ingestor.ingestAll(emails.map(AlertEmails::toRawMessage))
+            settings.recordImapSync(
+                atMs = startedAt.toEpochMilli(),
+                found = emails.size,
+                saved = summary.saved,
+                completed = summary.completed,
+                detailsReread = true,
+            )
             Result.success()
         } catch (e: ImapProblem.WrongPassword) {
             settings.recordImapSync(startedAt.toEpochMilli(), error = e.message)
