@@ -5,13 +5,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -46,7 +44,7 @@ import app.myfinance.ingest.binance.BinanceConnection
 import app.myfinance.insights.Hue
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
-import app.myfinance.ui.components.CardGap
+import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.StatusLine
@@ -115,10 +113,9 @@ fun BinanceConnectContent(
         topBar = { AppTopBar("Connect Binance", subtitle = "With a read-only key", onBack = onBack) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize(),
+        ArrivingList(
+            ready = true,
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(CardGap),
         ) {
             item("what") {
                 AppCard(Modifier.padding(horizontal = ScreenPadding)) {

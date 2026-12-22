@@ -135,5 +135,9 @@ tasks.withType<Test>().configureEach {
     providers.gradleProperty("screenshots").orNull?.let {
         systemProperty("screenshots.dir", layout.buildDirectory.dir("screenshots").get().asFile.absolutePath)
     }
+    // The same for the film of the app in motion (MotionFilm), with -Pfilm.
+    providers.gradleProperty("film").orNull?.let {
+        systemProperty("film.dir", layout.buildDirectory.dir("film").get().asFile.absolutePath)
+    }
     maxHeapSize = "2g"
 }

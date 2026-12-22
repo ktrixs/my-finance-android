@@ -51,6 +51,7 @@ import app.myfinance.parser.Wallet
 import app.myfinance.reminders.Reminders
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.AppTopBar
+import app.myfinance.ui.components.ArrivingColumn
 import app.myfinance.ui.components.GmailSetupSection
 import app.myfinance.ui.components.GmailStatus
 import app.myfinance.ui.components.MomoAccessSection
@@ -58,6 +59,7 @@ import app.myfinance.ui.components.PinField
 import app.myfinance.ui.components.SectionCard
 import app.myfinance.ui.components.SmsSection
 import app.myfinance.ui.components.StatusLine
+import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.onboarding.SwitchRow
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.SystemSettings
@@ -115,10 +117,7 @@ fun SettingsScreen(
         topBar = { AppTopBar("Settings", onBack = onBack) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+        ArrivingColumn(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), gap = 16.dp) {
             SectionCard("Your name") {
                 Text(
                     "As your bank writes it. Used to recognise money moved between your own accounts.",
@@ -400,7 +399,7 @@ internal fun gmailFoundText(settings: AppSettings): String? {
 @Composable
 private fun LinkRow(title: String, subtitle: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
+        Modifier.fillMaxWidth().opensNext(12.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

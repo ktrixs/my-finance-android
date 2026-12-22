@@ -53,7 +53,6 @@ import app.myfinance.data.BinanceRepository
 import app.myfinance.data.BinanceStateBuilder
 import app.myfinance.data.LedgerRepository
 import app.myfinance.data.LedgerRow
-import app.myfinance.data.Money
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletEntity
 import app.myfinance.insights.BinanceBook
@@ -76,6 +75,7 @@ import app.myfinance.ui.binance.BinanceUi
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
+import app.myfinance.ui.components.ArrivingColumn
 import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.CategoryPickerSheet
 import app.myfinance.ui.components.ChoicePill
@@ -83,8 +83,10 @@ import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.LabelValueRow
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.moneyText
+import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.components.sourceText
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -281,11 +283,10 @@ fun TransactionContent(
         val row = current.row
         val moneyIn = tx.direction == Direction.CREDIT
         val category = row?.categorized?.category
-        Column(
+        ArrivingColumn(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth().arrives().padding(top = 4.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (category != null) CategoryAvatar(category, size = 64.dp) else HueAvatar(AppIcons.ReceiptLong, Hue.GRAY, size = 64.dp)
                 Spacer(Modifier.height(14.dp))
                 Text(row?.let(TxText::title) ?: TxText.title(tx), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
@@ -393,14 +394,14 @@ fun TransactionContent(
                             add("Account" to current.wallet?.displayName)
                             add("When" to Format.dateTime(tx.occurredAt, tx.utcOffsetSeconds))
                             add("Kind" to (row?.let(TxText::kind) ?: TxText.kind(tx.kind)))
-                            if (tx.feeMinor > 0) add("Fee" to Money.format(tx.feeMinor, tx.currency))
-                            tx.balanceAfterMinor?.let { add("Balance after" to Money.format(it, tx.currency)) }
-                            tx.overdraftAvailableMinor?.let { add("Overdraft still available" to Money.format(it, tx.currency)) }
+                            if (tx.feeMinor > 0) add("Fee" to moneyText(tx.feeMinor, tx.currency))
+                            tx.balanceAfterMinor?.let { add("Balance after" to moneyText(it, tx.currency)) }
+                            tx.overdraftAvailableMinor?.let { add("Overdraft still available" to moneyText(it, tx.currency)) }
                             add((if (moneyIn) "From" else "To") to tx.counterparty)
                             add("Phone" to tx.counterpartyPhone)
                             add("Bank" to tx.counterpartyBank)
                             tx.counterpartyWallet?.let { add("Your other account" to TxText.wallet(it)) }
-                            add("Details" to tx.description)
+                            add("Details" to tx.description?.let { moneyWords(it) })
                             add("Reference" to tx.externalId)
                             add("Matching reference" to tx.linkedExternalId)
                             tx.valueDate?.let { add("Value date" to (runCatching { Format.date(LocalDate.parse(it)) }.getOrDefault(it))) }

@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -49,6 +50,8 @@ data class LockUiState(
     val pin: String = "",
     val checking: Boolean = false,
     val error: String? = null,
+    /** How many wrong PINs there were since the last right one. */
+    val wrong: Int = 0,
     val biometricEnabled: Boolean = false,
     /** After five wrong PINs, typing is paused for 30 seconds. */
     val pausedSeconds: Int = 0,
@@ -61,7 +64,6 @@ class LockViewModel @Inject constructor(
 ) : ViewModel() {
     private val _state = MutableStateFlow(LockUiState())
     val state: StateFlow<LockUiState> = _state.asStateFlow()
-    private var failures = 0
 
     init {
         // Follows the Settings switch, since this screen comes back each time the app locks.
@@ -86,19 +88,18 @@ class LockViewModel @Inject constructor(
             val stored = settings.current().pinHash
             val ok = stored != null && withContext(Dispatchers.Default) { PinHasher.verify(pin, stored) }
             if (ok) {
-                failures = 0
-                _state.update { LockUiState(biometricEnabled = it.biometricEnabled) }
-                appLock.unlock()
+                unlock()
             } else {
-                failures++
-                _state.update { it.copy(pin = "", checking = false, error = "Wrong PIN") }
-                if (failures % 5 == 0) pause()
+                val wrong = _state.updateAndGet { it.copy(pin = "", checking = false, error = "Wrong PIN", wrong = it.wrong + 1) }.wrong
+                if (wrong % 5 == 0) pause()
             }
         }
     }
 
-    fun onBiometricSuccess() {
-        failures = 0
+    fun onBiometricSuccess() = unlock()
+
+    private fun unlock() {
+        _state.update { LockUiState(biometricEnabled = it.biometricEnabled) }
         appLock.unlock()
     }
 
@@ -136,7 +137,7 @@ fun LockScreen(viewModel: LockViewModel = hiltViewModel()) {
         Spacer(Modifier.height(12.dp))
         Text("Enter your PIN", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(20.dp))
-        PinDots(state.pin.length)
+        PinDots(state.pin.length, wrong = state.wrong)
         Spacer(Modifier.height(12.dp))
         Text(
             state.error ?: " ",

@@ -3,23 +3,14 @@ package app.myfinance.ui.review
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -33,6 +24,10 @@ import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.db.ReviewItemEntity
 import app.myfinance.ui.Format
 import app.myfinance.ui.TxText
+import app.myfinance.ui.components.AppCard
+import app.myfinance.ui.components.AppTopBar
+import app.myfinance.ui.components.ArrivingList
+import app.myfinance.ui.components.ScreenPadding
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -43,31 +38,29 @@ import javax.inject.Inject
 
 @HiltViewModel
 class ReviewViewModel @Inject constructor(private val dao: ReviewItemDao) : ViewModel() {
-    val items: StateFlow<List<ReviewItemEntity>> = dao.observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** Null until they are read. */
+    val items: StateFlow<List<ReviewItemEntity>?> = dao.observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun dismiss(id: Long) {
         viewModelScope.launch { dao.delete(id) }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReviewScreen(onBack: () -> Unit, viewModel: ReviewViewModel = hiltViewModel()) {
     val items by viewModel.items.collectAsStateWithLifecycle()
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Alerts to review") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-                },
-            )
-        },
+        topBar = { AppTopBar("Alerts to review", onBack = onBack) },
+        containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ArrivingList(
+            ready = items != null,
+            contentPadding = PaddingValues(
+                start = ScreenPadding,
+                end = ScreenPadding,
+                top = padding.calculateTopPadding() + 4.dp,
+                bottom = padding.calculateBottomPadding() + 24.dp,
+            ),
         ) {
             item {
                 Text(
@@ -77,12 +70,12 @@ fun ReviewScreen(onBack: () -> Unit, viewModel: ReviewViewModel = hiltViewModel(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            if (items.isEmpty()) {
+            if (items?.isEmpty() == true) {
                 item { Text("Nothing to review.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            items(items, key = { it.id }) { item ->
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(items.orEmpty(), key = { it.id }) { item ->
+                AppCard(Modifier.fillMaxWidth().animateItem(), contentPadding = PaddingValues(16.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         val zone = ZoneId.systemDefault()
                         val offset = zone.rules.getOffset(java.time.Instant.ofEpochMilli(item.receivedAt)).totalSeconds
                         Text(

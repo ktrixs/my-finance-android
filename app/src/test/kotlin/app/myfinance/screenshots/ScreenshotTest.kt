@@ -33,6 +33,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -112,6 +116,8 @@ import java.io.File
 import java.time.LocalTime
 import java.time.YearMonth
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -120,8 +126,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Renders each screen with made-up data. Every test checks the screen composes without crashing; with
- * -Pscreenshots the images are also written to app/build/screenshots for review.
+ * Renders each screen with made-up data. Every test checks that the screen composes without crashing, and that
+ * once its motion has come to rest nothing is left hidden or out of place. With -Pscreenshots the images are
+ * also written to app/build/screenshots for review.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -133,19 +140,42 @@ class ScreenshotTest {
     private val data = SampleData
     private val december = YearMonth.of(2026, 12)
 
+    /** Takes [content] as a still picture, then lets it come in the way it does on a phone: both must end up the same. */
     private fun shoot(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
+        var moving by mutableStateOf(false)
+        still(name, dark) { key(moving) { CompositionLocalProvider(LocalInspectionMode provides !moving, content) } }
+        val picture = picture()
+        compose.mainClock.autoAdvance = false
+        moving = true
+        compose.waitForIdle()
+        repeat(4) { compose.mainClock.advanceTimeByFrame() }
+        assertFalse("$name is simply there instead of coming in", picture().sameAs(picture))
+        compose.mainClock.autoAdvance = true
+        compose.mainClock.advanceTimeBy(COMES_TO_REST_MS)
+        val rested = picture()
+        if (rested.sameAs(picture)) return
+        save("$name-moved", rested)
+        fail("$name doesn't come to rest as in its still picture")
+    }
+
+    /** Takes a picture of something that doesn't come in by itself. */
+    private fun still(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
         compose.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
                 MyFinanceTheme(dark = dark) {
-                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
                 }
             }
         }
-        compose.waitForIdle()
-        val dir = System.getProperty("screenshots.dir") ?: return
-        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
-        File(dir).mkdirs()
-        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        save(name, picture())
+    }
+
+    private fun picture(): Bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+
+    private fun save(name: String, picture: Bitmap) {
+        val dir = File(System.getProperty("screenshots.dir") ?: return)
+        dir.mkdirs()
+        File(dir, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private val bankConnected = BankLink("sample.owner@example.com", lastSyncMs = 0, error = null)
@@ -586,7 +616,7 @@ class ScreenshotTest {
 
     private val backupAt = 1_797_854_700_000L
 
-    @Test fun yourData() = shoot("10-your-data") {
+    @Test fun yourData() = still("10-your-data") {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             YourDataCard(lastBackupMs = null, status = DataStatus.Idle, onBackUp = {}, onRestore = {}, onExport = {})
             YourDataCard(
@@ -597,7 +627,7 @@ class ScreenshotTest {
         }
     }
 
-    @Test fun yourDataDark() = shoot("10-your-data-dark", dark = true) {
+    @Test fun yourDataDark() = still("10-your-data-dark", dark = true) {
         Column(Modifier.padding(16.dp)) {
             YourDataCard(lastBackupMs = backupAt, status = DataStatus.Working("Locking and saving your backup…"), onBackUp = {}, onRestore = {}, onExport = {}, enabled = false)
         }
@@ -617,7 +647,7 @@ class ScreenshotTest {
 
     /** The category sheet's content, drawn on the sheet's colour (the sheet itself is a separate window). */
     @Test @Config(qualifiers = TALL)
-    fun pickerLoanCaption() = shoot("11-picker-loan") {
+    fun pickerLoanCaption() = still("11-picker-loan") {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), modifier = Modifier.padding(top = 24.dp)) {
             CategoryPickerContent(
                 current = Categories.SENT_PEOPLE,
@@ -709,7 +739,7 @@ class ScreenshotTest {
         val at = data.today.atTime(21, 49)
         val shown = WidgetContent.from(home, hideAmounts = false, at)
         val hidden = WidgetContent.from(home, hideAmounts = true, at)
-        shoot("14-widget") {
+        still("14-widget") {
             Column(
                 Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B3A55), Color(0xFF16202F)))).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -740,3 +770,6 @@ class ScreenshotTest {
 private const val PHONE = "w400dp-h880dp-xhdpi"
 private const val TALL = "w400dp-h1900dp-xhdpi"
 private const val TALLEST = "w400dp-h3400dp-xhdpi"
+
+/** Longer than anything on a screen moves by itself. */
+private const val COMES_TO_REST_MS = 3_000L

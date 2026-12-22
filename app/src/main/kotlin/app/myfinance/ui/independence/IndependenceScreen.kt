@@ -2,7 +2,6 @@ package app.myfinance.ui.independence
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -46,7 +45,7 @@ import app.myfinance.insights.IndependenceEstimate
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
-import app.myfinance.ui.components.CardGap
+import app.myfinance.ui.components.ArrivingColumn
 import app.myfinance.ui.components.DeltaChip
 import app.myfinance.ui.components.LegendRow
 import app.myfinance.ui.components.LocalHideAmounts
@@ -133,10 +132,10 @@ fun IndependenceContent(state: IndependenceUiState, actions: IndependenceActions
         topBar = { AppTopBar("Live off your savings", onBack = actions.onBack) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        Column(
+        ArrivingColumn(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
                 .padding(horizontal = ScreenPadding, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(CardGap),
+            ready = !state.loading,
         ) {
             val inputs = state.inputs
             val estimate = state.estimate

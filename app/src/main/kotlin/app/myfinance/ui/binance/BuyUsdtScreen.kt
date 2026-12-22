@@ -1,17 +1,14 @@
 package app.myfinance.ui.binance
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -51,10 +48,11 @@ import app.myfinance.ui.TxText
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
-import app.myfinance.ui.components.CardGap
+import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SectionHeader
+import app.myfinance.ui.components.moneyWords
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -287,10 +285,9 @@ fun BuyUsdtContent(
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize(),
+        ArrivingList(
+            ready = true,
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(CardGap),
         ) {
             if (linking != null) {
                 item("synced") { SyncedBuyCard(state, linking, onAlways, onSave) }
@@ -366,7 +363,7 @@ private fun SyncedBuyCard(state: BuyUiState, target: LinkTarget, onAlways: (Bool
     AppCard(Modifier.padding(horizontal = ScreenPadding)) {
         Text("Bought on P2P", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         AmountText(target.usdtMinor, BinanceBook.CURRENCY, style = MaterialTheme.typography.headlineSmall, currencyScale = 0.55f)
-        Text(target.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(moneyWords(target.subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         target.details?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         state.form.error?.let {
             Spacer(Modifier.height(6.dp))

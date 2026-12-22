@@ -1,17 +1,14 @@
 package app.myfinance.ui.rules
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,12 +47,13 @@ import app.myfinance.insights.PersonNames
 import app.myfinance.parser.Direction
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
-import app.myfinance.ui.components.CardGap
+import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.CategoryPickerSheet
 import app.myfinance.ui.components.EmptyState
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -140,10 +138,9 @@ fun RulesContent(
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize(),
+        ArrivingList(
+            ready = !state.loading,
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(CardGap),
         ) {
             item("intro") {
                 Text(
@@ -151,7 +148,7 @@ fun RulesContent(
                         "Tap a rule to change it.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = ScreenPadding + 4.dp),
+                    modifier = Modifier.arrives().padding(horizontal = ScreenPadding + 4.dp),
                 )
             }
             if (!state.loading && state.rules.isEmpty()) {

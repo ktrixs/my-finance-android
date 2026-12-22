@@ -1,5 +1,6 @@
 package app.myfinance.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,12 +8,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -22,6 +27,8 @@ import app.myfinance.insights.CategoryType
 import app.myfinance.parser.Direction
 import app.myfinance.ui.Format
 import app.myfinance.ui.TxText
+import app.myfinance.ui.motion.arrives
+import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.theme.AppTheme
 import java.time.LocalDate
 
@@ -94,7 +101,7 @@ fun LedgerRow.toItem(today: LocalDate? = null): TxItem {
 @Composable
 fun TransactionRow(item: TxItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
+        modifier.fillMaxWidth().opensNext().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CategoryAvatar(item.category, size = 42.dp)
@@ -108,7 +115,7 @@ fun TransactionRow(item: TxItem, onClick: () -> Unit, modifier: Modifier = Modif
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                item.subtitle,
+                moneyWords(item.subtitle),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -151,4 +158,33 @@ fun DayHeader(title: String, spentMinor: Long, currency: String, modifier: Modif
             )
         }
     }
+}
+
+/**
+ * Each day under its heading, its transactions on one card. Every row is an item of its own, so a long day is put
+ * together as it scrolls into view instead of all at once.
+ */
+fun LazyListScope.transactionDays(days: List<DayGroup>, currency: String, onOpen: (Long) -> Unit) {
+    days.forEach { day ->
+        item("h-${day.date}", "day") { DayHeader(day.title, day.spentMinor, currency, Modifier.animateItem().arrives()) }
+        itemsIndexed(day.items, key = { _, item -> item.id }, contentType = { _, _ -> "transaction" }) { i, item ->
+            TransactionRow(
+                item,
+                onClick = { onOpen(item.id) },
+                Modifier.animateItem().arrives().padding(horizontal = ScreenPadding).partOfCard(first = i == 0, last = i == day.items.lastIndex),
+            )
+        }
+    }
+}
+
+/** A row of a card whose rows are separate items. The first and last have the card's round corners. */
+@Composable
+internal fun Modifier.partOfCard(first: Boolean, last: Boolean): Modifier {
+    val color = AppTheme.colors.card
+    if (!first && !last) return background(color)
+    val top = if (first) CARD_CORNER else 0.dp
+    val bottom = if (last) CARD_CORNER else 0.dp
+    return clip(RoundedCornerShape(top, top, bottom, bottom))
+        .background(color)
+        .padding(top = if (first) 6.dp else 0.dp, bottom = if (last) 6.dp else 0.dp)
 }

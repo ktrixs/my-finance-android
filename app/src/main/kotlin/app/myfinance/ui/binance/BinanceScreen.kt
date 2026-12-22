@@ -7,13 +7,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -61,9 +59,10 @@ import app.myfinance.ui.Format
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
-import app.myfinance.ui.components.CardGap
+import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.LocalHideAmounts
+import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SectionHeader
 import app.myfinance.ui.components.StatusLine
@@ -72,6 +71,7 @@ import app.myfinance.ui.components.TxItem
 import app.myfinance.ui.components.toItem
 import app.myfinance.ui.home.HomeStateBuilder
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.motion.shines
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -349,10 +349,9 @@ fun BinanceContent(
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize(),
+        ArrivingList(
+            ready = !state.loading,
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(CardGap),
         ) {
             item("hero") {
                 BinanceHero(state, if (state.connected) onSyncNow else onUpdateBalance, Modifier.padding(horizontal = ScreenPadding))
@@ -489,11 +488,12 @@ private fun BinanceHero(state: BinanceUiState, onUpdateBalance: () -> Unit, modi
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
             .background(Brush.linearGradient(listOf(start, end)))
+            .shines(once = !state.loading)
             .padding(20.dp),
     ) {
         Text("On Binance", style = MaterialTheme.typography.labelLarge, color = muted)
         Spacer(Modifier.height(2.dp))
-        AmountText(state.usdtMinor, BinanceBook.CURRENCY, style = MaterialTheme.typography.displaySmall, color = Color.White, currencyScale = 0.45f)
+        RollingAmount(state.usdtMinor.takeIf { !state.loading }, BinanceBook.CURRENCY, color = Color.White, currencyScale = 0.45f)
         val worth = when {
             state.rwfMinor != null -> "≈ ${amountOrDots(state.rwfMinor, "RWF")}"
             state.usdtMinor != 0L -> "Set the USDT rate to see it in RWF"

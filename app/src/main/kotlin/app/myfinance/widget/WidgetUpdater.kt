@@ -51,7 +51,8 @@ class WidgetUpdater @Inject constructor(
     private val settings: SettingsRepository,
     @ApplicationScope scope: CoroutineScope,
 ) {
-    private val requests = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** Remembers the last ask, for one that comes before the collector below has started. */
+    private val requests = MutableSharedFlow<Unit>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val lock = Mutex()
 
     init {

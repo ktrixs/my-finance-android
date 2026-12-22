@@ -2,13 +2,11 @@ package app.myfinance.ui.plan
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -67,14 +64,17 @@ import app.myfinance.insights.PlannedStatus
 import app.myfinance.insights.SalaryPlan
 import app.myfinance.insights.SalaryPlanner
 import app.myfinance.ui.Format
-import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
-import app.myfinance.ui.components.CardGap
+import app.myfinance.ui.components.ArrivingColumn
 import app.myfinance.ui.components.CategoryAvatar
+import app.myfinance.ui.components.LocalHideAmounts
+import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
+import app.myfinance.ui.components.ShareBar
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.roughMoneyText
+import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -275,10 +275,10 @@ fun PlanContent(
         topBar = { AppTopBar("Plan from your salary", onBack = onBack) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        Column(
+        ArrivingColumn(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
                 .padding(horizontal = ScreenPadding, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(CardGap),
+            ready = !state.loading,
         ) {
             SalaryCard(state, onSalary)
             PaymentsCard(state.payments, onAdd = { addingPayment = true }, onEdit = { editingPayment = it })
@@ -453,7 +453,7 @@ private fun PlanSummaryCard(plan: SalaryPlan, unsortedMinor: Long = 0, onOpenSor
     AppCard(Modifier.fillMaxWidth()) {
         Text("You can spend up to", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.Bottom) {
-            AmountText(plan.spendMinor, "RWF", style = MaterialTheme.typography.displaySmall, currencyScale = 0.5f)
+            RollingAmount(plan.spendMinor, "RWF")
             Spacer(Modifier.width(8.dp))
             Text("a month", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
         }
@@ -471,7 +471,12 @@ private fun PlanSummaryCard(plan: SalaryPlan, unsortedMinor: Long = 0, onOpenSor
             Segment("Left over", plan.leftOverMinor, colors.leftOver),
             Segment("Saved", plan.saveMinor, colors.save),
         ).filter { it.minor > 0 }
-        SplitBar(segments)
+        val hide = LocalHideAmounts.current
+        ShareBar(
+            segments.map { it.color to it.minor },
+            description = segments.joinToString(", ") { if (hide) it.name else "${it.name} ${Money.format(it.minor, "RWF")}" },
+            height = 14.dp,
+        )
         Spacer(Modifier.height(12.dp))
         segments.forEach { segment ->
             Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -552,20 +557,6 @@ private fun roomHelp(plan: SalaryPlan): String =
 
 private data class Segment(val name: String, val minor: Long, val color: Color)
 
-/** How the salary splits, as one bar: a 2 dp gap of card colour between parts, rounded ends. */
-@Composable
-private fun SplitBar(segments: List<Segment>) {
-    Row(
-        Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(4.dp))
-            .semantics { contentDescription = segments.joinToString(", ") { "${it.name} ${Money.format(it.minor, "RWF")}" } },
-    ) {
-        segments.forEachIndexed { i, segment ->
-            if (i > 0) Spacer(Modifier.width(2.dp))
-            Box(Modifier.weight(segment.minor.toFloat()).fillMaxHeight().background(segment.color))
-        }
-    }
-}
-
 @Composable
 private fun PlanLinesCard(title: String, subtitle: String, lines: List<PlanLine>, onOpenCategory: (Category) -> Unit = {}) {
     if (lines.isEmpty()) return
@@ -582,6 +573,7 @@ private fun PlanLinesCard(title: String, subtitle: String, lines: List<PlanLine>
             if (i > 0) HorizontalDivider(Modifier.padding(start = 74.dp, end = 20.dp), color = AppTheme.colors.grid)
             Row(
                 Modifier.fillMaxWidth()
+                    .opensNext()
                     .clickable(onClickLabel = "See ${line.category.name}") { onOpenCategory(line.category) }
                     .padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,

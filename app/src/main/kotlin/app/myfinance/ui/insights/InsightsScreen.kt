@@ -5,12 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -37,10 +35,11 @@ import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Hue
 import app.myfinance.insights.InsightKind
+import app.myfinance.ui.Tab
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
-import app.myfinance.ui.components.CardGap
+import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.CashFlowChart
 import app.myfinance.ui.components.CategoryRankRow
 import app.myfinance.ui.components.ChoicePill
@@ -56,12 +55,14 @@ import app.myfinance.ui.components.MonthSwitcher
 import app.myfinance.ui.components.PaceChart
 import app.myfinance.ui.components.PlaceRow
 import app.myfinance.ui.components.RecurringRow
+import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SectionHeader
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.monthShort
 import app.myfinance.ui.components.roughMoneyText
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.rememberTabListState
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -145,10 +146,10 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
         topBar = { AppTopBar("Insights", scrollBehavior = scroll) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize(),
+        ArrivingList(
+            ready = !state.loading,
+            list = rememberTabListState(Tab.INSIGHTS),
             contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(CardGap),
         ) {
             item("switcher") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -170,7 +171,7 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
                     )
                 }
             }
-            if (summary == null || summary.transactionCount == 0) return@LazyColumn
+            if (summary == null || summary.transactionCount == 0) return@ArrivingList
             val currency = summary.currency
             val monthName = summary.month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
 
@@ -181,7 +182,7 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    AmountText(summary.spentMinor, currency, style = MaterialTheme.typography.displaySmall, currencyScale = 0.5f)
+                    RollingAmount(summary.spentMinor, currency)
                     state.comparison?.let {
                         Spacer(Modifier.height(8.dp))
                         DeltaChip(it.percent, it.text, upIsGood = false)
@@ -189,10 +190,10 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
                     Spacer(Modifier.height(18.dp))
                     HorizontalDivider(color = colors.grid)
                     Spacer(Modifier.height(14.dp))
-                    Row {
-                        MiniStat("Money in", summary.incomeMinor, currency, Modifier.weight(1f))
-                        MiniStat("Left over", summary.netMinor, currency, Modifier.weight(1f), signed = true)
-                        MiniStat("Fees", summary.feesMinor, currency, Modifier.weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MiniStat("Money in", summary.incomeMinor, currency, Modifier.weight(1f), showCurrency = false)
+                        MiniStat("Left over", summary.netMinor, currency, Modifier.weight(1f), signed = true, showCurrency = false)
+                        MiniStat("Fees", summary.feesMinor, currency, Modifier.weight(1f), showCurrency = false)
                     }
                 }
             }
@@ -419,11 +420,10 @@ private fun CashFlowCard(state: InsightsUiState, modifier: Modifier = Modifier) 
         Spacer(Modifier.height(12.dp))
         Text(flow.month.format(MONTH), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(6.dp))
-        Row {
-            MiniStat("In", flow.incomeMinor, state.currency, Modifier.weight(1f))
-            MiniStat("Out", flow.spentMinor, state.currency, Modifier.weight(1f))
-            MiniStat("Left over", flow.netMinor, state.currency, Modifier.weight(1f), signed = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MiniStat("In", flow.incomeMinor, state.currency, Modifier.weight(1f), showCurrency = false)
+            MiniStat("Out", flow.spentMinor, state.currency, Modifier.weight(1f), showCurrency = false)
+            MiniStat("Left over", flow.netMinor, state.currency, Modifier.weight(1f), signed = true, showCurrency = false)
         }
-        Spacer(Modifier.width(1.dp))
     }
 }

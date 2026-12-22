@@ -1,5 +1,12 @@
 package app.myfinance.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +42,7 @@ import app.myfinance.insights.PlaceTotal
 import app.myfinance.insights.RecurringPayment
 import app.myfinance.ui.Format
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.theme.AppTheme
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -55,7 +63,15 @@ fun AppTopBar(
             Column {
                 Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (subtitle != null) {
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    AnimatedContent(
+                        subtitle,
+                        transitionSpec = {
+                            (fadeIn(tween(220)) + slideInVertically { it / 2 }) togetherWith (fadeOut(tween(110)) + slideOutVertically { -it / 2 }) using null
+                        },
+                        label = "subtitle",
+                    ) {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         },
@@ -116,7 +132,7 @@ fun InsightCard(insight: Insight, onClick: () -> Unit, modifier: Modifier = Modi
 @Composable
 fun InsightRow(insight: Insight, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
+        modifier.fillMaxWidth().opensNext().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         HueAvatar(insightIcon(insight.kind), insightHue(insight.kind), size = 36.dp)
@@ -144,7 +160,7 @@ fun CategoryRankRow(
 ) {
     Row(
         modifier.fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.opensNext().clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -187,7 +203,7 @@ fun CategoryRankRow(
 fun RecurringRow(payment: RecurringPayment, today: LocalDate, currency: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     Row(
         modifier.fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.opensNext().clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -211,7 +227,7 @@ fun RecurringRow(payment: RecurringPayment, today: LocalDate, currency: String, 
 fun PlaceRow(place: PlaceTotal, currency: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     Row(
         modifier.fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.opensNext().clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

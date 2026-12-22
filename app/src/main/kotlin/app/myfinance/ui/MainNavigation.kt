@@ -1,39 +1,19 @@
 package app.myfinance.ui
 
-import android.util.Log
-import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.NavHostController
 import androidx.navigation.NavType
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.reminders.OpenRequests
@@ -50,30 +30,28 @@ import app.myfinance.ui.components.LocalHideAmounts
 import app.myfinance.ui.detail.TransactionScreen
 import app.myfinance.ui.home.HomeActions
 import app.myfinance.ui.home.HomeScreen
-import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.home.HomeViewModel
 import app.myfinance.ui.independence.IndependenceScreen
 import app.myfinance.ui.insights.InsightsScreen
 import app.myfinance.ui.loans.LoansScreen
+import app.myfinance.ui.motion.LastTouched
 import app.myfinance.ui.plan.PlanScreen
 import app.myfinance.ui.review.ReviewScreen
 import app.myfinance.ui.rules.RulesScreen
 import app.myfinance.ui.settings.SettingsScreen
 import app.myfinance.ui.sort.SortScreen
-import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.YearMonth
 import javax.inject.Inject
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 object Routes {
-    const val HOME = "home"
-    const val ACTIVITY = "activity"
-    const val INSIGHTS = "insights"
-    const val BUDGETS = "budgets"
     const val TRANSACTION = "tx/{id}"
     const val CATEGORY = "category/{key}?month={month}&currency={currency}"
     const val BINANCE = "binance"
@@ -104,241 +82,195 @@ object Routes {
         "category/$key?month=${month ?: YearMonth.now()}&currency=$currency"
 }
 
-private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
-    HOME(Routes.HOME, "Home", AppIcons.Home),
-    ACTIVITY(Routes.ACTIVITY, "Activity", AppIcons.ReceiptLong),
-    INSIGHTS(Routes.INSIGHTS, "Insights", AppIcons.Insights),
-    BUDGETS(Routes.BUDGETS, "Budgets", AppIcons.Savings),
-}
-
 /** Settings every screen needs: whether amounts are hidden. */
 @HiltViewModel
 class MainViewModel @Inject constructor(private val settings: SettingsRepository) : ViewModel() {
-    val hideAmounts: StateFlow<Boolean> = settings.settings.map { it.hideAmounts }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    /** Null for the moment before the setting is read. */
+    val hideAmounts: StateFlow<Boolean?> = settings.settings.map { it.hideAmounts }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun toggleHideAmounts() {
-        viewModelScope.launch { settings.setHideAmounts(!hideAmounts.value) }
+        viewModelScope.launch { settings.setHideAmounts(hideAmounts.value == false) }
     }
 }
-
-private fun NavHostController.openTab(route: String) {
-    navigate(route) {
-        popUpTo(graph.findStartDestination().id) { saveState = true }
-        launchSingleTop = true
-        restoreState = true
-    }
-}
-
-private val tabRoutes = Tab.entries.map { it.route }.toSet()
-
-private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch() =
-    initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes
 
 @Composable
 fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
-    val nav = rememberNavController()
-    val hide by viewModel.hideAmounts.collectAsStateWithLifecycle()
-    val entry by nav.currentBackStackEntryAsState()
-    val route = entry?.destination?.route
-    val onTab = route == null || route in tabRoutes
+    val screens = rememberScreens()
+    // Hidden until it is known: an amount that should be hidden must not show for even one frame.
+    val hide = viewModel.hideAmounts.collectAsStateWithLifecycle().value ?: true
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    val touched = remember { LastTouched() }
+
     // A tapped reminder can ask for a tab (the month in review opens Insights).
     val opens by OpenRequests.requests.collectAsStateWithLifecycle()
     LaunchedEffect(opens) {
         if (opens == Opens.INSIGHTS) {
-            // A tab that can't open yet just leaves you on Home.
-            runCatching { nav.openTab(Routes.INSIGHTS) }.onFailure { Log.w("MainNavigation", "Couldn't open Insights", it) }
+            screens.closeAll()
+            tab = Tab.INSIGHTS
         }
         if (opens != null) OpenRequests.done()
     }
 
     CompositionLocalProvider(LocalHideAmounts provides hide) {
-        Scaffold(
-            contentWindowInsets = WindowInsets(0),
-            containerColor = MaterialTheme.colorScheme.background,
-            bottomBar = {
-                if (onTab) {
-                    NavigationBar(containerColor = AppTheme.colors.card, tonalElevation = 0.dp) {
-                        Tab.entries.forEach { tab ->
-                            NavigationBarItem(
-                                selected = route == tab.route || (route == null && tab == Tab.HOME),
-                                onClick = { if (route != tab.route) nav.openTab(tab.route) },
-                                icon = { Icon(tab.icon, contentDescription = null) },
-                                label = { Text(tab.label) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                ),
-                            )
-                        }
-                    }
-                }
-            },
-        ) { padding ->
-            NavHost(
-                navController = nav,
-                startDestination = Routes.HOME,
-                modifier = Modifier.padding(padding).consumeWindowInsets(padding),
-                enterTransition = {
-                    if (isTabSwitch()) fadeIn(tween(200)) else slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(280)) + fadeIn(tween(280))
-                },
-                exitTransition = { if (isTabSwitch()) fadeOut(tween(150)) else fadeOut(tween(200)) },
-                popEnterTransition = { fadeIn(tween(220)) },
-                popExitTransition = {
-                    if (isTabSwitch()) fadeOut(tween(150)) else slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(260)) + fadeOut(tween(260))
-                },
-            ) {
-                composable(Routes.HOME) {
-                    HomeScreen(
-                        HomeActions(
-                            onToggleHide = viewModel::toggleHideAmounts,
-                            onOpenReview = { nav.navigate(Routes.REVIEW) },
-                            onOpenSettings = { nav.navigate(Routes.SETTINGS) },
-                            onOpenTransaction = { nav.navigate(Routes.transaction(it)) },
-                            onOpenCategory = { nav.navigate(Routes.category(it)) },
-                            onOpenInsights = { nav.openTab(Routes.INSIGHTS) },
-                            onOpenActivity = { nav.openTab(Routes.ACTIVITY) },
-                            onOpenBudgets = { nav.openTab(Routes.BUDGETS) },
-                            onOpenSort = { nav.navigate(Routes.SORT) },
-                            onOpenLoans = { nav.navigate(Routes.LOANS) },
-                            onOpenBinance = { nav.navigate(Routes.BINANCE) },
-                        ),
-                    )
-                }
-                composable(Routes.ACTIVITY) {
-                    ActivityScreen(
-                        onOpenTransaction = { nav.navigate(Routes.transaction(it)) },
-                        onAddBinance = { nav.navigate(Routes.BINANCE) },
-                    )
-                }
-                composable(Routes.INSIGHTS) {
-                    InsightsScreen(
-                        onOpenCategory = { key, month, currency -> nav.navigate(Routes.category(key, month, currency)) },
-                        onOpenSort = { nav.navigate(Routes.SORT) },
-                        onOpenBudgets = { nav.openTab(Routes.BUDGETS) },
-                        onOpenLoans = { nav.navigate(Routes.LOANS) },
-                        onOpenIndependence = { nav.navigate(Routes.independence()) },
-                    )
-                }
-                composable(Routes.BUDGETS) {
-                    BudgetsScreen(onOpenPlan = { nav.navigate(Routes.PLAN) })
-                }
-                composable(Routes.TRANSACTION, arguments = listOf(navArgument("id") { type = NavType.LongType })) {
-                    TransactionScreen(
-                        onBack = { nav.popBackStack() },
-                        onOpenLoans = { nav.navigate(Routes.LOANS) },
-                        onBoughtUsdt = { nav.navigate(Routes.buyUsdt(it)) },
-                        onOpenBinance = { nav.navigate(Routes.BINANCE) },
-                        onOpenTransaction = { nav.navigate(Routes.transaction(it)) },
-                        onPickPayment = { nav.navigate(Routes.payForUsdt(it)) },
-                    )
-                }
-                composable(
-                    Routes.CATEGORY,
-                    arguments = listOf(
-                        navArgument("key") { type = NavType.StringType },
-                        navArgument("month") {
-                            type = NavType.StringType
-                            nullable = true
-                            defaultValue = null
-                        },
-                        navArgument("currency") {
-                            type = NavType.StringType
-                            defaultValue = "RWF"
-                        },
+        Shell(screens, tab, onTab = { tab = it }, madeTabs(tab, touched), touched, page = { page ->
+            when (page) {
+                Tab.HOME -> HomeScreen(
+                    HomeActions(
+                        onToggleHide = viewModel::toggleHideAmounts,
+                        onOpenReview = { screens.open(Routes.REVIEW) },
+                        onOpenSettings = { screens.open(Routes.SETTINGS) },
+                        onOpenTransaction = { screens.open(Routes.transaction(it)) },
+                        onOpenCategory = { screens.open(Routes.category(it)) },
+                        onOpenInsights = { tab = Tab.INSIGHTS },
+                        onOpenActivity = { tab = Tab.ACTIVITY },
+                        onOpenBudgets = { tab = Tab.BUDGETS },
+                        onOpenSort = { screens.open(Routes.SORT) },
+                        onOpenLoans = { screens.open(Routes.LOANS) },
+                        onOpenBinance = { screens.open(Routes.BINANCE) },
                     ),
-                ) {
-                    CategoryScreen(onBack = { nav.popBackStack() }, onOpenTransaction = { nav.navigate(Routes.transaction(it)) })
-                }
-                composable(Routes.BINANCE) {
-                    BinanceScreen(
-                        BinanceActions(
-                            onBack = { nav.popBackStack() },
-                            onBuy = { nav.navigate(Routes.buyUsdt(it)) },
-                            onAdd = { nav.navigate(Routes.addBinance(it?.name)) },
-                            onOpenTransaction = { nav.navigate(Routes.transaction(it)) },
-                            onConnect = { nav.navigate(Routes.BINANCE_CONNECT) },
-                            onPickPayment = { nav.navigate(Routes.payForUsdt(it)) },
-                        ),
-                    )
-                }
-                composable(Routes.BINANCE_CONNECT) {
-                    BinanceConnectScreen(onBack = { nav.popBackStack() }, onConnected = { nav.popBackStack() })
-                }
-                composable(
-                    Routes.ADD_BINANCE,
-                    arguments = listOf(
-                        navArgument("type") {
-                            type = NavType.StringType
-                            nullable = true
-                            defaultValue = null
-                        },
-                    ),
-                ) {
-                    AddBinanceScreen(onDone = { nav.popBackStack() })
-                }
-                composable(
-                    Routes.BUY_USDT,
-                    arguments = listOf(
-                        navArgument("payment") {
-                            type = NavType.LongType
-                            defaultValue = -1L
-                        },
-                        navArgument("usdt") {
-                            type = NavType.LongType
-                            defaultValue = -1L
-                        },
-                    ),
-                ) {
-                    BuyUsdtScreen(onDone = { nav.popBackStack() })
-                }
-                composable(Routes.SETTINGS) {
-                    SettingsScreen(
-                        onBack = { nav.popBackStack() },
-                        onOpenReview = { nav.navigate(Routes.REVIEW) },
-                        onOpenRules = { nav.navigate(Routes.RULES) },
-                        onOpenSort = { nav.navigate(Routes.SORT) },
-                        onOpenLoans = { nav.navigate(Routes.LOANS) },
-                        onConnectBinance = { nav.navigate(Routes.BINANCE_CONNECT) },
-                    )
-                }
-                composable(Routes.REVIEW) {
-                    ReviewScreen(onBack = { nav.popBackStack() })
-                }
-                composable(Routes.SORT) {
-                    SortScreen(onBack = { nav.popBackStack() })
-                }
-                composable(Routes.RULES) {
-                    RulesScreen(onBack = { nav.popBackStack() })
-                }
-                composable(Routes.PLAN) {
-                    PlanScreen(
-                        onBack = { nav.popBackStack() },
-                        onOpenCategory = { key, month -> nav.navigate(Routes.category(key, month)) },
-                        onOpenSort = { nav.navigate(Routes.SORT) },
-                        onOpenIndependence = { nav.navigate(Routes.independence(it)) },
-                    )
-                }
-                composable(
-                    Routes.INDEPENDENCE,
-                    arguments = listOf(
-                        navArgument("share") {
-                            type = NavType.IntType
-                            defaultValue = 0
-                        },
-                    ),
-                ) {
-                    IndependenceScreen(
-                        onBack = { nav.popBackStack() },
-                        onOpenPlan = { nav.navigate(Routes.PLAN) },
-                        onOpenSort = { nav.navigate(Routes.SORT) },
-                    )
-                }
-                composable(Routes.LOANS) {
-                    LoansScreen(onBack = { nav.popBackStack() }, onOpenTransaction = { nav.navigate(Routes.transaction(it)) })
-                }
+                )
+                Tab.ACTIVITY -> ActivityScreen(
+                    onOpenTransaction = { screens.open(Routes.transaction(it)) },
+                    onAddBinance = { screens.open(Routes.BINANCE) },
+                )
+                Tab.INSIGHTS -> InsightsScreen(
+                    onOpenCategory = { key, month, currency -> screens.open(Routes.category(key, month, currency)) },
+                    onOpenSort = { screens.open(Routes.SORT) },
+                    onOpenBudgets = { tab = Tab.BUDGETS },
+                    onOpenLoans = { screens.open(Routes.LOANS) },
+                    onOpenIndependence = { screens.open(Routes.independence()) },
+                )
+                Tab.BUDGETS -> BudgetsScreen(onOpenPlan = { screens.open(Routes.PLAN) })
             }
-        }
+        }) { mainScreens(screens) }
     }
 }
+
+/**
+ * The tabs that have been put together. Once Home has something to show and nobody is touching the screen, the
+ * others are made one by one, so opening them later is only a matter of showing them.
+ */
+@Composable
+private fun madeTabs(current: Tab, touched: LastTouched, home: HomeViewModel = hiltViewModel()): Collection<Tab> {
+    val made = remember { mutableStateListOf<Tab>() }
+    LaunchedEffect(current) { if (current !in made) made += current }
+    LaunchedEffect(Unit) {
+        home.state.first { !it.loading }
+        delay(HOME_FIRST_MS)
+        Tab.entries.forEach { tab ->
+            if (tab in made) return@forEach
+            touched.quietFor(QUIET_MS)
+            made += tab
+            delay(BETWEEN_TABS_MS)
+        }
+    }
+    return made
+}
+
+/** Every screen that opens over the tabs. */
+private fun OverTabs.mainScreens(screens: Screens) {
+    screen(Routes.TRANSACTION, listOf(navArgument("id") { type = NavType.LongType })) { onBack ->
+        TransactionScreen(
+            onBack = onBack,
+            onOpenLoans = { screens.open(Routes.LOANS) },
+            onBoughtUsdt = { screens.open(Routes.buyUsdt(it)) },
+            onOpenBinance = { screens.open(Routes.BINANCE) },
+            onOpenTransaction = { screens.open(Routes.transaction(it)) },
+            onPickPayment = { screens.open(Routes.payForUsdt(it)) },
+        )
+    }
+    screen(
+        Routes.CATEGORY,
+        listOf(
+            navArgument("key") { type = NavType.StringType },
+            navArgument("month") {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            },
+            navArgument("currency") {
+                type = NavType.StringType
+                defaultValue = "RWF"
+            },
+        ),
+    ) { onBack -> CategoryScreen(onBack = onBack, onOpenTransaction = { screens.open(Routes.transaction(it)) }) }
+    screen(Routes.BINANCE) { onBack ->
+        BinanceScreen(
+            BinanceActions(
+                onBack = onBack,
+                onBuy = { screens.open(Routes.buyUsdt(it)) },
+                onAdd = { screens.open(Routes.addBinance(it?.name)) },
+                onOpenTransaction = { screens.open(Routes.transaction(it)) },
+                onConnect = { screens.open(Routes.BINANCE_CONNECT) },
+                onPickPayment = { screens.open(Routes.payForUsdt(it)) },
+            ),
+        )
+    }
+    screen(Routes.BINANCE_CONNECT) { onBack -> BinanceConnectScreen(onBack = onBack, onConnected = onBack) }
+    screen(
+        Routes.ADD_BINANCE,
+        listOf(
+            navArgument("type") {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            },
+        ),
+    ) { onBack -> AddBinanceScreen(onDone = onBack) }
+    screen(
+        Routes.BUY_USDT,
+        listOf(
+            navArgument("payment") {
+                type = NavType.LongType
+                defaultValue = -1L
+            },
+            navArgument("usdt") {
+                type = NavType.LongType
+                defaultValue = -1L
+            },
+        ),
+    ) { onBack -> BuyUsdtScreen(onDone = onBack) }
+    screen(Routes.SETTINGS) { onBack ->
+        SettingsScreen(
+            onBack = onBack,
+            onOpenReview = { screens.open(Routes.REVIEW) },
+            onOpenRules = { screens.open(Routes.RULES) },
+            onOpenSort = { screens.open(Routes.SORT) },
+            onOpenLoans = { screens.open(Routes.LOANS) },
+            onConnectBinance = { screens.open(Routes.BINANCE_CONNECT) },
+        )
+    }
+    screen(Routes.REVIEW) { onBack -> ReviewScreen(onBack = onBack) }
+    screen(Routes.SORT) { onBack -> SortScreen(onBack = onBack) }
+    screen(Routes.RULES) { onBack -> RulesScreen(onBack = onBack) }
+    screen(Routes.PLAN) { onBack ->
+        PlanScreen(
+            onBack = onBack,
+            onOpenCategory = { key, month -> screens.open(Routes.category(key, month)) },
+            onOpenSort = { screens.open(Routes.SORT) },
+            onOpenIndependence = { screens.open(Routes.independence(it)) },
+        )
+    }
+    screen(
+        Routes.INDEPENDENCE,
+        listOf(
+            navArgument("share") {
+                type = NavType.IntType
+                defaultValue = 0
+            },
+        ),
+    ) { onBack ->
+        IndependenceScreen(
+            onBack = onBack,
+            onOpenPlan = { screens.open(Routes.PLAN) },
+            onOpenSort = { screens.open(Routes.SORT) },
+        )
+    }
+    screen(Routes.LOANS) { onBack -> LoansScreen(onBack = onBack, onOpenTransaction = { screens.open(Routes.transaction(it)) }) }
+}
+
+/** Long enough for Home to finish coming in. */
+private const val HOME_FIRST_MS = 1_300L
+private const val QUIET_MS = 700L
+private const val BETWEEN_TABS_MS = 350L

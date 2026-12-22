@@ -3,19 +3,16 @@ package app.myfinance.ui.loans
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,13 +63,14 @@ import app.myfinance.ui.Format
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
-import app.myfinance.ui.components.CardGap
+import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.EmptyState
 import app.myfinance.ui.components.MiniStat
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SectionHeader
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -242,12 +240,11 @@ fun LoansContent(
         topBar = { AppTopBar("Loans", onBack = onBack, scrollBehavior = scroll) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize(),
+        ArrivingList(
+            ready = !state.loading,
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(CardGap),
         ) {
-            if (state.loading) return@LazyColumn
+            if (state.loading) return@ArrivingList
             if (state.open.isEmpty() && state.settled.isEmpty()) {
                 item("empty") {
                     EmptyState(
@@ -261,7 +258,7 @@ fun LoansContent(
                 item("lend-people") {
                     LendPeopleCard(state.lendPeople, onAdd = { addingPerson = true }, onRemove = onRemoveLendPerson, Modifier.padding(horizontal = ScreenPadding))
                 }
-                return@LazyColumn
+                return@ArrivingList
             }
             item("summary") {
                 AppCard(Modifier.padding(horizontal = ScreenPadding)) {
@@ -283,7 +280,7 @@ fun LoansContent(
             }
             if (state.open.isNotEmpty()) {
                 item("open-header") {
-                    SectionHeader("Still open", Modifier.padding(horizontal = ScreenPadding + 4.dp, vertical = 4.dp))
+                    SectionHeader("Still open", Modifier.animateItem().arrives().padding(horizontal = ScreenPadding + 4.dp, vertical = 4.dp))
                 }
                 items(state.open, key = { "open-" + it.key + it.currency }) { person ->
                     PersonCard(
@@ -293,13 +290,13 @@ fun LoansContent(
                         onOpenTransaction = onOpenTransaction,
                         onSettle = { settling = person },
                         onUndoSettlement = onUndoSettlement,
-                        modifier = Modifier.padding(horizontal = ScreenPadding),
+                        modifier = Modifier.animateItem().padding(horizontal = ScreenPadding),
                     )
                 }
             }
             if (state.settled.isNotEmpty()) {
                 item("settled-header") {
-                    SectionHeader("Paid back", Modifier.padding(horizontal = ScreenPadding + 4.dp, vertical = 4.dp))
+                    SectionHeader("Paid back", Modifier.animateItem().arrives().padding(horizontal = ScreenPadding + 4.dp, vertical = 4.dp))
                 }
                 items(state.settled, key = { "settled-" + it.key + it.currency }) { person ->
                     PersonCard(
@@ -309,7 +306,7 @@ fun LoansContent(
                         onOpenTransaction = onOpenTransaction,
                         onSettle = null,
                         onUndoSettlement = onUndoSettlement,
-                        modifier = Modifier.padding(horizontal = ScreenPadding),
+                        modifier = Modifier.animateItem().padding(horizontal = ScreenPadding),
                     )
                 }
             }

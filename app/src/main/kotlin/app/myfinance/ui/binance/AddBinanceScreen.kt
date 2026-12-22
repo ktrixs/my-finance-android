@@ -62,6 +62,7 @@ import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
+import app.myfinance.ui.components.ArrivingColumn
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.icons.AppIcons
@@ -231,9 +232,9 @@ fun AddBinanceContent(
         topBar = { AppTopBar("Binance entry", subtitle = "Something your balance should know", onBack = onBack) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        Column(
+        ArrivingColumn(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            gap = 12.dp,
         ) {
             AppCard {
                 Text("What happened", style = MaterialTheme.typography.titleMedium)

@@ -1,15 +1,12 @@
 package app.myfinance.ui.category
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -35,23 +32,23 @@ import app.myfinance.insights.BudgetState
 import app.myfinance.insights.Hue
 import app.myfinance.ui.budgets.BudgetEditorSheet
 import app.myfinance.ui.budgets.BudgetStateLabel
-import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
+import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.CardGap
 import app.myfinance.ui.components.CategoryAvatar
-import app.myfinance.ui.components.DayHeader
 import app.myfinance.ui.components.EmptyState
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.MONTH
 import app.myfinance.ui.components.Meter
 import app.myfinance.ui.components.MonthBars
 import app.myfinance.ui.components.PlaceRow
+import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SectionHeader
-import app.myfinance.ui.components.TransactionRow
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.roughMoneyText
+import app.myfinance.ui.components.transactionDays
 import app.myfinance.ui.icons.AppIcons
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -116,14 +113,16 @@ fun CategoryContent(
         topBar = { AppTopBar(category?.name ?: "", onBack = onBack, scrollBehavior = scroll, subtitle = state.month.format(MONTH)) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize(),
+        ArrivingList(
+            ready = !state.loading,
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(CardGap),
+            // The rows of a day touch each other, so the cards keep their own distance.
+            gap = 0.dp,
         ) {
-            if (category == null) return@LazyColumn
+            if (category == null) return@ArrivingList
+            val card = Modifier.padding(start = ScreenPadding, end = ScreenPadding, bottom = CardGap)
             item("header") {
-                AppCard(Modifier.padding(horizontal = ScreenPadding)) {
+                AppCard(card) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CategoryAvatar(category, size = 48.dp)
                         Spacer(Modifier.width(14.dp))
@@ -133,7 +132,7 @@ fun CategoryContent(
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            AmountText(state.totalMinor, state.currency, style = MaterialTheme.typography.headlineLarge, currencyScale = 0.55f)
+                            RollingAmount(state.totalMinor, state.currency, style = MaterialTheme.typography.headlineLarge, currencyScale = 0.55f)
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -155,7 +154,7 @@ fun CategoryContent(
             if (state.canBudget) {
                 item("budget") {
                     val budget = state.budget
-                    AppCard(Modifier.padding(horizontal = ScreenPadding), onClick = { editing = true }) {
+                    AppCard(card, onClick = { editing = true }) {
                         if (budget == null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 HueAvatar(AppIcons.PieChart, Hue.YELLOW, size = 40.dp)
@@ -200,7 +199,7 @@ fun CategoryContent(
             }
             if (state.places.isNotEmpty()) {
                 item("places") {
-                    AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 14.dp)) {
+                    AppCard(card, contentPadding = PaddingValues(vertical = 14.dp)) {
                         SectionHeader("Where you paid", Modifier.padding(horizontal = 20.dp))
                         Spacer(Modifier.height(4.dp))
                         state.places.take(5).forEach { PlaceRow(it, state.currency) }
@@ -212,14 +211,7 @@ fun CategoryContent(
                     EmptyState(AppIcons.ReceiptLong, "Nothing in ${state.month.format(MONTH)}", "Nothing went to ${category.name} this month.")
                 }
             }
-            state.days.forEach { day ->
-                item("h-${day.date}") { DayHeader(day.title, day.spentMinor, state.currency) }
-                item("d-${day.date}") {
-                    AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 6.dp)) {
-                        day.items.forEach { item -> TransactionRow(item, onClick = { onOpenTransaction(item.id) }) }
-                    }
-                }
-            }
+            transactionDays(state.days, state.currency, onOpenTransaction)
         }
     }
 

@@ -2,10 +2,8 @@ package app.myfinance.ui.activity
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,9 +18,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -30,15 +31,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.LedgerRepository
-import app.myfinance.ui.components.AppCard
+import app.myfinance.ui.Tab
 import app.myfinance.ui.components.AppTopBar
+import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.ChoicePill
-import app.myfinance.ui.components.DayHeader
 import app.myfinance.ui.components.EmptyState
 import app.myfinance.ui.components.ScreenPadding
-import app.myfinance.ui.components.TransactionRow
 import app.myfinance.ui.components.moneyText
+import app.myfinance.ui.components.transactionDays
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.motion.opensNext
+import app.myfinance.ui.rememberTabListState
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -115,6 +118,9 @@ fun ActivityContent(
     onAddBinance: () -> Unit = {},
 ) {
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
+    val list = rememberTabListState(Tab.ACTIVITY)
+    // The button is wide at the top and on the way back up, and makes room while you read down the list.
+    val wide by remember { derivedStateOf { list.firstVisibleItemIndex == 0 || list.lastScrolledBackward } }
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = { AppTopBar("Activity", scrollBehavior = scroll) },
@@ -124,6 +130,8 @@ fun ActivityContent(
                     onClick = onAddBinance,
                     icon = { Icon(AppIcons.CurrencyExchange, contentDescription = null) },
                     text = { Text("Binance") },
+                    expanded = wide,
+                    modifier = Modifier.opensNext(16.dp),
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 )
@@ -131,21 +139,22 @@ fun ActivityContent(
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize(),
+        ArrivingList(
+            ready = !state.loading,
+            list = list,
             contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 96.dp),
+            gap = 0.dp,
         ) {
             item("search") {
                 OutlinedTextField(
                     value = query,
                     onValueChange = onQuery,
-                    placeholder = { Text("Search payees, notes, amounts") },
+                    placeholder = { Text("Search payees, notes, amounts", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(AppIcons.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { onQuery("") }) { Icon(AppIcons.Close, contentDescription = "Clear search") }
-                        }
-                    },
+                    // Only when there is something to clear: an empty place for it would cut the hint short.
+                    trailingIcon = if (query.isEmpty()) null else ({
+                        IconButton(onClick = { onQuery("") }) { Icon(AppIcons.Close, contentDescription = "Clear search") }
+                    }),
                     singleLine = true,
                     shape = RoundedCornerShape(18.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -198,14 +207,7 @@ fun ActivityContent(
                     }
                 }
             }
-            state.days.forEach { day ->
-                item("h-${day.date}") { DayHeader(day.title, day.spentMinor, "RWF") }
-                item("d-${day.date}") {
-                    AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 6.dp)) {
-                        day.items.forEach { item -> TransactionRow(item, onClick = { onOpenTransaction(item.id) }) }
-                    }
-                }
-            }
+            transactionDays(state.days, "RWF", onOpenTransaction)
         }
     }
 }

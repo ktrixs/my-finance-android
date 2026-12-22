@@ -6,12 +6,10 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -60,27 +58,31 @@ import app.myfinance.insights.Hue
 import app.myfinance.insights.PlannedStatus
 import app.myfinance.insights.SalaryPlanner
 import app.myfinance.ui.Format
+import app.myfinance.ui.Tab
 import app.myfinance.ui.plan.PaymentStateLabel
 import app.myfinance.ui.plan.paymentCaption
-import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
-import app.myfinance.ui.components.CardGap
+import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.LocalHideAmounts
 import app.myfinance.ui.components.Meter
+import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SectionHeader
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.roughMoneyText
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.motion.arrives
+import app.myfinance.ui.rememberTabListState
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 import javax.inject.Inject
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -174,12 +176,12 @@ fun BudgetsContent(
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize(),
+        ArrivingList(
+            ready = summary != null,
+            list = rememberTabListState(Tab.BUDGETS),
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(CardGap),
         ) {
-            if (summary == null) return@LazyColumn
+            if (summary == null) return@ArrivingList
             item("plan") {
                 PlanCard(
                     state.salaryMinor,
@@ -222,7 +224,7 @@ fun BudgetsContent(
                 val monthly = state.overall?.limitMinor
                 SectionHeader(
                     "Category budgets",
-                    Modifier.padding(start = ScreenPadding + 4.dp, end = ScreenPadding, top = 8.dp),
+                    Modifier.arrives().padding(start = ScreenPadding + 4.dp, end = ScreenPadding, top = 8.dp),
                     // How the category budgets sit inside the monthly one, so the two never quietly disagree.
                     subtitle = when {
                         state.categories.isEmpty() -> "Limits for the categories you want to watch"
@@ -245,7 +247,7 @@ fun BudgetsContent(
             item("add") {
                 FilledTonalButton(
                     onClick = { picking = true },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding).height(52.dp),
+                    modifier = Modifier.fillMaxWidth().arrives().padding(horizontal = ScreenPadding).height(52.dp),
                 ) {
                     Icon(AppIcons.Add, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
@@ -434,12 +436,7 @@ private fun OverallCard(status: BudgetStatus, today: LocalDate, modifier: Modifi
         }
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.Bottom) {
-            AmountText(
-                if (status.leftMinor >= 0) status.leftMinor else -status.leftMinor,
-                "RWF",
-                style = MaterialTheme.typography.displaySmall,
-                currencyScale = 0.5f,
-            )
+            RollingAmount(abs(status.leftMinor), "RWF")
             Spacer(Modifier.width(8.dp))
             Text(
                 if (status.leftMinor >= 0) "left" else "over",
