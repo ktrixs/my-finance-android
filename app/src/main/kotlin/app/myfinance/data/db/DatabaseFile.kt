@@ -25,8 +25,17 @@ class DatabaseFile @Inject constructor(@ApplicationContext context: Context, pri
         return SupportOpenHelperFactory(DatabaseKey.forOpening(file, secrets))
     }
 
-    /** Makes the next start faster for a database made before v0.4.0; see [DatabaseKey.finish]. */
-    fun finishKey() = DatabaseKey.finish(file, secrets, ::opens)
+    /**
+     * Makes the next start faster for a database made before v0.4.0; see [DatabaseKey.finish]. If it fails, the
+     * passphrase goes on opening the database and the next start tries again.
+     */
+    fun finishKey() {
+        try {
+            DatabaseKey.finish(file, secrets, ::opens)
+        } catch (e: Exception) {
+            Log.w(TAG, "The finished key wasn't saved; keeping the passphrase", e)
+        }
+    }
 
     /** Whether [key] opens the database: whether its list of tables can be read. Nothing is written. */
     private fun opens(key: ByteArray): Boolean = try {
@@ -37,11 +46,12 @@ class DatabaseFile @Inject constructor(@ApplicationContext context: Context, pri
             db.rawQuery("SELECT count(*) FROM sqlite_master").use { it.moveToFirst() }
         }
     } catch (e: SQLiteException) {
-        Log.w("DatabaseFile", "The worked-out key doesn't open the database; keeping the passphrase", e)
+        Log.w(TAG, "The worked-out key doesn't open the database; keeping the passphrase", e)
         false
     }
 
     companion object {
         const val NAME = "myfinance.db"
+        private const val TAG = "DatabaseFile"
     }
 }

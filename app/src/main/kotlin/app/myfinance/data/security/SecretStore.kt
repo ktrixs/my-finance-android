@@ -3,8 +3,11 @@ package app.myfinance.data.security
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.system.Os
+import android.system.OsConstants
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.FileOutputStream
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -28,19 +31,30 @@ interface Secrets {
 class SecretStore @Inject constructor(@ApplicationContext context: Context) : Secrets {
     private val dir = File(context.noBackupFilesDir, "secrets").apply { mkdirs() }
 
+    /** Null when it was never saved, and when what is there can't be a secret: a file cut short or blank. */
     override fun get(name: String): ByteArray? {
         val file = File(dir, name)
         if (!file.isFile) return null
-        return decrypt(file.readBytes())
+        val blob = file.readBytes()
+        return if (blob.size < SMALLEST || blob[0].toInt() != IV_BYTES) null else decrypt(blob)
     }
 
+    /**
+     * On the disk for good when this returns. The database's key is kept here: a phone that loses power a moment
+     * later must find either the old value or the new one, not the empty file that Android may leave otherwise.
+     */
     override fun put(name: String, value: ByteArray) {
-        val file = File(dir, name)
         val tmp = File(dir, "$name.tmp")
-        tmp.writeBytes(encrypt(value))
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            tmp.renameTo(file)
+        FileOutputStream(tmp).use {
+            it.write(encrypt(value))
+            it.fd.sync()
+        }
+        Os.rename(tmp.path, File(dir, name).path)
+        val names = Os.open(dir.path, OsConstants.O_RDONLY, 0)
+        try {
+            Os.fsync(names)
+        } finally {
+            Os.close(names)
         }
     }
 
@@ -74,11 +88,10 @@ class SecretStore @Inject constructor(@ApplicationContext context: Context) : Se
     }
 
     private fun decrypt(blob: ByteArray): ByteArray {
-        val ivLength = blob[0].toInt()
-        val iv = blob.copyOfRange(1, 1 + ivLength)
+        val iv = blob.copyOfRange(1, 1 + IV_BYTES)
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-        return cipher.doFinal(blob, 1 + ivLength, blob.size - 1 - ivLength)
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(8 * TAG_BYTES, iv))
+        return cipher.doFinal(blob, 1 + IV_BYTES, blob.size - 1 - IV_BYTES)
     }
 
     companion object {
@@ -88,5 +101,10 @@ class SecretStore @Inject constructor(@ApplicationContext context: Context) : Se
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "myfinance_secrets"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
+
+        /** What the Keystore uses for this. A file is the first of these as one byte, the IV, then the secret and its tag. */
+        private const val IV_BYTES = 12
+        private const val TAG_BYTES = 16
+        private const val SMALLEST = 1 + IV_BYTES + TAG_BYTES
     }
 }

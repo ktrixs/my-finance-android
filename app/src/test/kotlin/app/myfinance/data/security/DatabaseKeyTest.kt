@@ -3,12 +3,14 @@ package app.myfinance.data.security
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import javax.crypto.AEADBadTagException
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
@@ -18,11 +20,13 @@ class DatabaseKeyTest {
 
     private val secrets = object : Secrets {
         val saved = mutableMapOf<String, ByteArray>()
+        val damaged = mutableSetOf<String>()
 
-        override fun get(name: String) = saved[name]
+        override fun get(name: String) = if (name in damaged) throw AEADBadTagException() else saved[name]
 
         override fun put(name: String, value: ByteArray) {
             saved[name] = value
+            damaged -= name
         }
     }
 
@@ -88,6 +92,31 @@ class DatabaseKeyTest {
         DatabaseKey.finish(file, secrets) { false }
         assertNull(secrets.get(DatabaseKey.KEY))
         assertArrayEquals(passphrase, DatabaseKey.forOpening(file, secrets))
+    }
+
+    @Test
+    fun `a finished key that got damaged is worked out again from the passphrase`() {
+        val file = database()
+        secrets.put(DatabaseKey.PASSPHRASE, passphrase)
+        DatabaseKey.finish(file, secrets) { true }
+        val key = DatabaseKey.forOpening(file, secrets)
+
+        secrets.damaged += DatabaseKey.KEY
+        assertArrayEquals(passphrase, DatabaseKey.forOpening(file, secrets))
+        DatabaseKey.finish(file, secrets) { true }
+        assertArrayEquals(key, DatabaseKey.forOpening(file, secrets))
+    }
+
+    @Test
+    fun `a damaged key that nothing else can replace is never written over`() {
+        val key = DatabaseKey.forOpening(File(folder.root, "none.db"), secrets)
+        secrets.damaged += DatabaseKey.KEY
+        val file = database()
+        assertThrows(AEADBadTagException::class.java) { DatabaseKey.forOpening(file, secrets) }
+        assertThrows(AEADBadTagException::class.java) { DatabaseKey.finish(file, secrets) { true } }
+
+        secrets.damaged.clear()
+        assertArrayEquals(key, DatabaseKey.forOpening(file, secrets))
     }
 
     @Test

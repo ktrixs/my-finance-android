@@ -2,6 +2,7 @@ package app.myfinance.data.security
 
 import java.io.DataInputStream
 import java.io.File
+import java.security.GeneralSecurityException
 import java.security.SecureRandom
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -20,7 +21,7 @@ import javax.crypto.spec.SecretKeySpec
 object DatabaseKey {
     /** The key to open the database at [file] with: the finished one, or the passphrase until that is known. */
     fun forOpening(file: File, secrets: Secrets): ByteArray {
-        secrets.get(KEY)?.let { return written(it) }
+        finished(secrets)?.let { return written(it) }
         if (file.length() > 0) secrets.get(PASSPHRASE)?.let { return it }
         val key = ByteArray(KEY_BYTES).also(SecureRandom()::nextBytes)
         secrets.put(KEY, key)
@@ -33,10 +34,18 @@ object DatabaseKey {
      * database; one that doesn't is not kept.
      */
     fun finish(file: File, secrets: Secrets, opens: (ByteArray) -> Boolean) {
-        if (secrets.get(KEY) != null) return
+        if (finished(secrets) != null) return
         val passphrase = secrets.get(PASSPHRASE) ?: return
         val key = stretch(passphrase, saltOf(file) ?: return)
         if (opens(written(key))) secrets.put(KEY, key)
+    }
+
+    /** The finished key. One that is damaged counts as none while there is a passphrase to work it out from again. */
+    private fun finished(secrets: Secrets): ByteArray? = try {
+        secrets.get(KEY)
+    } catch (e: GeneralSecurityException) {
+        if (secrets.get(PASSPHRASE) == null) throw e
+        null
     }
 
     /** The way SQLCipher wants a finished key written, so it doesn't take it for a passphrase. */
