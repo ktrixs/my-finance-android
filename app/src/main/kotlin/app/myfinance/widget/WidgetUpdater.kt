@@ -6,8 +6,10 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import android.os.Bundle
 import android.util.Log
 import android.util.SizeF
+import android.view.View
 import android.widget.RemoteViews
 import app.myfinance.MainActivity
 import app.myfinance.R
@@ -37,6 +39,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.roundToInt
 
 /**
  * Keeps the home screen widget current. New MoMo or I&M alerts, a Binance sync, leaving the app and the
@@ -91,7 +94,8 @@ class WidgetUpdater @Inject constructor(
             binance = withTimeoutOrNull(BINANCE_WAIT_MS) { binance.state.filterNotNull().first() },
             plan = PlanSettings(current.salaryMinor, current.savePercent),
         )
-        manager.updateAppWidget(ids, WidgetViews.build(context, WidgetContent.from(home, current.hideAmounts, LocalDateTime.now())))
+        val content = WidgetContent.from(home, current.hideAmounts, LocalDateTime.now())
+        ids.forEach { id -> manager.updateAppWidget(id, WidgetViews.build(context, content, manager.getAppWidgetOptions(id))) }
     }
 
     private companion object {
@@ -101,23 +105,48 @@ class WidgetUpdater @Inject constructor(
     }
 }
 
-/** The widget's views: the full card from about 4 × 2 cells, the total and today's figure when smaller. */
+/**
+ * The widget's views: [full] from about 4 × 2 ordinary cells, [medium] without the small notes where the cells
+ * are lower, and [small] with the total and today's figure. Each one is only used where all of it fits.
+ */
 object WidgetViews {
-    fun build(context: Context, content: WidgetContent): RemoteViews {
-        val full = full(context, content)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return full
-        return RemoteViews(mapOf(SizeF(SMALL_WIDTH_DP, SMALL_HEIGHT_DP) to small(context, content), SizeF(FULL_WIDTH_DP, FULL_HEIGHT_DP) to full))
+    /** Android 12 and later choose again as the widget is resized; before that, [options] say how big it is now. */
+    fun build(context: Context, content: WidgetContent, options: Bundle): RemoteViews {
+        val views = Layout.entries.associateWith { layout ->
+            when (layout) {
+                Layout.SMALL -> small(context, content)
+                Layout.MEDIUM -> medium(context, content)
+                Layout.FULL -> full(context, content)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return RemoteViews(views.mapKeys { (layout, _) -> layout.size(context) })
+        // Held upright, a widget is as narrow and as high as it gets.
+        val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+        val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+        return views.getValue(Layout.fitting(context, width, height))
     }
 
-    fun full(context: Context, content: WidgetContent) = RemoteViews(context.packageName, R.layout.widget_money).apply {
+    fun full(context: Context, content: WidgetContent) = card(context, content, notes = true)
+
+    fun medium(context: Context, content: WidgetContent) = card(context, content, notes = false)
+
+    /** Says all that the two cards differ in for both, because a launcher keeps the views it has when one takes the place of the other. */
+    private fun card(context: Context, content: WidgetContent, notes: Boolean) = RemoteViews(context.packageName, R.layout.widget_money).apply {
         setTextViewText(R.id.widget_time, content.time)
         setTextViewText(R.id.widget_total, content.total)
-        setTextViewText(R.id.widget_safe_label, content.safeLabel)
+        setTextViewText(R.id.widget_safe_label, if (notes) content.safeLabel else content.safeLabelAlone)
         setTextViewText(R.id.widget_safe_value, content.safeValue)
         setTextViewText(R.id.widget_safe_note, content.safeNote)
         setTextViewText(R.id.widget_spent_label, content.spentLabel)
         setTextViewText(R.id.widget_spent_value, content.spentValue)
         setTextViewText(R.id.widget_spent_note, content.spentNote)
+        val shown = if (notes) View.VISIBLE else View.GONE
+        setViewVisibility(R.id.widget_safe_note, shown)
+        setViewVisibility(R.id.widget_spent_note, shown)
+        val density = context.resources.displayMetrics.density
+        val side = (SIDE_DP * density).roundToInt()
+        val edge = ((if (notes) FULL_EDGE_DP else MEDIUM_EDGE_DP) * density).roundToInt()
+        setViewPadding(R.id.widget_root, side, edge, side, edge)
         setOnClickPendingIntent(R.id.widget_root, open(context))
     }
 
@@ -125,6 +154,28 @@ object WidgetViews {
         setTextViewText(R.id.widget_total, content.total)
         setTextViewText(R.id.widget_small_note, content.smallNote)
         setOnClickPendingIntent(R.id.widget_root, open(context))
+    }
+
+    /** The least room each layout needs: [space] for its gaps and the total, and [text], which grows with the phone's font size. */
+    enum class Layout(private val space: SizeF, private val text: SizeF) {
+        SMALL(space = SizeF(28f, 48f), text = SizeF(72f, 30f)),
+        MEDIUM(space = SizeF(82f, 78f), text = SizeF(148f, 53f)),
+        FULL(space = SizeF(82f, 88f), text = SizeF(148f, 69f));
+
+        fun size(context: Context): SizeF {
+            val fontScale = context.resources.configuration.fontScale
+            return SizeF(space.width + text.width * fontScale, space.height + text.height * fontScale)
+        }
+
+        companion object {
+            /** The largest layout that fits, or the smallest when none does. A launcher that doesn't say how big the widget is says 0. */
+            fun fitting(context: Context, widthDp: Int, heightDp: Int): Layout =
+                if (widthDp == 0 || heightDp == 0) {
+                    FULL
+                } else {
+                    entries.lastOrNull { it.size(context).let { size -> size.width <= widthDp && size.height <= heightDp } } ?: SMALL
+                }
+        }
     }
 
     private fun open(context: Context) = PendingIntent.getActivity(
@@ -135,10 +186,9 @@ object WidgetViews {
     )
 
     private const val REQUEST_OPEN = 100
-    private const val SMALL_WIDTH_DP = 100f
-    private const val SMALL_HEIGHT_DP = 40f
-    private const val FULL_WIDTH_DP = 230f
-    private const val FULL_HEIGHT_DP = 130f
+    private const val SIDE_DP = 16
+    private const val FULL_EDGE_DP = 14
+    private const val MEDIUM_EDGE_DP = 9
 }
 
 /** "Your money" on the home screen. */
@@ -149,7 +199,14 @@ class MoneyWidget : AppWidgetProvider() {
     @Inject @ApplicationScope
     lateinit var scope: CoroutineScope
 
-    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) = redraw()
+
+    /** Android 12 and later pick the layout for a new size by themselves. */
+    override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) redraw()
+    }
+
+    private fun redraw() {
         val pending = goAsync()
         scope.launch {
             try {

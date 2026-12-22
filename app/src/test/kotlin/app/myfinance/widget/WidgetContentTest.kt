@@ -34,6 +34,7 @@ class WidgetContentTest {
         assertEquals("54,200 RWF", content.safeValue)
         assertEquals("a day to 20 Jan", content.safeNote)
         assertEquals("54,200 RWF a day to 20 Jan", content.smallNote)
+        assertEquals("Safe to spend a day", content.safeLabelAlone)
         assertEquals("Spent in December", content.spentLabel)
         assertEquals("1,091,870 RWF", content.spentValue)
         assertEquals("118% more than Nov", content.spentNote)
@@ -57,6 +58,7 @@ class WidgetContentTest {
         assertEquals("Short before payday", short.safeLabel)
         assertEquals("135,000 RWF", short.safeValue)
         assertEquals("by 20 Jan", short.safeNote)
+        assertEquals("Short before payday", short.safeLabelAlone)
     }
 
     @Test

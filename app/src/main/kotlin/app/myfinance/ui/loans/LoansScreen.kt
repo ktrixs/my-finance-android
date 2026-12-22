@@ -421,6 +421,9 @@ private fun AddLendPersonDialog(choices: List<PersonChoiceUi>, onDismiss: () -> 
     )
 }
 
+/** " since 3 Dec". The no-break spaces keep it together when it has to go on a line of its own. */
+private fun since(date: LocalDate?): String = date?.let { " " + "since ${Format.dayMonth(it)}".replace(' ', '\u00A0') }.orEmpty()
+
 @Composable
 private fun PersonCard(
     person: LoanPersonUi,
@@ -443,8 +446,8 @@ private fun PersonCard(
                 Text(person.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
                     when {
-                        owesYou -> "Owes you" + (person.since?.let { " · since ${Format.dayMonth(it)}" } ?: "")
-                        person.balanceMinor < 0 -> "You owe" + (person.since?.let { " · since ${Format.dayMonth(it)}" } ?: "")
+                        owesYou -> "Owes you" + since(person.since)
+                        person.balanceMinor < 0 -> "You owe" + since(person.since)
                         else -> "All paid back · ${Format.dayMonth(person.lastDate)}"
                     },
                     style = MaterialTheme.typography.bodySmall,

@@ -1,7 +1,9 @@
 package app.myfinance.ui.settings
 
+import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -211,6 +213,12 @@ class DataViewModel @Inject constructor(
         }
     }
 
+    /** The phone's own app for choosing files is turned off or missing. */
+    fun noFileApp() {
+        forgetPassword()
+        _status.value = DataStatus.Failed("This phone has no app to choose files with. Turn its Files app on in the phone's settings, then try again.")
+    }
+
     private fun forgetPassword() {
         backupPassword?.fill(' ')
         backupPassword = null
@@ -243,8 +251,8 @@ fun YourDataSection(viewModel: DataViewModel = hiltViewModel()) {
         lastBackupMs = lastBackupMs,
         status = status,
         onBackUp = { askingBackupPassword = true },
-        onRestore = { openBackup.launch(arrayOf("*/*")) },
-        onExport = { saveCsv.launch("my-finance-transactions-$today.csv") },
+        onRestore = { openBackup.launchOr(viewModel::noFileApp, arrayOf("*/*")) },
+        onExport = { saveCsv.launchOr(viewModel::noFileApp, "my-finance-transactions-$today.csv") },
         enabled = !working,
     )
 
@@ -254,7 +262,7 @@ fun YourDataSection(viewModel: DataViewModel = hiltViewModel()) {
             onChosen = { password ->
                 askingBackupPassword = false
                 viewModel.setBackupPassword(password)
-                saveBackup.launch("my-finance-backup-$today.mfbackup")
+                saveBackup.launchOr(viewModel::noFileApp, "my-finance-backup-$today.mfbackup")
             },
         )
     }
@@ -263,6 +271,12 @@ fun YourDataSection(viewModel: DataViewModel = hiltViewModel()) {
         is RestoreStep.Confirm -> RestoreConfirmDialog(step.preview, onRestore = viewModel::confirmRestore, onDismiss = viewModel::cancelRestore)
         RestoreStep.None -> Unit
     }
+}
+
+private fun <I> ActivityResultLauncher<I>.launchOr(missing: () -> Unit, input: I) = try {
+    launch(input)
+} catch (e: ActivityNotFoundException) {
+    missing()
 }
 
 /** The card itself, without the file pickers, so screenshots can show it. */

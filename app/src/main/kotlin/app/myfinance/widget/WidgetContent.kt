@@ -23,7 +23,11 @@ data class WidgetContent(
     /** The one line under the total on the small widget: "54,200 RWF a day to 20 Jan". */
     val smallNote: String get() = if (safeValue == "—") safeNote else "$safeValue $safeNote"
 
+    /** [safeLabel] for where [safeNote] doesn't fit: the figure is still for one day. */
+    val safeLabelAlone: String get() = if (safeLabel == SAFE) "$SAFE a day" else safeLabel
+
     companion object {
+        private const val SAFE = "Safe to spend"
         private const val CURRENCY = "RWF"
         private const val HIDDEN = "••••••"
         private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
@@ -50,7 +54,7 @@ data class WidgetContent(
             return WidgetContent(
                 time = now.format(TIME),
                 total = home.totalMinor?.let(money) ?: "—",
-                safeLabel = if (safe != null && safe.shortMinor > 0) "Short before payday" else "Safe to spend",
+                safeLabel = if (safe != null && safe.shortMinor > 0) "Short before payday" else SAFE,
                 safeValue = when {
                     safe == null -> "—"
                     safe.shortMinor > 0 -> money(safe.shortMinor)
