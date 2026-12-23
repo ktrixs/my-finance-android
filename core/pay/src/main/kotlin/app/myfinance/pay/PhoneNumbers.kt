@@ -45,10 +45,11 @@ object PhoneNumbers {
      * Whether a number as MoMo shows it can be [local]. MoMo often masks all but the end ("*********996"), or
      * everything but the start ("2507XXXXXXXX"), which says nothing: null then.
      */
-    fun matches(shown: String?, local: String): Boolean? {
-        val end = shown?.trimEnd()?.takeLastWhile { it in DIGITS }?.takeLast(LENGTH - 1).orEmpty()
-        return if (end.length < TELLING) null else local.endsWith(end)
-    }
+    fun matches(shown: String?, local: String): Boolean? = visibleEnd(shown)?.let(local::endsWith)
+
+    /** The digits MoMo leaves at the end of a masked number: "*********996" gives "996". Null when they are too few to tell. */
+    fun visibleEnd(shown: String?): String? =
+        shown?.trimEnd()?.takeLastWhile { it in DIGITS }?.takeLast(LENGTH - 1)?.takeIf { it.length >= TELLING }
 
     private const val COUNTRY = "250"
 

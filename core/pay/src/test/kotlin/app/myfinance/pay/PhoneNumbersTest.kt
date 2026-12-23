@@ -39,6 +39,15 @@ class PhoneNumbersTest {
     }
 
     @Test
+    fun `reads the end MoMo leaves of a masked number`() {
+        assertEquals("996", PhoneNumbers.visibleEnd("*********996"))
+        assertEquals("780000001", PhoneNumbers.visibleEnd("250780000001"), "without the country, of a number that isn't masked")
+        assertNull(PhoneNumbers.visibleEnd("2507XXXXXXXX"))
+        assertNull(PhoneNumbers.visibleEnd("***********6"), "a tenth of all numbers end in 6")
+        assertNull(PhoneNumbers.visibleEnd(null))
+    }
+
+    @Test
     fun `compares with a number MoMo masked`() {
         assertEquals(true, PhoneNumbers.matches("250780000001", "0780000001"))
         assertEquals(true, PhoneNumbers.matches("*********001", "0780000001"))

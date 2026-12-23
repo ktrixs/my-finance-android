@@ -52,6 +52,8 @@ data class KnownPayee(
     val lastAt: LocalDateTime? = null,
     /** What you paid them last, newest first, each amount once. */
     val lastAmounts: List<Long> = emptyList(),
+    /** Where [digits] is missing: how their number ends, which MoMo's messages still show. */
+    val numberEnd: String? = null,
 ) {
     /** What to call them: your name for them, else MoMo's, else the number or code itself. */
     val name: String get() = given ?: momoName?.let(::display) ?: unnamed()
@@ -114,6 +116,19 @@ object KnownPayees {
     fun accounts(saved: List<SavedPayee>): List<KnownPayee> =
         saved.filter { it.kind == PayeeKind.BANK }.map { payee(PayeeKind.BANK, Group(it.digits, it)) }.sortedByDescending { it.lastAt }
 
+    /**
+     * Who of [known] got [t], to pay them again. By the number or code the message shows, and otherwise by the name
+     * when only one of them has it.
+     */
+    fun whoGot(t: Txn, known: List<KnownPayee>): KnownPayee? {
+        val kind = PaymentMatch.routesOf(t).firstOrNull()?.to ?: return null
+        val alike = known.filter { it.kind == kind }
+        val digits = if (kind == PayeeKind.NUMBER) PhoneNumbers.local(t.counterpartyPhone) else t.counterparty?.let(ShopNames::codeIn)
+        alike.firstOrNull { digits != null && it.digits == digits }?.let { return it }
+        val name = t.counterparty?.let(MatchKeys::normalize)?.takeIf { it.isNotEmpty() } ?: return null
+        return alike.filter { it.momoName?.let(MatchKeys::normalize) == name }.singleOrNull()
+    }
+
     /** The network a payment to a person went to; null for a payment to anything but a person's number. */
     private fun networkOf(t: Txn): Network? = when (PaymentMatch.routesOf(t).singleOrNull()) {
         PayRoute.MOMO_NUMBER -> Network.MTN
@@ -158,7 +173,8 @@ object KnownPayees {
             (known ?: unnumbered.getOrPut(name) { Group(null) }).payments += t
         }
         return (byDigits.values + unnumbered.values).map { payee(kind, it) }.sortedWith(
-            compareByDescending<KnownPayee> { it.savedId != null || it.times >= REGULAR }.thenByDescending { it.lastAt },
+            // Of the regular ones, those with nothing left to type first.
+            compareByDescending<KnownPayee> { it.savedId != null || it.times >= REGULAR }.thenByDescending { it.digits != null }.thenByDescending { it.lastAt },
         )
     }
 
@@ -174,6 +190,7 @@ object KnownPayees {
             times = payments.size,
             lastAt = listOfNotNull(payments.firstOrNull()?.at, group.saved?.lastUsedAt).maxOrNull(),
             lastAmounts = payments.map { it.amountMinor }.distinct().take(AMOUNTS),
+            numberEnd = if (group.digits != null) null else payments.firstNotNullOfOrNull { PhoneNumbers.visibleEnd(it.counterpartyPhone) },
         )
     }
 }

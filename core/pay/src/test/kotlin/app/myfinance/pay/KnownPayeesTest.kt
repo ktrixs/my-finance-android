@@ -49,6 +49,53 @@ class KnownPayeesTest {
     }
 
     @Test
+    fun `offers the regular ones you can pay at once before those whose number is missing`() {
+        val people = KnownPayees.people(
+            categorized(
+                toPerson("GRACE INGABIRE", 7_000, NOW.minusDays(1), phone = "2507XXXXXXXX"),
+                toPerson("GRACE INGABIRE", 6_000, NOW.minusDays(2), phone = "2507XXXXXXXX"),
+                toPerson("ALINE UWASE", 10_000, NOW.minusDays(40), phone = "250780000001"),
+                toPerson("ALINE UWASE", 10_000, NOW.minusDays(41), phone = "250780000001"),
+                toPerson("SILAS SIBOMANA", 1_500, NOW.minusHours(2), phone = "250780000002"),
+            ),
+            listOf(person(1, "0720000003", "Sandrine")),
+        )
+        assertEquals(listOf("Aline Uwase", "Sandrine", "Grace Ingabire", "Silas Sibomana"), people.map { it.name })
+    }
+
+    @Test
+    fun `keeps how a missing number ends, where the messages show it`() {
+        val people = KnownPayees.people(
+            categorized(
+                toPerson("ALINE UWASE", 10_000, NOW.minusDays(5), phone = "2507XXXXXXXX"),
+                toPerson("ALINE UWASE", 4_000, NOW.minusDays(6), phone = "*********996"),
+                toPerson("GRACE INGABIRE", 4_000, NOW.minusDays(7), phone = "250780000001"),
+                toPerson("SILAS SIBOMANA", 4_000, NOW.minusDays(8)),
+            ),
+            emptyList(),
+        ).associate { it.momoName to it.numberEnd }
+        assertEquals(mapOf("ALINE UWASE" to "996", "GRACE INGABIRE" to null, "SILAS SIBOMANA" to null), people)
+    }
+
+    @Test
+    fun `finds who got a payment, to pay them again`() {
+        val aline = KnownPayee(PayeeKind.NUMBER, "0780000001", "My sister", "ALINE UWASE")
+        val grace = KnownPayee(PayeeKind.NUMBER, null, momoName = "GRACE INGABIRE", numberEnd = "996")
+        val market = KnownPayee(PayeeKind.SHOP, "05234", momoName = "HILLVIEW MARKET 05234")
+        val known = listOf(aline, grace, market)
+        assertEquals(aline, KnownPayees.whoGot(toPerson("Aline U.", 5_000, phone = "250780000001"), known), "by the number, whatever the name")
+        assertEquals(aline, KnownPayees.whoGot(toPerson("ALINE UWASE", 5_000, phone = "2507XXXXXXXX"), known), "by the name when the number is masked")
+        assertEquals(grace, KnownPayees.whoGot(toPerson("GRACE INGABIRE", 5_000, phone = "*********996"), known))
+        assertEquals(market, KnownPayees.whoGot(toShop("HILLVIEW MARKET 05234", 5_000), known))
+        assertNull(KnownPayees.whoGot(toPerson("SILAS SIBOMANA", 5_000), known))
+        assertNull(KnownPayees.whoGot(toPerson("HILLVIEW MARKET 05234", 5_000), known), "a shop isn't a person")
+        assertNull(
+            KnownPayees.whoGot(toPerson("ALINE UWASE", 5_000), known + aline.copy(digits = "0780000002")),
+            "two people have that name",
+        )
+    }
+
+    @Test
     fun `never guesses between two people with the same name`() {
         val people = KnownPayees.people(
             categorized(
