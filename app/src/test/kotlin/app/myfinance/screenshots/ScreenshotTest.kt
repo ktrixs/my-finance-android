@@ -56,6 +56,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithText
@@ -678,9 +679,10 @@ class ScreenshotTest {
 
     @Test fun payMyBankFirst() = shoot("16-pay-bank-first") { Paying(PayForm(PayeeKind.BANK), data.payData(saved = emptyList())) }
 
-    private fun startedPayment(status: PaymentStatus, paid: StartedUi.Paid? = null) = StartedUi(
+    private fun startedPayment(status: PaymentStatus, paid: StartedUi.Paid? = null, minutesAgo: Int = 0) = StartedUi(
         id = 1, status = status, kind = PayeeKind.NUMBER, name = "Aline", to = "0780 000 001", nameAtMtn = "Aline Uwase", amountMinor = 5_000,
-        digits = "0780000001", code = "*182*1*1*0780000001*5000#", menuCode = "*182*1*1#", startedAt = System.currentTimeMillis(), paid = paid,
+        digits = "0780000001", code = "*182*1*1*0780000001*5000#", menuCode = "*182*1*1#",
+        startedAt = System.currentTimeMillis() - minutesAgo * 60_000L, paid = paid,
     )
 
     private val paidInFull = StartedUi.Paid(txId = 1, feeMinor = 100, balanceMinor = 597_200, name = "Aline Uwase", category = Categories.SENT_PEOPLE)
@@ -688,6 +690,22 @@ class ScreenshotTest {
     @Test fun payWaiting() = still("16-pay-waiting") { StartedContent(startedPayment(PaymentStatus.WAITING), Opened.DIALLED) }
 
     @Test fun payWaitingDark() = still("16-pay-waiting-dark", dark = true) { StartedContent(startedPayment(PaymentStatus.WAITING), Opened.DIALLED) }
+
+    /** No message for minutes: what may have happened is in sight, instead of steps that are over. */
+    @Test fun payLate() {
+        still("16-pay-late") { StartedContent(startedPayment(PaymentStatus.WAITING, minutesAgo = 3), Opened.DIALLED) }
+        compose.onNodeWithText("Nothing from MoMo yet").assertIsDisplayed()
+        compose.onNodeWithText("Open MTN's menu").assertIsDisplayed()
+        compose.onNodeWithText("Check the name MTN shows").assertDoesNotExist()
+    }
+
+    /** A code for another phone has to stay readable, however long it takes. */
+    @Test fun payNowhereLate() {
+        still("16-pay-nowhere") { StartedContent(startedPayment(PaymentStatus.WAITING, minutesAgo = 3), Opened.NOWHERE) }
+        compose.onNodeWithText("*182*1*1*0780000001*5000#").assertIsDisplayed()
+        compose.onNodeWithText("Nothing from MoMo yet").assertDoesNotExist()
+        compose.onNodeWithText("Open MTN's menu").assertDoesNotExist()
+    }
 
     @Test fun payByMenu() = still("16-pay-by-menu") { StartedContent(startedPayment(PaymentStatus.WAITING), Opened.DIALLED, byMenu = true) }
 

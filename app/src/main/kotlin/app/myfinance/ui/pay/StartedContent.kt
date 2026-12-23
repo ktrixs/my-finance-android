@@ -144,14 +144,18 @@ fun StartedContent(
                                 onAction = actions.onOpenSettings,
                                 icon = AppIcons.Notifications,
                             )
-                        } else if (isLate(shown)) {
+                        }
+                        // By then the steps are behind you, one way or the other, and what to do next has to be in sight.
+                        // A code to dial on another phone stays: MoMo's message comes there too.
+                        if (isLate(shown) && momoReadable && opened != Opened.NOWHERE) {
                             Note(
                                 "Nothing from MoMo yet",
                                 "If you paid, its message can take a while. You can leave this page: the payment is recorded when the message comes.",
                                 AppIcons.Schedule,
                             )
+                        } else {
+                            StepsCard(shown, opened, byMenu)
                         }
-                        StepsCard(shown, opened, byMenu)
                         if (byMenu) {
                             Note("Did MTN refuse it here too?", PayText.refusedInMenu(shown.kind), AppIcons.Info)
                         } else if (opened != Opened.NOWHERE) {
