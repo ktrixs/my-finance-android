@@ -38,6 +38,7 @@ import app.myfinance.insights.PlannedStatus
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.HueAvatar
+import app.myfinance.ui.components.ThousandsSeparators
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.theme.AppTheme

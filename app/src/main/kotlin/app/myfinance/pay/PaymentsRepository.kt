@@ -51,6 +51,9 @@ class PaymentsRepository @Inject constructor(
     /** Everyone you paid from the app, and your own bank accounts. */
     val saved: Flow<List<SavedPayee>> = payees.observeAll().distinctUntilChanged().map { list -> list.map(::toSaved) }
 
+    /** Payments whose code was opened and that MoMo has said nothing about, the last one first. */
+    val waiting: Flow<List<StartedPaymentEntity>> = started.observeWaiting().distinctUntilChanged()
+
     fun observe(id: Long): Flow<StartedPaymentEntity?> = started.observe(id)
 
     /** Remembers a payment just before its code is opened. Returns its id. */

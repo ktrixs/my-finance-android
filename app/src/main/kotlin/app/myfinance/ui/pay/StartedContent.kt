@@ -1,0 +1,401 @@
+package app.myfinance.ui.pay
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
+import app.myfinance.data.db.PaymentStatus
+import app.myfinance.pay.Opened
+import app.myfinance.pay.PayeeKind
+import app.myfinance.ui.components.AppCard
+import app.myfinance.ui.components.AppTopBar
+import app.myfinance.ui.components.CardGap
+import app.myfinance.ui.components.NoticeCard
+import app.myfinance.ui.components.ScreenPadding
+import app.myfinance.ui.components.moneyText
+import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.motion.Motion
+import app.myfinance.ui.theme.AppTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** What you can do about a payment whose code was opened. */
+data class StartedActions(
+    val onBack: () -> Unit = {},
+    val onOpenAgain: () -> Unit = {},
+    val onNotPaid: () -> Unit = {},
+    val onOpenTransaction: (Long) -> Unit = {},
+    val onOpenSettings: () -> Unit = {},
+    val onAllowCalls: () -> Unit = {},
+)
+
+/** A payment on its way: what to do in MTN's window, and then what MoMo's message says about it. */
+@Composable
+fun StartedContent(
+    payment: StartedUi,
+    opened: Opened? = null,
+    momoReadable: Boolean = true,
+    opensByItself: Boolean = true,
+    actions: StartedActions = StartedActions(),
+) {
+    val haptics = LocalHapticFeedback.current
+    var felt by rememberSaveable { mutableStateOf(payment.status) }
+    LaunchedEffect(payment.status) {
+        if (payment.status == felt) return@LaunchedEffect
+        felt = payment.status
+        when (payment.status) {
+            PaymentStatus.PAID -> haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            PaymentStatus.FAILED -> haptics.performHapticFeedback(HapticFeedbackType.Reject)
+            else -> Unit
+        }
+    }
+    Scaffold(
+        topBar = { AppTopBar("Pay", onBack = actions.onBack) },
+        bottomBar = { StartedBar(payment, opened, actions) },
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { padding ->
+        AnimatedContent(
+            targetState = payment,
+            contentKey = { it.status },
+            transitionSpec = { fadeIn(tween(260, delayMillis = 80)) togetherWith fadeOut(tween(100)) },
+            label = "status",
+            modifier = Modifier.fillMaxSize().padding(padding),
+        ) { shown ->
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(CardGap),
+            ) {
+                Headline(shown, opened)
+                when (shown.status) {
+                    PaymentStatus.PAID -> PaidCard(shown)
+                    PaymentStatus.FAILED -> FailedCard(shown)
+                    else -> {
+                        if (!momoReadable) {
+                            NoticeCard(
+                                title = "The app can't read MoMo's messages yet",
+                                text = "So it won't know that you paid, and the payment won't be in your lists.",
+                                action = "Open settings",
+                                onAction = actions.onOpenSettings,
+                                icon = AppIcons.Notifications,
+                            )
+                        } else if (isLate(shown)) {
+                            LateNotice()
+                        }
+                        StepsCard(shown, opened)
+                        if (opened == Opened.IN_DIALER && !opensByItself) {
+                            TextButton(onClick = actions.onAllowCalls) { Text("Skip the dialer next time") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** How it stands, how much and to whom. */
+@Composable
+private fun Headline(payment: StartedUi, opened: Opened?) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        when (payment.status) {
+            PaymentStatus.PAID -> DoneMark()
+            PaymentStatus.FAILED -> StillMark { Icon(AppIcons.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(36.dp)) }
+            else -> WaitingMark()
+        }
+        Text(
+            when (payment.status) {
+                PaymentStatus.PAID -> if (payment.kind == PayeeKind.BANK) "Moved" else "Paid"
+                PaymentStatus.FAILED -> "It didn't go through"
+                else -> when (opened) {
+                    Opened.IN_DIALER -> "Tap call in your dialer"
+                    Opened.NOWHERE -> "Dial this code"
+                    else -> "Finish in MTN's window"
+                }
+            },
+            style = MaterialTheme.typography.titleLarge,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics {
+                heading()
+                liveRegion = LiveRegionMode.Polite
+            },
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(PayText.money(payment.amountMinor), style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(2.dp))
+        Text("to ${payment.name}", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        payment.to?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = muted) }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** What to do in MTN's window, one thing after the other. */
+@Composable
+private fun StepsCard(payment: StartedUi, opened: Opened?) {
+    AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (opened == Opened.NOWHERE) {
+                SelectionContainer { Text(payment.code, style = MaterialTheme.typography.titleLarge) }
+                Text(
+                    "This device can't open it. Dial it on the phone with your MTN SIM.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            val steps = PayText.steps(payment, opened)
+            steps.forEachIndexed { i, step -> Step(i + 1, step) }
+            if (opened != Opened.NOWHERE) {
+                SelectionContainer {
+                    Text("The code: ${payment.code}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Step(number: Int, step: PayText.Step) {
+    Row {
+        Box(Modifier.size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
+            Text("$number", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(step.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(step.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Nothing has come for a while, which can be fine. */
+@Composable
+private fun LateNotice() {
+    val tint = MaterialTheme.colorScheme.tertiary
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(tint.copy(alpha = 0.10f)).padding(16.dp)) {
+        Icon(AppIcons.Schedule, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text("Nothing from MoMo yet", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "If you paid, its message can take a while. You can leave this page: the payment is recorded when the message comes.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** MoMo's message in short. */
+@Composable
+private fun PaidCard(payment: StartedUi) {
+    val paid = payment.paid ?: return
+    AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 12.dp)) {
+        // Who really got it, when the app calls them something else.
+        paid.name?.takeIf { !it.equals(payment.name, ignoreCase = true) }?.let { CostLine("Name on MoMo", it) }
+        CostLine("Fee", if (paid.feeMinor == 0L) "None" else PayText.money(paid.feeMinor))
+        paid.balanceMinor?.let { CostLine("Left on MoMo", moneyText(it, "RWF")) }
+        if (payment.kind == PayeeKind.BANK) {
+            CostLine("Spending", "Not counted, it's your own money")
+        } else {
+            paid.category?.let { CostLine("Filed under", it.name) }
+        }
+    }
+}
+
+@Composable
+private fun FailedCard(payment: StartedUi) {
+    AppCard(Modifier.fillMaxWidth()) {
+        Text("MoMo says this payment failed", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Nothing should have left your MoMo. Before you try again, check the ${PayText.digitsWord(payment.kind)} and that you have enough for the amount and its fee.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** What to do next, in reach of a thumb. */
+@Composable
+private fun StartedBar(payment: StartedUi, opened: Opened?, actions: StartedActions) {
+    Column(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).navigationBarsPadding()
+            .padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val wide = Modifier.fillMaxWidth().height(54.dp)
+        val shape = RoundedCornerShape(18.dp)
+        when (payment.status) {
+            PaymentStatus.PAID -> {
+                Button(onClick = actions.onBack, shape = shape, modifier = wide) { Text("Done", style = MaterialTheme.typography.titleMedium) }
+                payment.paid?.let { paid -> TextButton(onClick = { actions.onOpenTransaction(paid.txId) }) { Text("Open the payment") } }
+            }
+            PaymentStatus.FAILED -> {
+                Button(onClick = actions.onOpenAgain, shape = shape, modifier = wide) { Text("Try again", style = MaterialTheme.typography.titleMedium) }
+                TextButton(onClick = actions.onNotPaid) { Text("Change something") }
+            }
+            else -> {
+                if (opened != Opened.NOWHERE) {
+                    Text(
+                        "Only if MTN's window closed before you typed your PIN:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                    OutlinedButton(onClick = actions.onOpenAgain, shape = shape, modifier = wide) {
+                        Text("Open the code again", style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+                TextButton(onClick = actions.onNotPaid) { Text("I didn't pay") }
+            }
+        }
+    }
+}
+
+/** Whether MoMo's message is taking longer than it usually does. Starts over when the code is opened again. */
+@Composable
+private fun isLate(payment: StartedUi): Boolean {
+    val late by produceState(false, payment.startedAt) {
+        value = false
+        delay((payment.startedAt + LATE_MS - System.currentTimeMillis()).coerceAtLeast(0))
+        value = true
+    }
+    return late
+}
+
+/** Rings that go out from the phone for as long as the app waits. They stand still in screenshots. */
+@Composable
+private fun WaitingMark() {
+    val color = MaterialTheme.colorScheme.primary
+    val going: State<Float>? = if (LocalInspectionMode.current) {
+        null
+    } else {
+        rememberInfiniteTransition(label = "waiting").animateFloat(0f, 1f, infiniteRepeatable(tween(2_600, easing = LinearEasing)), label = "ring")
+    }
+    Box(
+        Modifier.size(MARK_ROOM).drawBehind {
+            repeat(RINGS) { i ->
+                val out = ((going?.value ?: 0.35f) + i / RINGS.toFloat()) % 1f
+                val radius = lerp(MARK.toPx() / 2, size.minDimension / 2 - 2.dp.toPx(), out)
+                drawCircle(color, radius, alpha = 0.35f * (1f - out), style = Stroke(2.dp.toPx()))
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(MARK).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+            Icon(AppIcons.Smartphone, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(34.dp))
+        }
+    }
+}
+
+/** A tick that draws itself. */
+@Composable
+private fun DoneMark() {
+    val still = LocalInspectionMode.current
+    val circle = remember { Animatable(if (still) 1f else 0.6f) }
+    val tick = remember { Animatable(if (still) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        launch { circle.animateTo(1f, Motion.lively()) }
+        delay(TICK_AFTER_MS)
+        tick.animateTo(1f, tween(380, easing = Motion.Landing))
+    }
+    val color = AppTheme.colors.good
+    Box(Modifier.size(MARK_ROOM), contentAlignment = Alignment.Center) {
+        Canvas(
+            Modifier.size(MARK).graphicsLayer {
+                scaleX = circle.value
+                scaleY = circle.value
+            },
+        ) {
+            drawCircle(color)
+            val start = Offset(size.width * 0.29f, size.height * 0.52f)
+            val low = Offset(size.width * 0.44f, size.height * 0.66f)
+            val end = Offset(size.width * 0.72f, size.height * 0.37f)
+            val width = size.width * 0.075f
+            // The short stroke takes the first third of the way.
+            val down = (tick.value * 3).coerceAtMost(1f)
+            val up = ((tick.value - 1 / 3f) * 1.5f).coerceIn(0f, 1f)
+            if (down > 0f) drawLine(Color.White, start, along(start, low, down), width, StrokeCap.Round)
+            if (up > 0f) drawLine(Color.White, low, along(low, end, up), width, StrokeCap.Round)
+        }
+    }
+}
+
+private fun along(from: Offset, to: Offset, t: Float) = Offset(lerp(from.x, to.x, t), lerp(from.y, to.y, t))
+
+@Composable
+private fun StillMark(content: @Composable () -> Unit) {
+    Box(Modifier.size(MARK_ROOM), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(MARK).clip(CircleShape).background(AppTheme.colors.critical), contentAlignment = Alignment.Center) { content() }
+    }
+}
+
+private val MARK = 72.dp
+private val MARK_ROOM = 148.dp
+private const val RINGS = 3
+private const val TICK_AFTER_MS = 140L
+
+/** MoMo's message usually comes within seconds. */
+private const val LATE_MS = 2 * 60_000L

@@ -1,0 +1,247 @@
+package app.myfinance.ui.pay
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.myfinance.data.AnalyticsRepository
+import app.myfinance.data.LedgerRepository
+import app.myfinance.data.db.PaymentStatus
+import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.pay.BankAccounts
+import app.myfinance.pay.CodeOpener
+import app.myfinance.pay.KnownPayee
+import app.myfinance.pay.MtnCodes
+import app.myfinance.pay.Network
+import app.myfinance.pay.Opened
+import app.myfinance.pay.PayeeKind
+import app.myfinance.pay.PaymentsRepository
+import app.myfinance.pay.PhoneNumbers
+import app.myfinance.pay.Sim
+import app.myfinance.sms.SmsFeature
+import app.myfinance.ui.home.PlanSettings
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+
+/**
+ * Fills in a payment, opens MTN's code for it and follows what becomes of it. The payment itself is made in MTN's
+ * window, with your PIN; this side only learns of it from MoMo's message.
+ */
+@HiltViewModel
+class PayViewModel @Inject constructor(
+    private val savedState: SavedStateHandle,
+    private val analytics: AnalyticsRepository,
+    ledger: LedgerRepository,
+    private val payments: PaymentsRepository,
+    private val settings: SettingsRepository,
+    private val opener: CodeOpener,
+    val sms: SmsFeature,
+) : ViewModel() {
+    /** What you typed is kept here as it is, so no letter gets lost on its way round through [state]. */
+    var form by mutableStateOf(PayForm(PayeeKind.entries.firstOrNull { it.name == savedState.get<String>("kind") } ?: PayeeKind.NUMBER))
+        private set
+
+    /** Where the last code went, for what to do next. Not known after Android closed the app meanwhile. */
+    var opened by mutableStateOf<Opened?>(null)
+        private set
+
+    /** Something that went wrong with a contact, in words; null once you go on. */
+    var contactProblem by mutableStateOf<String?>(null)
+        private set
+
+    /** On its way to MTN's window: a second tap must not start a second payment. */
+    private var opening = false
+
+    private val data: StateFlow<PayData?> = combine(
+        combine(analytics.ledger.filterNotNull(), ledger.walletSummaries, ::Pair),
+        analytics.rules,
+        combine(payments.saved, payments.waiting, ::Pair),
+        settings.settings,
+    ) { (book, summaries), rules, (saved, waiting), s ->
+        PayData(summaries, book, rules, s.categorizerSettings(), saved, waiting, PlanSettings(s.salaryMinor, s.savePercent))
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val state: StateFlow<PayUiState> = combine(snapshotFlow { form }, data.filterNotNull(), ::Pair)
+        .conflate()
+        .map { (form, data) -> build(form, data) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PayUiState(kind = form.kind))
+
+    /** The payment whose code was opened, until you are done with it. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val started: StateFlow<StartedUi?> = savedState.getStateFlow(STARTED, NONE)
+        .flatMapLatest { id ->
+            if (id == NONE) flowOf(null) else combine(payments.observe(id), analytics.ledger) { payment, book ->
+                payment?.takeIf { it.status != PaymentStatus.DROPPED }?.let { StartedUi.of(it, book) }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val sim: Sim get() = opener.sim
+
+    init {
+        // Paying someone again, or paying a loan back: filled in from it, unless you were quicker.
+        val again = savedState.get<Long>("tx")?.takeIf { it > 0 }
+        val loan = savedState.get<String>("loan")
+        if (again != null || loan != null) {
+            val empty = form
+            viewModelScope.launch {
+                val known = data.filterNotNull().first()
+                val filled = when {
+                    again != null -> known.ledger.rows.firstOrNull { it.id == again }?.let { PayUi.again(it, known) }
+                    else -> known.ledger.loans.accounts.firstOrNull { it.key == loan && it.currency == "RWF" }?.let { PayUi.payBack(it, known) }
+                }
+                if (filled != null && form == empty) form = filled
+            }
+        }
+    }
+
+    fun setKind(kind: PayeeKind) = change { it.to(kind) }
+
+    fun setQuery(text: String) = change { it.copy(query = text.take(MAX_QUERY)) }
+
+    fun setDigits(text: String) = change { it.copy(digits = text.take(MAX_QUERY)) }
+
+    fun setBank(text: String) = change { it.copy(bank = text.take(MAX_QUERY)) }
+
+    fun pick(payee: KnownPayee) = change { it.copy(query = "", picked = payee, digits = "", network = null, adding = false) }
+
+    fun addAccount(on: Boolean) = change { it.copy(adding = on, digits = "") }
+
+    fun showAll() = change { it.copy(showAll = true) }
+
+    fun clearPayee() = change { it.withoutPayee() }
+
+    fun setNetwork(network: Network) = change { it.copy(network = network) }
+
+    fun setAmount(text: String) = change { it.withAmount(text) }
+
+    fun setCategory(key: String) = change { it.copy(categoryKey = key) }
+
+    fun setNote(text: String) = change { it.copy(note = text.take(PayForm.MAX_NOTE)) }
+
+    private fun change(to: (PayForm) -> PayForm) {
+        contactProblem = null
+        form = to(form)
+    }
+
+    /** Someone picked from your contacts, or null when the contacts app gave no number. */
+    fun pickContact(contact: PickedContact?) {
+        val number = PhoneNumbers.local(contact?.number)
+        if (number == null) {
+            contactProblem = when {
+                contact == null -> "Your contacts app didn't give a number."
+                else -> "${contact.number} isn't a mobile number in Rwanda."
+            }
+            return
+        }
+        if (form.picked?.let { it.kind == PayeeKind.NUMBER && it.digits == null } == true) {
+            // The number that was missing for the one already picked.
+            setDigits(number)
+            return
+        }
+        val known = data.value?.people?.firstOrNull { it.digits == number }
+        pick((known ?: KnownPayee(PayeeKind.NUMBER, number)).copy(given = contact?.name ?: known?.given))
+    }
+
+    fun noContactsApp() {
+        contactProblem = "This phone has no contacts app to pick from."
+    }
+
+    /** Keeps the number of your own account and picks it. */
+    fun saveAccount() {
+        val digits = BankAccounts.clean(form.digits) ?: return
+        val name = form.bank.trim().ifEmpty { PayForm.MY_BANK }
+        viewModelScope.launch {
+            payments.saveAccount(digits, name)
+            pick(KnownPayee(PayeeKind.BANK, digits, given = name))
+        }
+    }
+
+    /** Forgets [payee]'s number, or your account. What you paid stays in your lists. */
+    fun forget(payee: KnownPayee) {
+        val id = payee.savedId ?: return
+        viewModelScope.launch {
+            payments.forget(id)
+            clearPayee()
+        }
+    }
+
+    /** What to ask Android for before the next code, once the reason was given; empty when there is nothing to ask. */
+    val missingPermissions: List<String> get() = opener.missingPermissions
+
+    suspend fun phoneExplained(): Boolean = settings.current().phoneExplained
+
+    fun setPhoneExplained() {
+        viewModelScope.launch { settings.setPhoneExplained() }
+    }
+
+    /** Saves the payment as started and opens its code. */
+    fun pay() = openOnce {
+        val known = data.value ?: return@openOnce
+        // From the form itself: the screen's state can be a letter behind.
+        val filledIn = form
+        val payment = withContext(Dispatchers.Default) { build(filledIn, known) }.payment ?: return@openOnce
+        val id = payments.start(payment)
+        opened = opener.open(MtnCodes.pay(payment.route, payment.payee.digits!!, payment.amountMinor))
+        savedState[STARTED] = id
+    }
+
+    /** Opens the same code again: MTN's window was closed too soon, or MoMo said the payment failed. */
+    fun openAgain() = openOnce {
+        val payment = started.value ?: return@openOnce
+        payments.startAgain(payment.id)
+        opened = opener.open(payment.code)
+    }
+
+    private fun openOnce(open: suspend () -> Unit) {
+        if (opening) return
+        opening = true
+        viewModelScope.launch {
+            try {
+                open()
+            } finally {
+                opening = false
+            }
+        }
+    }
+
+    /** You didn't pay: back to the form, as you left it. */
+    fun notPaid() {
+        val payment = started.value ?: return
+        viewModelScope.launch {
+            payments.drop(payment.id)
+            savedState[STARTED] = NONE
+        }
+    }
+
+    /** One at a time: what sorts the payment keeps notes as it goes. */
+    private fun build(form: PayForm, data: PayData): PayUiState =
+        synchronized(data) { PayUi.build(form, data, PayUi.inKigali(System.currentTimeMillis())) }
+
+    private companion object {
+        const val STARTED = "started"
+        const val NONE = 0L
+        const val MAX_QUERY = 40
+    }
+}

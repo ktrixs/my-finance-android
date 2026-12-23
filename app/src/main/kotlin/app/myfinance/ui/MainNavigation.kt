@@ -1,5 +1,6 @@
 package app.myfinance.ui
 
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -13,10 +14,11 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import app.myfinance.data.settings.SettingsRepository
-import app.myfinance.reminders.OpenRequests
+import app.myfinance.pay.PayeeKind
 import app.myfinance.reminders.Opens
 import app.myfinance.ui.activity.ActivityScreen
 import app.myfinance.ui.binance.AddBinanceScreen
@@ -35,6 +37,7 @@ import app.myfinance.ui.independence.IndependenceScreen
 import app.myfinance.ui.insights.InsightsScreen
 import app.myfinance.ui.loans.LoansScreen
 import app.myfinance.ui.motion.LastTouched
+import app.myfinance.ui.pay.PayScreen
 import app.myfinance.ui.plan.PlanScreen
 import app.myfinance.ui.review.ReviewScreen
 import app.myfinance.ui.rules.RulesScreen
@@ -65,6 +68,7 @@ object Routes {
     const val LOANS = "loans"
     const val PLAN = "plan"
     const val INDEPENDENCE = "independence?share={share}"
+    const val PAY = "pay/{kind}?tx={tx}&loan={loan}"
 
     fun transaction(id: Long) = "tx/$id"
 
@@ -77,6 +81,15 @@ object Routes {
 
     /** Living off your savings, at the share you keep now or at [sharePercent]. */
     fun independence(sharePercent: Int? = null) = if (sharePercent == null) "independence" else "independence?share=$sharePercent"
+
+    /** Paying from MoMo, starting from the kind of payee. */
+    fun pay(kind: PayeeKind) = "pay/${kind.name}"
+
+    /** Paying whoever got the payment [txId], again. */
+    fun payAgain(txId: Long) = "pay/${PayeeKind.NUMBER.name}?tx=$txId"
+
+    /** Paying back what is owed on a loan, by its key. */
+    fun payBack(loan: String) = "pay/${PayeeKind.NUMBER.name}?loan=${Uri.encode(loan)}"
 
     fun category(key: String, month: YearMonth? = null, currency: String = "RWF") =
         "category/$key?month=${month ?: YearMonth.now()}&currency=$currency"
@@ -95,21 +108,26 @@ class MainViewModel @Inject constructor(private val settings: SettingsRepository
 }
 
 @Composable
-fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
+fun MainNavigation(viewModel: MainViewModel = hiltViewModel(), requests: OpenRequests = viewModel()) {
     val screens = rememberScreens()
     // Hidden until it is known: an amount that should be hidden must not show for even one frame.
     val hide = viewModel.hideAmounts.collectAsStateWithLifecycle().value ?: true
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     val touched = remember { LastTouched() }
 
-    // A tapped reminder can ask for a tab (the month in review opens Insights).
-    val opens by OpenRequests.requests.collectAsStateWithLifecycle()
+    // A tapped reminder can ask for a tab (the month in review opens Insights), and a shortcut for paying.
+    val opens by requests.requests.collectAsStateWithLifecycle()
     LaunchedEffect(opens) {
-        if (opens == Opens.INSIGHTS) {
+        val asked = opens ?: return@LaunchedEffect
+        if (asked == Opens.INSIGHTS) {
             screens.closeAll()
             tab = Tab.INSIGHTS
         }
-        if (opens != null) OpenRequests.done()
+        asked.pays?.let { kind ->
+            screens.closeAll()
+            screens.open(Routes.pay(kind))
+        }
+        requests.done()
     }
 
     CompositionLocalProvider(LocalHideAmounts provides hide) {
@@ -128,6 +146,7 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel()) {
                         onOpenSort = { screens.open(Routes.SORT) },
                         onOpenLoans = { screens.open(Routes.LOANS) },
                         onOpenBinance = { screens.open(Routes.BINANCE) },
+                        onPay = { screens.open(Routes.pay(it)) },
                     ),
                 )
                 Tab.ACTIVITY -> ActivityScreen(
@@ -178,6 +197,28 @@ private fun OverTabs.mainScreens(screens: Screens) {
             onOpenBinance = { screens.open(Routes.BINANCE) },
             onOpenTransaction = { screens.open(Routes.transaction(it)) },
             onPickPayment = { screens.open(Routes.payForUsdt(it)) },
+            onPayAgain = { screens.open(Routes.payAgain(it)) },
+        )
+    }
+    screen(
+        Routes.PAY,
+        listOf(
+            navArgument("kind") { type = NavType.StringType },
+            navArgument("tx") {
+                type = NavType.LongType
+                defaultValue = -1L
+            },
+            navArgument("loan") {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            },
+        ),
+    ) { onBack ->
+        PayScreen(
+            onBack = onBack,
+            onOpenTransaction = { screens.open(Routes.transaction(it)) },
+            onOpenSettings = { screens.open(Routes.SETTINGS) },
         )
     }
     screen(
@@ -267,7 +308,13 @@ private fun OverTabs.mainScreens(screens: Screens) {
             onOpenSort = { screens.open(Routes.SORT) },
         )
     }
-    screen(Routes.LOANS) { onBack -> LoansScreen(onBack = onBack, onOpenTransaction = { screens.open(Routes.transaction(it)) }) }
+    screen(Routes.LOANS) { onBack ->
+        LoansScreen(
+            onBack = onBack,
+            onOpenTransaction = { screens.open(Routes.transaction(it)) },
+            onPayBack = { screens.open(Routes.payBack(it)) },
+        )
+    }
 }
 
 /** Long enough for Home to finish coming in. */

@@ -1,6 +1,7 @@
 package app.myfinance.data.settings
 
 import android.content.Context
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -87,6 +88,8 @@ data class AppSettings(
     /** P2P orders the last sync read, and how many it matched to a MoMo or I&M payment. */
     val binanceLastOrders: Int? = null,
     val binanceLastMatched: Int? = null,
+    /** You were told what the phone permission is for when paying, and answered; without it, codes open in the dialer. */
+    val phoneExplained: Boolean = false,
 ) {
     /** What sorting transactions needs from your settings. */
     fun categorizerSettings() = CategorizerSettings(
@@ -96,7 +99,9 @@ data class AppSettings(
 }
 
 @Singleton
-class SettingsRepository @Inject constructor(@ApplicationContext private val context: Context) {
+class SettingsRepository(private val store: DataStore<Preferences>) {
+    @Inject constructor(@ApplicationContext context: Context) : this(context.settingsStore)
+
     private object Keys {
         val OWNER_NAME = stringPreferencesKey("owner_name")
         val ONBOARDED = booleanPreferencesKey("onboarded")
@@ -133,13 +138,14 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val BINANCE_WALLETS = stringPreferencesKey("binance_wallets")
         val BINANCE_LAST_ORDERS = intPreferencesKey("binance_last_orders")
         val BINANCE_LAST_MATCHED = intPreferencesKey("binance_last_matched")
+        val PHONE_EXPLAINED = booleanPreferencesKey("phone_explained")
         val BINANCE_ALL = listOf(
             BINANCE_KEY_HINT, BINANCE_LAST_SYNC, BINANCE_LAST_ERROR, BINANCE_BALANCES, BINANCE_WALLETS,
             BINANCE_LAST_ORDERS, BINANCE_LAST_MATCHED,
         )
     }
 
-    val settings: Flow<AppSettings> = context.settingsStore.data.map { it.toSettings() }
+    val settings: Flow<AppSettings> = store.data.map { it.toSettings() }
 
     suspend fun current(): AppSettings = settings.first()
 
@@ -295,7 +301,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setMonthReview(enabled: Boolean) = edit { it[Keys.MONTH_REVIEW] = enabled }
 
     /** Reminders already sent, as "bills|2026-12-23" or "month|2026-11". */
-    suspend fun remindersSent(): Set<String> = context.settingsStore.data.first()[Keys.REMINDERS_SENT].orEmpty()
+    suspend fun remindersSent(): Set<String> = store.data.first()[Keys.REMINDERS_SENT].orEmpty()
 
     /** Remembers a sent reminder, forgetting those older than about two months. */
     suspend fun markReminderSent(key: String, today: LocalDate) = edit { prefs ->
@@ -306,8 +312,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
 
     suspend fun setHideAmounts(hidden: Boolean) = edit { it[Keys.HIDE_AMOUNTS] = hidden }
 
+    suspend fun setPhoneExplained() = edit { it[Keys.PHONE_EXPLAINED] = true }
+
     /** Alerts already sent, as "yyyy-MM|category|level", so each fires once a month. */
-    suspend fun budgetAlertsSent(): Set<String> = context.settingsStore.data.first()[Keys.BUDGET_ALERTS_SENT].orEmpty()
+    suspend fun budgetAlertsSent(): Set<String> = store.data.first()[Keys.BUDGET_ALERTS_SENT].orEmpty()
 
     /** Records [key] as sent and forgets alerts from months before [month] ("yyyy-MM"). */
     suspend fun markBudgetAlertSent(key: String, month: String) = edit { prefs ->
@@ -316,7 +324,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
-        context.settingsStore.edit { block(it) }
+        store.edit { block(it) }
     }
 
     private fun Preferences.toSettings() = AppSettings(
@@ -353,6 +361,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         binanceWallets = walletsOf(this[Keys.BINANCE_WALLETS]),
         binanceLastOrders = this[Keys.BINANCE_LAST_ORDERS],
         binanceLastMatched = this[Keys.BINANCE_LAST_MATCHED],
+        phoneExplained = this[Keys.PHONE_EXPLAINED] ?: false,
     )
 
     /** "Funding=280120000;Spot=8800000", in the order Binance listed them. */

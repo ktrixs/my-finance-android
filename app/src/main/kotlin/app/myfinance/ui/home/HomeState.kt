@@ -21,8 +21,6 @@ import app.myfinance.insights.OverdraftState
 import app.myfinance.insights.RecurringDetector
 import app.myfinance.insights.RecurringPayment
 import app.myfinance.insights.SafeToSpend
-import app.myfinance.insights.SafeToSpendCalculator
-import app.myfinance.insights.SalaryPlanner
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.TxItem
@@ -198,19 +196,7 @@ object HomeStateBuilder {
         val statuses = budgets.filter { it.currency == CURRENCY }.map { BudgetMath.status(it, budgetSummary) }
         val writer = InsightWriter(::money)
         val recurring = RecurringDetector.detect(categorized, today, CURRENCY)
-        // Spendable money is MoMo and I&M less what the overdraft owes; Binance is savings.
-        val safe = counted.takeIf { it.isNotEmpty() }?.let { accounts ->
-            SafeToSpendCalculator.compute(
-                availableMinor = accounts.sumOf { it.balanceMinor!! } - owed,
-                all = categorized,
-                planned = ledger.planned,
-                recurring = recurring,
-                salary = SalaryPlanner.findSalary(categorized, today, CURRENCY),
-                monthlySaveMinor = plan.salaryMinor?.let { SalaryPlanner.saving(it, plan.savePercent) } ?: 0L,
-                today = today,
-                currency = CURRENCY,
-            )
-        }
+        val safe = SafeNow.of(summaries, ledger, plan, today, recurring)
 
         return HomeUiState(
             loading = false,

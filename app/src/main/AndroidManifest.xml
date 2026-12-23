@@ -7,6 +7,15 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Budget alerts and reminders. Asked for when you switch one on. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Opens MTN's *182# code when you tap Pay. Asked for at your first payment; without it the dialer opens instead. -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- Only asked for on a phone with two SIM cards, to dial on the MTN one. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
+    <!-- Tablets without a SIM card can still have the app. -->
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
 
     <application
         android:name=".MyFinanceApp"
@@ -28,6 +37,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- Reads MoMo alerts from the SMS app's notifications. You turn it on in Notification access. -->

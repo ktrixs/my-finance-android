@@ -18,6 +18,8 @@ import app.myfinance.data.db.WalletDao
 import app.myfinance.ingest.binance.BinanceApi
 import app.myfinance.ingest.binance.BinanceClients
 import app.myfinance.parser.ParserEngine
+import app.myfinance.pay.CodeOpener
+import app.myfinance.pay.PhoneCodeOpener
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -72,6 +74,9 @@ object AppModule {
     @Provides
     @Singleton
     fun parserEngine(): ParserEngine = ParserEngine.default()
+
+    @Provides
+    fun codeOpener(phone: PhoneCodeOpener): CodeOpener = phone
 
     /** Binance over the network; tests answer with Binance's documented replies instead. */
     @Provides

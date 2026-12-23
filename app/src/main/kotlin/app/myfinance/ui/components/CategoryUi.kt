@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +68,16 @@ fun HueAvatar(icon: ImageVector, hue: Hue, modifier: Modifier = Modifier, size: 
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = colors.content, modifier = Modifier.size(size * 0.5f))
+    }
+}
+
+/** A person's initials on a soft circle. */
+@Composable
+fun Initials(name: String, hue: Hue, modifier: Modifier = Modifier) {
+    val colors = AppTheme.colors.hue(hue)
+    val letters = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
+    Box(modifier.size(40.dp).clip(CircleShape).background(colors.container), contentAlignment = Alignment.Center) {
+        Text(letters, style = MaterialTheme.typography.labelLarge, color = colors.content)
     }
 }
 

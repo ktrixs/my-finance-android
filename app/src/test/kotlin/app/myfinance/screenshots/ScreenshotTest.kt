@@ -77,6 +77,11 @@ import app.myfinance.ui.budgets.BudgetsStateBuilder
 import app.myfinance.ui.category.CategoryContent
 import app.myfinance.ui.category.CategoryStateBuilder
 import app.myfinance.data.BinanceStateBuilder
+import app.myfinance.data.db.PaymentStatus
+import app.myfinance.pay.KnownPayee
+import app.myfinance.pay.Opened
+import app.myfinance.pay.PayeeKind
+import app.myfinance.pay.Sim
 import app.myfinance.ui.binance.AddBinanceContent
 import app.myfinance.ui.binance.AddBinanceUiState
 import app.myfinance.ui.binance.BalanceFields
@@ -102,6 +107,12 @@ import app.myfinance.ui.insights.InsightsStateBuilder
 import app.myfinance.ui.loans.LoansContent
 import app.myfinance.ui.loans.LoansStateBuilder
 import app.myfinance.ui.loans.LoansUiState
+import app.myfinance.ui.pay.PayContent
+import app.myfinance.ui.pay.PayData
+import app.myfinance.ui.pay.PayForm
+import app.myfinance.ui.pay.PayUi
+import app.myfinance.ui.pay.StartedContent
+import app.myfinance.ui.pay.StartedUi
 import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanContent
 import app.myfinance.ui.plan.PaymentDraft
@@ -474,6 +485,10 @@ class ScreenshotTest {
 
     @Test fun loansEmpty() = shoot("09-loans-empty") { LoansContent(LoansUiState(loading = false)) }
 
+    /** Someone the owner still owes: MoMo is one tap away. */
+    @Test @Config(qualifiers = TALL)
+    fun loansPayBack() = shoot("09-loans-pay-back") { LoansContent(loansState(), expandedKeys = setOf("n:GRACE INGABIRE")) }
+
     @Test fun activityTransfers() = shoot("03-activity-between-accounts") {
         ActivityContent(ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.MOVES, data.today), query = "")
     }
@@ -621,6 +636,72 @@ class ScreenshotTest {
         assertEquals(0, undone)
         compose.onNodeWithText("Undo the buy").performClick()
         assertEquals(1, undone)
+    }
+
+    private val payAt = data.today.atTime(18, 30)
+
+    private fun aline() = data.payData().people.first { it.digits == "0780000001" }
+
+    @Composable
+    private fun Paying(form: PayForm, payData: PayData = data.payData(), sim: Sim = Sim.FINE) =
+        PayContent(form, PayUi.build(form, payData, payAt), sim = sim, today = data.today)
+
+    @Test fun pay() = shoot("16-pay") { Paying(PayForm()) }
+
+    @Test fun payDark() = shoot("16-pay-dark", dark = true) { Paying(PayForm()) }
+
+    @Test fun paySomeone() = shoot("16-pay-someone") { Paying(PayForm(picked = aline(), amountText = "5000")) }
+
+    @Test fun paySomeoneDark() = shoot("16-pay-someone-dark", dark = true) { Paying(PayForm(picked = aline(), amountText = "5000")) }
+
+    /** A number typed in full, on Airtel, that the app has never paid; on a phone with another operator's SIM. */
+    @Test fun payNewAirtelNumber() = shoot("16-pay-airtel") { Paying(PayForm(query = "0730000003", amountText = "20000"), sim = Sim.OTHER) }
+
+    /** Someone paid before whose number MoMo hides, while it is typed; and more than there is on MoMo. */
+    @Test fun payNumberNeeded() = shoot("16-pay-number-needed") {
+        val landlord = data.payData().people.first { it.momoName == "ERIC HABIMANA" }
+        Paying(PayForm(picked = landlord, digits = "07800", amountText = "250000"))
+    }
+
+    /** MoMo has shortened a name, so it can be someone whose number the app has. Only the owner knows. */
+    @Test fun payMaybeSame() = shoot("16-pay-maybe-same") {
+        val shortened = KnownPayee(PayeeKind.NUMBER, digits = null, momoName = "Patrick N.", times = 1, lastAt = data.today.atTime(9, 12), lastAmounts = listOf(7_000))
+        Paying(PayForm(picked = shortened, amountText = "7000"))
+    }
+
+    @Test fun payShop() = shoot("16-pay-shop") {
+        val shop = data.payData().shops.first { it.digits == "052341" }
+        Paying(PayForm(PayeeKind.SHOP, picked = shop, amountText = "18400"))
+    }
+
+    @Test fun payMyBank() = shoot("16-pay-bank") { Paying(PayForm(PayeeKind.BANK, amountText = "50000")) }
+
+    @Test fun payMyBankFirst() = shoot("16-pay-bank-first") { Paying(PayForm(PayeeKind.BANK), data.payData(saved = emptyList())) }
+
+    private fun startedPayment(status: PaymentStatus, paid: StartedUi.Paid? = null) = StartedUi(
+        id = 1, status = status, kind = PayeeKind.NUMBER, name = "Aline", to = "0780 000 001", nameAtMtn = "Aline Uwase", amountMinor = 5_000,
+        code = "*182*1*1*0780000001*5000#", startedAt = System.currentTimeMillis(), paid = paid,
+    )
+
+    private val paidInFull = StartedUi.Paid(txId = 1, feeMinor = 100, balanceMinor = 41_300, name = "Aline Uwase", category = Categories.SENT_PEOPLE)
+
+    @Test fun payWaiting() = still("16-pay-waiting") { StartedContent(startedPayment(PaymentStatus.WAITING), Opened.DIALLED) }
+
+    @Test fun payWaitingDark() = still("16-pay-waiting-dark", dark = true) { StartedContent(startedPayment(PaymentStatus.WAITING), Opened.DIALLED) }
+
+    @Test fun payInDialer() = still("16-pay-in-dialer") {
+        StartedContent(startedPayment(PaymentStatus.WAITING), Opened.IN_DIALER, momoReadable = false, opensByItself = false)
+    }
+
+    @Test fun payPaid() = shoot("16-pay-paid") { StartedContent(startedPayment(PaymentStatus.PAID, paidInFull)) }
+
+    @Test fun payPaidDark() = shoot("16-pay-paid-dark", dark = true) { StartedContent(startedPayment(PaymentStatus.PAID, paidInFull)) }
+
+    @Test fun payFailed() = still("16-pay-failed") { StartedContent(startedPayment(PaymentStatus.FAILED)) }
+
+    @Test fun transactionPayAgain() = shoot("06-transaction-pay-again") {
+        val row = data.ledger.rows.first { it.entity.counterparty == "ALINE UWASE" && it.entity.direction == Direction.DEBIT }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, payAgain = PayeeKind.NUMBER), today = data.today)
     }
 
     @Test fun rules() = shoot("08-rules") { RulesContent(RulesStateBuilder.build(data.rules, data.ledger)) }

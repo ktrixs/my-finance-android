@@ -1,10 +1,10 @@
 package app.myfinance.ui.loans
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -65,6 +64,7 @@ import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.EmptyState
+import app.myfinance.ui.components.Initials
 import app.myfinance.ui.components.MiniStat
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SectionHeader
@@ -202,7 +202,12 @@ class LoansViewModel @Inject constructor(private val analytics: AnalyticsReposit
 }
 
 @Composable
-fun LoansScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, viewModel: LoansViewModel = hiltViewModel()) {
+fun LoansScreen(
+    onBack: () -> Unit,
+    onOpenTransaction: (Long) -> Unit,
+    onPayBack: (String) -> Unit,
+    viewModel: LoansViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LoansContent(
         state,
@@ -212,6 +217,7 @@ fun LoansScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, viewModel
         viewModel::undoSettlement,
         onAddLendPerson = viewModel::addLendPerson,
         onRemoveLendPerson = viewModel::removeLendPerson,
+        onPayBack = onPayBack,
     )
 }
 
@@ -226,6 +232,8 @@ fun LoansContent(
     expandedKeys: Set<String> = emptySet(),
     onAddLendPerson: (String) -> Unit = {},
     onRemoveLendPerson: (String) -> Unit = {},
+    /** Pays someone you owe from MoMo, given the loan's key. */
+    onPayBack: (String) -> Unit = {},
 ) {
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
     var expanded by rememberSaveable { mutableStateOf(expandedKeys.toList()) }
@@ -289,6 +297,7 @@ fun LoansContent(
                         onToggle = { toggle(person.key) },
                         onOpenTransaction = onOpenTransaction,
                         onSettle = { settling = person },
+                        onPayBack = if (person.balanceMinor < 0 && person.currency == "RWF") ({ onPayBack(person.key) }) else null,
                         onUndoSettlement = onUndoSettlement,
                         modifier = Modifier.animateItem().padding(horizontal = ScreenPadding),
                     )
@@ -305,6 +314,7 @@ fun LoansContent(
                         onToggle = { toggle(person.key) },
                         onOpenTransaction = onOpenTransaction,
                         onSettle = null,
+                        onPayBack = null,
                         onUndoSettlement = onUndoSettlement,
                         modifier = Modifier.animateItem().padding(horizontal = ScreenPadding),
                     )
@@ -424,6 +434,7 @@ private fun AddLendPersonDialog(choices: List<PersonChoiceUi>, onDismiss: () -> 
 /** " since 3 Dec". The no-break spaces keep it together when it has to go on a line of its own. */
 private fun since(date: LocalDate?): String = date?.let { " " + "since ${Format.dayMonth(it)}".replace(' ', '\u00A0') }.orEmpty()
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PersonCard(
     person: LoanPersonUi,
@@ -431,6 +442,7 @@ private fun PersonCard(
     onToggle: () -> Unit,
     onOpenTransaction: (Long) -> Unit,
     onSettle: (() -> Unit)?,
+    onPayBack: (() -> Unit)?,
     onUndoSettlement: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -472,8 +484,9 @@ private fun PersonCard(
                 StepRow(step, person.currency, onOpenTransaction, onUndoSettlement)
             }
             if (onSettle != null) {
-                TextButton(onClick = onSettle, modifier = Modifier.padding(start = 8.dp, bottom = 6.dp)) {
-                    Text(if (owesYou) "Paid back in cash or forgiven…" else "Paid back in cash…")
+                FlowRow(Modifier.padding(start = 8.dp, bottom = 6.dp)) {
+                    if (onPayBack != null) TextButton(onClick = onPayBack) { Text("Pay back with MoMo") }
+                    TextButton(onClick = onSettle) { Text(if (owesYou) "Paid back in cash or forgiven…" else "Paid back in cash…") }
                 }
             } else {
                 Spacer(Modifier.height(8.dp))
@@ -520,16 +533,6 @@ private fun stepLabel(step: LoanStep) = when (step) {
     LoanStep.PAID_YOU_BACK -> "Paid you back"
     LoanStep.YOU_PAID_BACK -> "You paid back"
     LoanStep.SETTLED -> "Settled outside MoMo and I&M"
-}
-
-/** A person's initials on a soft circle. */
-@Composable
-fun Initials(name: String, hue: Hue, modifier: Modifier = Modifier) {
-    val colors = AppTheme.colors.hue(hue)
-    val letters = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
-    Box(modifier.size(40.dp).clip(CircleShape).background(colors.container), contentAlignment = Alignment.Center) {
-        Text(letters, style = MaterialTheme.typography.labelLarge, color = colors.content)
-    }
 }
 
 @Composable

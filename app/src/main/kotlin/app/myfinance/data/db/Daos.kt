@@ -309,6 +309,10 @@ interface StartedPaymentDao {
     @Query("SELECT * FROM started_payments WHERE id = :id")
     suspend fun byId(id: Long): StartedPaymentEntity?
 
+    /** Payments MoMo has said nothing about, the last one first. */
+    @Query("SELECT * FROM started_payments WHERE status = 'WAITING' ORDER BY started_at DESC, id DESC")
+    fun observeWaiting(): Flow<List<StartedPaymentEntity>>
+
     /** Payments not known to have gone through, started between two moments: what a message can be about. */
     @Query("SELECT * FROM started_payments WHERE status != 'PAID' AND started_at BETWEEN :fromMs AND :toMs")
     suspend fun unpaid(fromMs: Long, toMs: Long): List<StartedPaymentEntity>
