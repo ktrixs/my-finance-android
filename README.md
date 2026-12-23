@@ -9,6 +9,7 @@ Everything stays on the phone, in an SQLCipher-encrypted database, behind a PIN.
 |---|---|
 | `core:parser` | Pure Kotlin parser engine (one strategy per provider) with JUnit 5 tests. No Android dependency. |
 | `core:insights` | Pure Kotlin money logic: categories, loans, budgets, the salary plan, safe to spend, living off savings. |
+| `core:pay` | Pure Kotlin rules for paying: MTN's codes, phone and account numbers, fees, who you paid before, and which MoMo message belongs to which payment. |
 | `app` | The Android app: Jetpack Compose (Material 3), Hilt, Room on SQLCipher, WorkManager. |
 
 ## How data gets in
@@ -23,6 +24,28 @@ Everything stays on the phone, in an SQLCipher-encrypted database, behind a PIN.
 Every source goes through `MessageIngestor`: parse, find or create the wallet, save once (a unique
 dedup key per transaction). Alerts from MoMo or I&M in an unknown layout go to a review list.
 
+## Paying from the app
+
+The app doesn't pay. It fills in one of MTN's `*182#` codes and opens it; MTN then shows who gets how much and asks
+for the PIN in its own window, which the app can't see into.
+
+| To | Code |
+|---|---|
+| An MTN number | `*182*1*1*NUMBER*AMOUNT#` |
+| An Airtel number, by eKash | `*182*1*2*NUMBER*AMOUNT#` |
+| Your own bank account, by eKash | `*182*1*2*ACCOUNT*AMOUNT#` |
+| A shop, by MoMoPay | `*182*8*1*CODE*AMOUNT#` |
+
+MTN doesn't publish these in one place. They are what people dial and what other apps in Rwanda open (December 2026),
+all in `MtnCodes`, so that a changed menu is one place to follow.
+
+1. `PayViewModel` saves the payment as waiting (`started_payments`), and `PhoneCodeOpener` dials the code. Without the
+   permission to make calls, the code opens in the phone's dialer instead.
+2. MoMo's own message comes in like any other. `PaymentMatch` ties it to the waiting payment by its amount, its kind,
+   the time and what it shows of the payee. Only that message turns the payment into a transaction.
+3. The transaction gets the category and note chosen beforehand, and the payee is remembered (`payees`), with the
+   number that MoMo's messages mask.
+
 ## Build flavours
 
 - `notif`: reads MoMo from notifications. No SMS permission, so it can ship on Google Play first.
@@ -33,7 +56,7 @@ dedup key per transaction). Alerts from MoMo or I&M in an unknown layout go to a
 Needs JDK 17+ and an Android SDK with platform `android-37.2` (set `sdk.dir` in `local.properties`).
 
 ```
-./gradlew :core:parser:test :core:insights:test :app:testNotifDebugUnitTest   # unit tests
+./gradlew :core:parser:test :core:insights:test :core:pay:test :app:testNotifDebugUnitTest   # unit tests
 ./gradlew :app:assembleNotifDebug                         # app/build/outputs/apk/notif/debug/, to try things out
 ./gradlew :app:assembleNotifRelease :app:assembleSmsRelease   # app/build/outputs/apk/<flavour>/release/, for phones
 ```
@@ -68,3 +91,5 @@ no harm, so it only needs recording again after bigger changes:
 - The Gmail app password and the Binance key are stored the same way.
 - PIN: PBKDF2-HMAC-SHA256, 120,000 iterations, random salt. The app locks after a minute in the background.
 - Backups and device-to-device transfer are off (`allowBackup=false`, `data_extraction_rules.xml`).
+- The app never asks for the MoMo PIN. It uses no accessibility service and doesn't read MTN's window.
+- A payment only starts with a tap on Pay. What other apps can send (the shortcuts' intents) opens the empty screen.
