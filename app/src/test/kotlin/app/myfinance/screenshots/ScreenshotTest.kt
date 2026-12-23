@@ -683,7 +683,7 @@ class ScreenshotTest {
         code = "*182*1*1*0780000001*5000#", startedAt = System.currentTimeMillis(), paid = paid,
     )
 
-    private val paidInFull = StartedUi.Paid(txId = 1, feeMinor = 100, balanceMinor = 41_300, name = "Aline Uwase", category = Categories.SENT_PEOPLE)
+    private val paidInFull = StartedUi.Paid(txId = 1, feeMinor = 100, balanceMinor = 597_200, name = "Aline Uwase", category = Categories.SENT_PEOPLE)
 
     @Test fun payWaiting() = still("16-pay-waiting") { StartedContent(startedPayment(PaymentStatus.WAITING), Opened.DIALLED) }
 
