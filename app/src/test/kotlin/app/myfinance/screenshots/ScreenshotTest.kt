@@ -644,7 +644,7 @@ class ScreenshotTest {
 
     @Composable
     private fun Paying(form: PayForm, payData: PayData = data.payData(), sim: Sim = Sim.FINE) =
-        PayContent(form, PayUi.build(form, payData, payAt), sim = sim, today = data.today)
+        PayContent(form, PayUi.build(form, payData, payAt), sim = sim, today = data.today, zone = data.offset)
 
     @Test fun pay() = shoot("16-pay") { Paying(PayForm()) }
 

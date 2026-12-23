@@ -128,7 +128,7 @@ class PayViewModel @Inject constructor(
 
     fun addAccount(on: Boolean) = change { it.copy(adding = on, digits = "") }
 
-    fun showAll() = change { it.copy(showAll = true) }
+    fun showMore() = change { it.copy(showing = it.showing + PayUi.MORE) }
 
     fun clearPayee() = change { it.withoutPayee() }
 

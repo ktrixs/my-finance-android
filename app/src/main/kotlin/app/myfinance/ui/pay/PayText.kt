@@ -26,7 +26,8 @@ object PayText {
         return listOfNotNull(number(payee), times).joinToString(" · ")
     }
 
-    private fun number(payee: KnownPayee): String {
+    /** Their number, code or account, or what is missing of it. */
+    fun number(payee: KnownPayee): String {
         val digits = payee.digits
         val nameless = payee.given == null && payee.momoName == null
         return when (payee.kind) {
@@ -48,7 +49,7 @@ object PayText {
         val payee = state.payee?.takeIf { it.digits != null } ?: return null
         val name = payee.nameAtMtn ?: payee.name.takeIf { payee.given == null && payee.momoName != null }
         return when {
-            name != null -> "MTN should show the name $name."
+            name != null -> sentence("MTN should show the name $name")
             state.first && payee.kind == PayeeKind.BANK -> "First time to this account: try a small amount, and check the name MTN shows before you type your PIN."
             state.first -> "First time: check the name MTN shows before you type your PIN."
             else -> null
@@ -80,7 +81,7 @@ object PayText {
         Step(
             "Check the name MTN shows",
             when {
-                payment.nameAtMtn != null -> "It should be ${payment.nameAtMtn}."
+                payment.nameAtMtn != null -> sentence("It should be ${payment.nameAtMtn}")
                 payment.kind == PayeeKind.BANK -> "It should be your own."
                 else -> "It should be who you mean to pay. If it isn't, cancel there."
             },
@@ -88,6 +89,9 @@ object PayText {
         Step("Type your MoMo PIN there", "This app never sees it."),
         Step("Come back here", "This page changes when MoMo's message comes, and the payment is in your lists."),
     )
+
+    /** A name at the end can bring its own full stop: MoMo writes "Diane K.". */
+    private fun sentence(text: String): String = if (text.endsWith('.')) text else "$text."
 
     /** What a payee's digits are called. */
     fun digitsWord(kind: PayeeKind): String = when (kind) {

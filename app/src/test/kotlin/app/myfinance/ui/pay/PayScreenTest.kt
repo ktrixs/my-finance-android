@@ -198,6 +198,17 @@ class PayScreenTest {
     }
 
     @Test
+    fun `an amount can be tapped and then typed on`() {
+        show("kind" to "NUMBER")
+        type("Number or name", "0780000001")
+        waitFor("5,000")
+        compose.onNodeWithText("5,000").performScrollTo().performClick()
+        waitFor("Pay 5,000 RWF")
+        typeAmount("0")
+        waitFor("Pay 50,000 RWF")
+    }
+
+    @Test
     fun `not paying goes back to what you filled in`() {
         phone.callsAllowed = true
         show("kind" to "NUMBER")

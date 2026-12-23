@@ -111,13 +111,22 @@ class PayUiTest {
     }
 
     @Test
-    fun `shows a few people first, and all of them when you ask or search`() {
-        val people = data(*Array(8) { sent("SILAS PERSON${'A' + it}", 5_000, now.minusDays(it.toLong())) })
-        val few = build(PayForm(), people)
-        assertEquals(PayUi.FEW, few.choices.size)
-        assertEquals(3, few.moreChoices)
-        assertEquals(8, build(PayForm(showAll = true), people).choices.size)
-        assertEquals(8, build(PayForm(query = "silas"), people).choices.size)
+    fun `lists a few people at first, more when you ask, and never hundreds at once`() {
+        val people = data(*Array(300) { sent("SILAS P${'A' + it / 26}${'A' + it % 26}", 5_000, now.minusHours(it.toLong())) })
+        fun shown(form: PayForm) = build(form, people).let { it.choices.size to it.moreChoices }
+        assertEquals(PayUi.FEW to 300 - PayUi.FEW, shown(PayForm()))
+        assertEquals("searching", 8 to 292, shown(PayForm(query = "silas")))
+        assertEquals("the one meant", 1 to 0, shown(PayForm(query = "silas pbc")))
+        val asked = PayForm(showing = PayUi.FEW + PayUi.MORE)
+        assertEquals(25 to 275, shown(asked))
+        assertEquals(25 to 275, shown(asked.copy(query = "silas")))
+    }
+
+    @Test
+    fun `lists all your own accounts`() {
+        val accounts = List(7) { SavedPayee(it + 1L, PayeeKind.BANK, "2000000010$it", name = "Bank $it") }
+        val state = build(PayForm(PayeeKind.BANK), data(saved = accounts))
+        assertEquals(7 to 0, state.choices.size to state.moreChoices)
     }
 
     @Test

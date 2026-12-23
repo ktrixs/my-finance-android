@@ -63,8 +63,8 @@ data class PayForm(
     val note: String = "",
     /** Who a loan is with, when this pays one back. */
     val loanWith: String? = null,
-    /** Everyone you paid before, not only the ones you pay most. */
-    val showAll: Boolean = false,
+    /** How many of those you paid before are listed. */
+    val showing: Int = PayUi.FEW,
 ) {
     val amountMinor: Long? get() = amountText.toLongOrNull()?.takeIf { it > 0 }
 
@@ -176,8 +176,12 @@ data class PayUiState(
 
 /** Works out the screen from what is filled in and what the app knows. */
 object PayUi {
-    /** How many people or shops show before "Show all". */
+    /** How many people or shops are listed before you ask for more, or while you type to find one. */
     const val FEW = 5
+    private const val MATCHES = 8
+
+    /** How many "Show more" adds. Never everyone at once: that can be hundreds, and would hold up the screen. */
+    const val MORE = 20
     private const val QUICK_AMOUNTS = 4
     private val ROUND_AMOUNTS = listOf(1_000L, 2_000L, 5_000L, 10_000L)
     private val AMOUNTS_TO_BANK = listOf(20_000L, 50_000L, 100_000L)
@@ -214,8 +218,12 @@ object PayUi {
             else -> Filed(categorized.category, categorized.source)
         }
         val paid = if (categorized != null && filed != null && amount != null && !tooLarge) categorized.copy(category = filed.category, source = filed.source) else null
-        val all = form.showAll || form.query.isNotBlank()
         val choices = if (form.picked != null && form.kind != PayeeKind.BANK) emptyList() else choices(form, data)
+        val most = when {
+            form.kind == PayeeKind.BANK -> choices.size
+            form.query.isBlank() -> form.showing
+            else -> maxOf(form.showing, MATCHES)
+        }
 
         return PayUiState(
             loading = false,
@@ -224,8 +232,8 @@ object PayUi {
             momoAt = data.momoAt,
             payee = payee,
             network = network,
-            choices = if (all) choices else choices.take(FEW),
-            moreChoices = if (all) 0 else (choices.size - FEW).coerceAtLeast(0),
+            choices = choices.take(most),
+            moreChoices = (choices.size - most).coerceAtLeast(0),
             shouldEndWith = shouldEndWith(form, payee, data),
             accountOffered = data.accountsSeen.mapNotNull(BankAccounts::clean).firstOrNull { seen -> data.accounts.none { it.digits == seen } }
                 ?.takeIf { form.kind == PayeeKind.BANK && form.digits.isEmpty() },

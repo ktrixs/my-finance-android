@@ -69,10 +69,12 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,7 +96,6 @@ import app.myfinance.pay.Network
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.PhoneNumbers
 import app.myfinance.pay.Sim
-import app.myfinance.ui.Format
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingColumn
@@ -108,12 +109,15 @@ import app.myfinance.ui.components.SectionHeader
 import app.myfinance.ui.components.ThousandsSeparators
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.sourceText
+import app.myfinance.ui.home.HomeStateBuilder
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.system.SystemSettings
 import app.myfinance.ui.system.findFragmentActivity
 import app.myfinance.ui.theme.AppTheme
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -126,7 +130,7 @@ data class PayActions(
     val onQuery: (String) -> Unit = {},
     val onContacts: () -> Unit = {},
     val onPick: (KnownPayee) -> Unit = {},
-    val onShowAll: () -> Unit = {},
+    val onShowMore: () -> Unit = {},
     val onChangePayee: () -> Unit = {},
     val onForget: (KnownPayee) -> Unit = {},
     val onDigits: (String) -> Unit = {},
@@ -209,7 +213,7 @@ fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSetti
                         }
                     },
                     onPick = viewModel::pick,
-                    onShowAll = viewModel::showAll,
+                    onShowMore = viewModel::showMore,
                     onChangePayee = viewModel::clearPayee,
                     onForget = viewModel::forget,
                     onDigits = viewModel::setDigits,
@@ -271,13 +275,14 @@ fun PayContent(
     sim: Sim = Sim.FINE,
     contactProblem: String? = null,
     today: LocalDate = LocalDate.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
 ) {
     val amount = remember { FocusRequester() }
     var forgetting by remember { mutableStateOf<KnownPayee?>(null) }
     var choosingCategory by remember { mutableStateOf(false) }
     Scaffold(
         topBar = {
-            val at = state.momoAt?.let { Format.shortDayTime(it, KIGALI_OFFSET, today).replaceFirstChar(Char::lowercase) }
+            val at = state.momoAt?.let { HomeStateBuilder.asOfLocal(Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime(), today) }
             AppTopBar(
                 "Pay",
                 subtitle = if (state.momoMinor != null && at != null) "MoMo had ${moneyText(state.momoMinor, "RWF")}, $at" else "From your MoMo",
@@ -396,7 +401,9 @@ private fun PayeeCard(
                 }
                 state.choices.forEach { choice -> PayeeRow(choice, onClick = { onPick(choice) }) }
                 if (state.moreChoices > 0) {
-                    TextButton(onClick = actions.onShowAll, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Show ${state.moreChoices} more") }
+                    TextButton(onClick = actions.onShowMore, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Text(if (state.moreChoices > PayUi.MORE) "Show more" else "Show ${state.moreChoices} more")
+                    }
                 }
             } else if (!state.loading) {
                 Hint(
@@ -408,7 +415,8 @@ private fun PayeeCard(
                 )
             }
         } else {
-            PayeeRow(form.picked.copy(digits = payee?.digits)) {
+            val picked = form.picked.copy(digits = payee?.digits)
+            PayeeRow(picked, about = PayText.number(picked)) {
                 TextButton(onClick = actions.onChangePayee) { Text("Change") }
             }
             if (form.picked.digits == null) {
@@ -513,7 +521,12 @@ private fun DigitsField(
 }
 
 @Composable
-private fun PayeeRow(payee: KnownPayee, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
+private fun PayeeRow(
+    payee: KnownPayee,
+    about: String = PayText.about(payee),
+    onClick: (() -> Unit)? = null,
+    trailing: @Composable () -> Unit = {},
+) {
     Row(
         Modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClickLabel = "Pay ${payee.name}", onClick = onClick) else Modifier)
@@ -525,7 +538,7 @@ private fun PayeeRow(payee: KnownPayee, onClick: (() -> Unit)? = null, trailing:
         Column(Modifier.weight(1f)) {
             Text(payee.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                PayText.about(payee),
+                about,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -668,6 +681,9 @@ private fun AmountCard(form: PayForm, state: PayUiState, onAmount: (String) -> U
 @Composable
 private fun AmountField(text: String, onAmount: (String) -> Unit, focus: FocusRequester) {
     val style = MaterialTheme.typography.displayMedium
+    var typed by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    // An amount that was tapped instead of typed: what you type next goes after it.
+    val shown = if (typed.text == text) typed else TextFieldValue(text, TextRange(text.length))
     Row(
         Modifier.fillMaxWidth()
             .clickable(remember { MutableInteractionSource() }, indication = null, onClick = { focus.requestFocus() })
@@ -675,8 +691,11 @@ private fun AmountField(text: String, onAmount: (String) -> Unit, focus: FocusRe
         horizontalArrangement = Arrangement.Center,
     ) {
         BasicTextField(
-            value = text,
-            onValueChange = onAmount,
+            value = shown,
+            onValueChange = {
+                typed = it
+                if (it.text != text) onAmount(it.text)
+            },
             textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
             singleLine = true,
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -804,6 +823,3 @@ private fun Hint(text: String, color: Color = MaterialTheme.colorScheme.onSurfac
     Text(text, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp))
 
 private val AVATAR_HUES = listOf(Hue.AQUA, Hue.ORANGE, Hue.VIOLET, Hue.GREEN, Hue.MAGENTA, Hue.YELLOW)
-
-/** MoMo's messages are in Kigali time. */
-private const val KIGALI_OFFSET = 2 * 60 * 60
