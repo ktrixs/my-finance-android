@@ -1,0 +1,50 @@
+package app.myfinance.pay
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+
+class PhoneNumbersTest {
+    @Test
+    fun `reads a number however a contact writes it`() {
+        listOf(
+            "0780000001", "0780 000 001", "0780-000-001", "+250780000001", "+250 780 000 001", "250780000001", "00250780000001",
+            "780000001", "+250 (0)780 000 001", "+250 0780 000 001", "\u202A+250 780 000 001\u202C", "0780\u00A0000\u00A0001",
+        ).forEach { assertEquals("0780000001", PhoneNumbers.local(it), it) }
+    }
+
+    @Test
+    fun `refuses what can't be a whole Rwandan mobile number`() {
+        listOf(
+            null, "", "078", "078000000", "07800000011", "2507XXXXXXXX", "*********001", "0252000001", "+254 712 000 001",
+            "0780000001 ext 2", "Aline", "٠٧٨٠٠٠٠٠٠١",
+        ).forEach { assertNull(PhoneNumbers.local(it), "$it") }
+    }
+
+    @Test
+    fun `tells the network by how a number starts`() {
+        assertEquals(Network.MTN, PhoneNumbers.network("0780000001"))
+        assertEquals(Network.MTN, PhoneNumbers.network("0790000001"))
+        assertEquals(Network.AIRTEL, PhoneNumbers.network("0720000001"))
+        assertEquals(Network.AIRTEL, PhoneNumbers.network("0730000001"))
+        assertNull(PhoneNumbers.network("0750000001"))
+    }
+
+    @Test
+    fun `spaces a number the way people read it, also half typed`() {
+        assertEquals("0780 000 001", PhoneNumbers.spaced("0780000001"))
+        assertEquals("0780 00", PhoneNumbers.spaced("078000"))
+        assertEquals("078", PhoneNumbers.spaced("078"))
+        assertEquals("250780000001", PhoneNumbers.abroad("0780000001"))
+    }
+
+    @Test
+    fun `compares with a number MoMo masked`() {
+        assertEquals(true, PhoneNumbers.matches("250780000001", "0780000001"))
+        assertEquals(true, PhoneNumbers.matches("*********001", "0780000001"))
+        assertEquals(false, PhoneNumbers.matches("*********002", "0780000001"))
+        assertEquals(false, PhoneNumbers.matches("250790000001", "0780000001"))
+        assertNull(PhoneNumbers.matches("2507XXXXXXXX", "0780000001"))
+        assertNull(PhoneNumbers.matches(null, "0780000001"))
+    }
+}

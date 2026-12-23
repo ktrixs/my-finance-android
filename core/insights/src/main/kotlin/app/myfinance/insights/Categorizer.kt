@@ -152,13 +152,14 @@ class Categorizer(
     }
 
     /**
-     * The fare guess: a MoMo transfer to a person, in the fare range, to someone who isn't clearly a
+     * The fare guess: money sent to a person's phone, in the fare range, to someone who isn't clearly a
      * friend. Someone who has sent you money, or got more than a fare from you, is not a moto rider.
      */
     private fun isFare(t: Txn): Boolean {
         val range = settings.fareRangeMinor ?: return false
-        if (t.template != Template.MOMO_P2P_SENT || t.currency != "RWF" || t.amountMinor !in range) return false
+        if (!wentToAPhone(t) || t.currency != "RWF" || t.amountMinor !in range) return false
         val name = t.counterparty?.takeIf { it.isNotBlank() } ?: return true
+        if (ownerWords.any { names(t, it) }) return false
         val known = riderCheck.getOrPut(name) { notRiders.containsWords(words(name)) }
         return !known
     }
@@ -186,6 +187,10 @@ class Categorizer(
             CategoryType.INCOME -> txn.direction == Direction.CREDIT
         }
 
+        /** Money sent to someone's phone: by MoMo to an MTN number, or by eKash to an Airtel one. */
+        internal fun wentToAPhone(t: Txn): Boolean = t.template == Template.MOMO_P2P_SENT ||
+            (t.template == Template.MOMO_BANK_TRANSFER && t.counterpartyBank?.startsWith("AIRTEL") == true)
+
         /** People who have sent you money, or got more than a fare from you: friends, family, not moto riders. */
         internal fun peopleNotRiders(history: List<Txn>, fares: LongRange?): List<String> {
             if (fares == null) return emptyList()
@@ -194,7 +199,7 @@ class Categorizer(
                     when (t.direction) {
                         Direction.CREDIT -> t.kind == TxKind.INCOME && t.template in PERSON_TEMPLATES
                         Direction.DEBIT -> t.amountMinor > fares.last && t.currency == "RWF" &&
-                            (t.template == Template.MOMO_P2P_SENT || t.template == Template.IMBANK_EMAIL_ALERT)
+                            (wentToAPhone(t) || t.template == Template.IMBANK_EMAIL_ALERT)
                     }
                 }
                 .mapNotNull { it.counterparty?.takeIf(String::isNotBlank) }
@@ -247,8 +252,13 @@ internal object BuiltInRules {
         return Categories.OTHER to false
     }
 
+    /**
+     * The bank or network a MoMo transfer went to says where someone keeps their money, not what it was for: money
+     * sent to a friend "at AIRTEL" isn't airtime.
+     */
     private fun searchText(t: Txn): String =
-        listOfNotNull(t.counterparty, t.description, t.counterpartyBank).joinToString(" ") { MatchKeys.normalize(it) }
+        listOfNotNull(t.counterparty, t.description, t.counterpartyBank.takeIf { t.template != Template.MOMO_BANK_TRANSFER })
+            .joinToString(" ") { MatchKeys.normalize(it) }
 }
 
 /** Words in payee names and bank descriptions that give the category away. Whole words only. */

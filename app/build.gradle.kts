@@ -100,6 +100,7 @@ ksp {
 dependencies {
     implementation(project(":core:parser"))
     implementation(project(":core:insights"))
+    implementation(project(":core:pay"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

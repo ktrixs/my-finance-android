@@ -5,6 +5,8 @@ import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.PayRoute
+import app.myfinance.pay.PayeeKind
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -203,6 +205,62 @@ class MigrationTest {
                 BalanceCheckEntity(wallet = Wallet.BINANCE, currency = "USDT", balanceMinor = 301_420_000, checkedAt = 1, utcOffsetSeconds = 7_200, createdAt = 1),
             )
             assertEquals(301_420_000L, room.balanceChecks().all().single().balanceMinor)
+        } finally {
+            room.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    /** Phones on 0.3.7 to 0.4.1 have version 5: everything stays, and payments can be started from the app. */
+    @Test
+    fun `an update from version 5 keeps the balance checks and adds paying from the app`() = runBlocking {
+        val name = "migration-test-5.db"
+        context.deleteDatabase(name)
+        val file = context.getDatabasePath(name).apply { parentFile?.mkdirs() }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            createFromSchema(db, version = 5)
+            db.insertOrThrow("wallets", null, ContentValues().apply {
+                put("type", "MOMO")
+                put("currency", "RWF")
+                put("display_name", "MoMo")
+                put("enabled", 1)
+            })
+            db.insertOrThrow("transactions", null, ContentValues().apply {
+                put("wallet_id", 1)
+                put("direction", "DEBIT")
+                put("kind", "EXPENSE")
+                put("amount_minor", 5_000)
+                put("currency", "RWF")
+                put("fee_minor", 100)
+                put("occurred_at", 1_766_300_000_000)
+                put("utc_offset_seconds", 7_200)
+                put("counterparty", "ALINE UWASE")
+                put("source", "SMS")
+                put("template", "MOMO_P2P_SENT")
+                put("dedup_key", "momo:5")
+                put("status", "ACTIVE")
+                put("created_at", 1_766_300_000_000)
+            })
+            db.insertOrThrow("balance_checks", null, ContentValues().apply {
+                put("wallet", "BINANCE")
+                put("currency", "USDT")
+                put("balance_minor", 301_420_000)
+                put("checked_at", 1)
+                put("utc_offset_seconds", 7_200)
+                put("created_at", 1)
+            })
+        }
+
+        val room = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
+        try {
+            assertEquals("ALINE UWASE", room.transactions().allActive().single().counterparty)
+            assertEquals(301_420_000L, room.balanceChecks().all().single().balanceMinor)
+            assertTrue(room.payees().all().isEmpty())
+            room.payees().insert(PayeeEntity(kind = PayeeKind.NUMBER, digits = "0780000001", createdAt = 1))
+            assertEquals("0780000001", room.payees().find(PayeeKind.NUMBER, "0780000001")!!.digits)
+            val started = StartedPaymentEntity(route = PayRoute.MOMO_NUMBER, digits = "0780000001", name = null, momoName = null, amountMinor = 5_000, startedAt = 10, utcOffsetSeconds = 7_200)
+            room.startedPayments().insert(started)
+            assertEquals(PaymentStatus.WAITING, room.startedPayments().unpaid(0, 20).single().status)
         } finally {
             room.close()
             context.deleteDatabase(name)

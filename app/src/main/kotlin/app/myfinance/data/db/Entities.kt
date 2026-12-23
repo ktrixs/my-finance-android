@@ -10,6 +10,9 @@ import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.Network
+import app.myfinance.pay.PayRoute
+import app.myfinance.pay.PayeeKind
 
 /** One account the app tracks. I&M can have an RWF and a USD row. */
 @Entity(tableName = "wallets", indices = [Index(value = ["type", "currency"], unique = true)])
@@ -109,6 +112,57 @@ data class BalanceCheckEntity(
     @ColumnInfo(name = "checked_at") val checkedAt: Long,
     @ColumnInfo(name = "utc_offset_seconds") val utcOffsetSeconds: Int,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+/** Someone you paid from the app, or your own account at a bank: where the money goes, and what you call it. */
+@Entity(tableName = "payees", indices = [Index(value = ["kind", "digits"], unique = true)])
+data class PayeeEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val kind: PayeeKind,
+    /** The phone number, shop's code or account number. */
+    val digits: String,
+    /** The name you gave it; null leaves it to MoMo's. */
+    val name: String? = null,
+    /** Their name as MoMo writes it, learned from its message about a payment. */
+    @ColumnInfo(name = "momo_name") val momoName: String? = null,
+    /** The network you said a number is on, where its start says otherwise. */
+    val network: Network? = null,
+    @ColumnInfo(name = "last_used_at") val lastUsedAt: Long? = null,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+enum class PaymentStatus {
+    /** The code was opened. Only MoMo's message can tell whether you went on and typed your PIN. */
+    WAITING,
+    PAID,
+    FAILED,
+
+    /** You said you didn't pay after all. */
+    DROPPED,
+}
+
+/**
+ * A payment whose code the app opened, kept until MoMo's message about it comes: the message gets the category and
+ * note you chose, and the app learns who the number belongs to.
+ */
+@Entity(tableName = "started_payments", indices = [Index(value = ["started_at"])])
+data class StartedPaymentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val route: PayRoute,
+    val digits: String,
+    /** The name you gave the payee, and the one MoMo wrote before; both null for a number you typed the first time. */
+    val name: String?,
+    @ColumnInfo(name = "momo_name") val momoName: String?,
+    @ColumnInfo(name = "amount_minor") val amountMinor: Long,
+    @ColumnInfo(name = "started_at") val startedAt: Long,
+    @ColumnInfo(name = "utc_offset_seconds") val utcOffsetSeconds: Int,
+    /** The category you chose; null leaves it to the app. */
+    @ColumnInfo(name = "category_key") val categoryKey: String? = null,
+    val note: String? = null,
+    /** Who you are paying back, when the payment was started from a loan. */
+    @ColumnInfo(name = "loan_with") val loanWith: String? = null,
+    val status: PaymentStatus = PaymentStatus.WAITING,
+    @ColumnInfo(name = "transaction_id") val transactionId: Long? = null,
 )
 
 /** "Every payment to this payee is <category>": made when you sort a transaction and keep the box ticked. */

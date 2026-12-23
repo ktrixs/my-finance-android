@@ -35,6 +35,7 @@ import app.myfinance.insights.PlannedPayments
 import app.myfinance.insights.SalaryPlan
 import app.myfinance.insights.Txn
 import app.myfinance.parser.Direction
+import app.myfinance.parser.Wallet
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -283,7 +284,7 @@ class AnalyticsRepository @Inject constructor(
             val walletById = wallets.associateBy { it.id }
             val shown = txs.mapNotNull { e ->
                 val wallet = walletById[e.walletId]?.takeIf { it.enabled } ?: return@mapNotNull null
-                Triple(e, wallet, toTxn(e, wallet))
+                Triple(e, wallet, toTxn(e, wallet.type))
             }
             val categorizer = Categorizer(rules.associate { it.matchKey to it.categoryKey }, settings, shown.map { it.third })
             val first = shown.map { (e, wallet, txn) -> LedgerRow(e, wallet, categorizer.categorize(txn)) }
@@ -320,9 +321,9 @@ class AnalyticsRepository @Inject constructor(
             at = Instant.ofEpochMilli(e.settledAt).atOffset(ZoneOffset.ofTotalSeconds(e.utcOffsetSeconds)).toLocalDateTime(),
         )
 
-        fun toTxn(e: TransactionEntity, wallet: WalletEntity) = Txn(
+        fun toTxn(e: TransactionEntity, wallet: Wallet) = Txn(
             id = e.id,
-            wallet = wallet.type,
+            wallet = wallet,
             direction = e.direction,
             kind = e.kind,
             template = e.template,
@@ -332,6 +333,7 @@ class AnalyticsRepository @Inject constructor(
             currency = e.currency,
             at = Instant.ofEpochMilli(e.occurredAt).atOffset(ZoneOffset.ofTotalSeconds(e.utcOffsetSeconds)).toLocalDateTime(),
             counterparty = e.counterparty,
+            counterpartyPhone = e.counterpartyPhone,
             counterpartyBank = e.counterpartyBank,
             description = e.description,
             categoryOverride = e.categoryKey,

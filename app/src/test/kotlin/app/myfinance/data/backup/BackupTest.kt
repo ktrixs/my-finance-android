@@ -7,6 +7,7 @@ import app.myfinance.data.db.BalanceCheckEntity
 import app.myfinance.data.db.BudgetEntity
 import app.myfinance.data.db.CategoryRuleEntity
 import app.myfinance.data.db.LoanSettlementEntity
+import app.myfinance.data.db.PayeeEntity
 import app.myfinance.data.db.PlannedPaymentEntity
 import app.myfinance.data.db.ReviewItemEntity
 import app.myfinance.data.db.TransactionEntity
@@ -18,6 +19,8 @@ import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.Network
+import app.myfinance.pay.PayeeKind
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -205,6 +208,31 @@ class BackupTest {
         BackupRepository.restoreInto(phone, data)
         assertEquals(bought.id, phone.transactions().findByDedupKey("momo:p2p")!!.conversionId)
         assertEquals(1, phone.balanceChecks().all().size)
+    }
+
+    @Test
+    fun `the people and shops you pay come back, and keep what this phone already knows`() = runBlocking {
+        val old = newDb()
+        old.payees().insert(PayeeEntity(kind = PayeeKind.NUMBER, digits = "0780000001", name = "My sister", momoName = "ALINE UWASE", network = Network.AIRTEL, lastUsedAt = 50, createdAt = 1))
+        old.payees().insert(PayeeEntity(kind = PayeeKind.SHOP, digits = "05234", momoName = "KAMALIZA TRADING 05234", lastUsedAt = 40, createdAt = 2))
+        old.payees().insert(PayeeEntity(kind = PayeeKind.BANK, digits = "12345678002", name = "I&M Bank", createdAt = 3))
+        val momo = old.wallets().insert(WalletEntity(type = Wallet.MOMO, currency = "RWF", displayName = "MoMo"))
+        old.transactions().insert(tx(momo, "momo:own", 50_000, template = Template.MOMO_BANK_TRANSFER).copy(kind = TxKind.INTERNAL_TRANSFER))
+        val data = BackupRepository.collectFrom(old, BackupSettings(), nowMs = 0)
+        assertEquals(data, BackupJson.decode(BackupJson.encode(data)))
+
+        val phone = newDb()
+        phone.payees().insert(PayeeEntity(kind = PayeeKind.SHOP, digits = "1", createdAt = 1))
+        phone.payees().insert(PayeeEntity(kind = PayeeKind.NUMBER, digits = "0780000001", name = "Aline", lastUsedAt = 90, createdAt = 2))
+        val here = phone.wallets().insert(WalletEntity(type = Wallet.MOMO, currency = "RWF", displayName = "MoMo"))
+        phone.transactions().insert(tx(here, "momo:own", 50_000, template = Template.MOMO_BANK_TRANSFER))
+        repeat(2) { BackupRepository.restoreInto(phone, data) }
+
+        val payees = phone.payees().all().associateBy { it.digits }
+        assertEquals(setOf("1", "0780000001", "05234", "12345678002"), payees.keys)
+        val aline = payees.getValue("0780000001")
+        assertEquals(listOf("Aline", "ALINE UWASE", Network.AIRTEL, 90L), listOf(aline.name, aline.momoName, aline.network, aline.lastUsedAt))
+        assertEquals("your own money moving", TxKind.INTERNAL_TRANSFER, phone.transactions().findByDedupKey("momo:own")!!.kind)
     }
 
     @Test

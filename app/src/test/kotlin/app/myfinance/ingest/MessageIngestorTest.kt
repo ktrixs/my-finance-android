@@ -11,6 +11,7 @@ import app.myfinance.data.db.WalletEntity
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.parser.ParserEngine
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.PaymentsRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,7 +49,8 @@ class MessageIngestorTest {
             db.transactions(), db.wallets(), db.categoryRules(), db.budgets(), db.loanSettlements(), db.plannedPayments(), settings, scope,
         )
         val budgets = BudgetWatcher(context, analytics, settings, scope)
-        return MessageIngestor(db, ParserEngine.default(), settings, wallets, db.transactions(), db.reviewItems(), budgets) {
+        val payments = PaymentsRepository(db, db.payees(), db.startedPayments(), db.transactions())
+        return MessageIngestor(db, ParserEngine.default(), settings, wallets, db.transactions(), db.reviewItems(), budgets, payments) {
             error("The widget has no part in this")
         }
     }

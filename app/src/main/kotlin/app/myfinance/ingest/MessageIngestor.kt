@@ -16,9 +16,13 @@ import app.myfinance.parser.ParserEngine
 import app.myfinance.parser.RawMessage
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.PaymentsRepository
 import app.myfinance.widget.WidgetUpdater
 import org.jsoup.Jsoup
 import java.security.MessageDigest
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -69,6 +73,7 @@ class MessageIngestor @Inject constructor(
     private val transactions: TransactionDao,
     private val reviewItems: ReviewItemDao,
     private val budgets: BudgetWatcher,
+    private val payments: PaymentsRepository,
     // Lazy: the widget reads the ledger, which uses this class.
     private val widgets: dagger.Lazy<WidgetUpdater>,
 ) {
@@ -103,7 +108,10 @@ class MessageIngestor @Inject constructor(
                         if (checkBudgets) widgets.get().refresh()
                         return IngestOutcome.Completed(it)
                     }
-                val id = transactions.insert(entity)
+                // One write, so that a payment started here never shows without the category chosen for it.
+                val id = db.withTransaction {
+                    transactions.insert(entity).also { if (it != -1L) payments.messageSaved(entity.copy(id = it)) }
+                }
                 if (id == -1L) {
                     IngestOutcome.Duplicate
                 } else {
@@ -114,7 +122,10 @@ class MessageIngestor @Inject constructor(
                     IngestOutcome.Saved(id)
                 }
             }
-            is ParseResult.Ignored -> IngestOutcome.Skipped(result.reason)
+            is ParseResult.Ignored -> {
+                if (result.reason == IgnoreReason.FAILED) payments.messageFailed(message.body, receivedAt(message, nowMs))
+                IngestOutcome.Skipped(result.reason)
+            }
             is ParseResult.Unrecognized -> {
                 reviewItems.insert(
                     ReviewItemEntity(
@@ -157,6 +168,9 @@ class MessageIngestor @Inject constructor(
         )
         return if (id != -1L) id else requireNotNull(wallets.find(type, code)).id
     }
+
+    private fun receivedAt(message: RawMessage, nowMs: Long): OffsetDateTime =
+        message.receivedAt ?: Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toOffsetDateTime()
 
     /** What the review screen shows: an email's subject and text without its HTML. */
     private fun reviewText(message: RawMessage): String {

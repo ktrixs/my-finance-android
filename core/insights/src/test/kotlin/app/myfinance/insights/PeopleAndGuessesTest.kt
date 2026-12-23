@@ -183,6 +183,25 @@ class PeopleAndGuessesTest {
     }
 
     @Test
+    fun `money sent to a person at Airtel is not airtime`() {
+        fun atAirtel(n: Int, amount: Long, to: String) =
+            txn(day(n), amount, Template.MOMO_BANK_TRANSFER, to, fee = 20).copy(counterpartyBank = "AIRTEL")
+        val c = categorize(
+            atAirtel(1, 20_000, "SANDRINE UWERA"),
+            atAirtel(2, 1_500, "JEAN BOSCO NIYONZIMA"),
+            atAirtel(3, 1_500, "SANDRINE UWERA"),
+            atAirtel(4, 1_500, "JEAN MUGISHA"),
+            txn(day(5), 1_000, Template.MOMO_BILL_PAYMENT, "AIRTEL Airtime"),
+            settings = CategorizerSettings(ownerNames = listOf("Mugisha Jean")),
+        )
+        assertEquals(
+            listOf(Categories.SENT_PEOPLE, Categories.TRANSPORT, Categories.SENT_PEOPLE, Categories.SENT_PEOPLE, Categories.AIRTIME_DATA),
+            c.map { it.category },
+        )
+        assertEquals(CategorySource.GUESS, c[1].source, "a small payment to a stranger is a moto fare, whatever their network")
+    }
+
+    @Test
     fun `the quick lookup finds exactly the people a name-by-name comparison finds`() {
         val names = listOf(
             "SANDRINE UWERA", "UWERA S.", "Uwera Sandrine", "OLIVIER MANZI", "Manzi O.", "JEAN MUGISHA",

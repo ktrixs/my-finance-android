@@ -9,6 +9,7 @@ import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.db.TxStatus
 import app.myfinance.insights.PlannedPayments
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.parser.TxKind
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -134,6 +135,7 @@ class BackupRepository @Inject constructor(
             settings = settings,
             plannedPayments = db.plannedPayments().all(),
             balanceChecks = db.balanceChecks().all(),
+            payees = db.payees().all(),
         )
 
         /**
@@ -141,7 +143,8 @@ class BackupRepository @Inject constructor(
          * transactions by the key that stops one alert being saved twice. A transaction already here
          * takes your category, note and loan details from the backup, and is removed if you had removed
          * it. Rules and budgets from the backup replace the same ones here. Payments to make are added
-         * unless the same one is already here, and transactions keep which payment they pay.
+         * unless the same one is already here, and transactions keep which payment they pay. So are the
+         * people and shops you pay, and one already here only takes what it doesn't know yet.
          */
         suspend fun restoreInto(db: AppDatabase, data: BackupData): RestoreResult = db.withTransaction {
             val walletIds = HashMap<Long, Long>()
@@ -192,6 +195,9 @@ class BackupRepository @Inject constructor(
                     note = tx.note ?: here.note,
                     loanWith = tx.loanWith ?: here.loanWith,
                     plannedPaymentId = plannedChoice(tx.plannedPaymentId) ?: here.plannedPaymentId,
+                    // Paid to your own account from the app, which the message alone doesn't always tell.
+                    kind = if (tx.kind == TxKind.INTERNAL_TRANSFER) tx.kind else here.kind,
+                    counterpartyWallet = here.counterpartyWallet ?: tx.counterpartyWallet,
                     status = if (tx.status == TxStatus.VOID) TxStatus.VOID else here.status,
                 )
                 if (merged != here) {
@@ -210,6 +216,21 @@ class BackupRepository @Inject constructor(
             data.balanceChecks
                 .filter { Triple(it.wallet, it.checkedAt, it.balanceMinor) !in checked }
                 .forEach { db.balanceChecks().insert(it.copy(id = 0)) }
+
+            for (payee in data.payees) {
+                val here = db.payees().find(payee.kind, payee.digits)
+                if (here == null) {
+                    db.payees().insert(payee.copy(id = 0))
+                } else {
+                    val merged = here.copy(
+                        name = here.name ?: payee.name,
+                        momoName = here.momoName ?: payee.momoName,
+                        network = here.network ?: payee.network,
+                        lastUsedAt = listOfNotNull(here.lastUsedAt, payee.lastUsedAt).maxOrNull(),
+                    )
+                    if (merged != here) db.payees().update(merged)
+                }
+            }
 
             data.rules.forEach { db.categoryRules().upsert(it) }
             data.budgets.forEach { db.budgets().upsert(it) }

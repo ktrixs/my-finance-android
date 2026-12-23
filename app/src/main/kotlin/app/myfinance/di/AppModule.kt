@@ -9,8 +9,10 @@ import app.myfinance.data.db.CategoryRuleDao
 import app.myfinance.data.db.DatabaseFile
 import app.myfinance.data.db.DeferredOpenHelper
 import app.myfinance.data.db.LoanSettlementDao
+import app.myfinance.data.db.PayeeDao
 import app.myfinance.data.db.PlannedPaymentDao
 import app.myfinance.data.db.ReviewItemDao
+import app.myfinance.data.db.StartedPaymentDao
 import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.WalletDao
 import app.myfinance.ingest.binance.BinanceApi
@@ -60,6 +62,12 @@ object AppModule {
 
     @Provides
     fun balanceChecks(db: AppDatabase): BalanceCheckDao = db.balanceChecks()
+
+    @Provides
+    fun payees(db: AppDatabase): PayeeDao = db.payees()
+
+    @Provides
+    fun startedPayments(db: AppDatabase): StartedPaymentDao = db.startedPayments()
 
     @Provides
     @Singleton
