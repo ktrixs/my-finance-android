@@ -85,12 +85,17 @@ class PayScreenTest {
     private class Phone : CodeOpener {
         var callsAllowed = false
         val codes = mutableListOf<String>()
+        val copied = mutableListOf<String>()
         override val missingPermissions: List<String> get() = if (callsAllowed) emptyList() else listOf(CALL_PHONE)
         override val sim = Sim.FINE
 
         override fun open(code: String): Opened {
             codes += code
             return if (callsAllowed) Opened.DIALLED else Opened.IN_DIALER
+        }
+
+        override fun copy(digits: String, hidden: Boolean) {
+            copied += if (hidden) "$digits, hidden" else digits
         }
     }
 
@@ -246,6 +251,37 @@ class PayScreenTest {
     }
 
     @Test
+    fun `a code that MTN refuses goes through its own menu`() {
+        phone.callsAllowed = true
+        show("kind" to "NUMBER")
+        type("Number or name", "0780000001")
+        typeAmount("1000")
+        tapPay("Pay 1,000 RWF")
+        waitFor("Did MTN refuse it?")
+        assertEquals("only what is needed is copied", emptyList<String>(), phone.copied)
+
+        compose.onNodeWithText("Open MTN's menu").performScrollTo().performClick()
+        waitFor("Paste the number")
+        compose.onNodeWithText("The code: *182*1*1#").assertExists()
+        compose.onNodeWithText("Did MTN refuse it here too?").assertExists()
+        assertEquals(listOf("*182*1*1*0780000001*1000#", "*182*1*1#"), phone.codes)
+        assertEquals(listOf("0780000001"), phone.copied)
+
+        compose.onNodeWithText("Open the menu again").performClick()
+        compose.waitUntil(WAIT_MS) {
+            compose.waitForIdle()
+            phone.codes.size == 3
+        }
+        assertEquals("the menu, not the code it refused", "*182*1*1#", phone.codes.last())
+        assertEquals("something else may have been copied since", List(2) { "0780000001" }, phone.copied)
+
+        receive { "*165*S*1000 RWF transferred to Aline Uwase (250780000001) at $it .Fee: 20RWF. Balance: 7400RWF.Dial *182*1*3# and send money abroad *EN#" }
+        waitFor("Paid")
+        assertEquals("one payment, however often it was opened", null, runBlocking { db.startedPayments().byId(2) })
+        assertEquals(PaymentStatus.PAID, runBlocking { db.startedPayments().byId(1) }!!.status)
+    }
+
+    @Test
     fun `money to your own account is moved, not spent`() {
         phone.callsAllowed = true
         show("kind" to "BANK")
@@ -259,6 +295,10 @@ class PayScreenTest {
         tapPay("Move 50,000 RWF")
         waitFor("Finish in MTN's window")
         assertEquals(listOf("*182*1*2*20000000123*50000#"), phone.codes)
+        compose.onNodeWithText("Open MTN's menu").performScrollTo().performClick()
+        waitFor("Paste your account number")
+        assertEquals("*182*1*2#", phone.codes.last())
+        assertEquals(listOf("20000000123, hidden"), phone.copied)
 
         receive {
             "TransactionId: 32602282631 Your payment of 50000 RWF to JEAN MUGISHA at IMBANK with token and ET Id: SUCCESSFUL at " +

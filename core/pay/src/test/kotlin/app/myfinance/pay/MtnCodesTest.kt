@@ -16,6 +16,14 @@ class MtnCodesTest {
     }
 
     @Test
+    fun `opens MTN's own menu at the same kind of payment`() {
+        assertEquals("*182*1*1#", MtnCodes.menu(PayRoute.MOMO_NUMBER))
+        assertEquals("*182*1*2#", MtnCodes.menu(PayRoute.EKASH_NUMBER))
+        assertEquals("*182*1*2#", MtnCodes.menu(PayRoute.EKASH_ACCOUNT))
+        assertEquals("*182*8*1#", MtnCodes.menu(PayRoute.MOMO_PAY))
+    }
+
+    @Test
     fun `never puts anything but the right digits in a code`() {
         assertFalse(MtnCodes.fits(PayRoute.MOMO_NUMBER, "780000001"))
         assertFalse(MtnCodes.fits(PayRoute.MOMO_NUMBER, "+250780000001"))

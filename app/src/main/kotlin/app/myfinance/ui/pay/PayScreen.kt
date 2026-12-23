@@ -148,6 +148,7 @@ data class PayActions(
 fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSettings: () -> Unit, viewModel: PayViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val started by viewModel.started.collectAsStateWithLifecycle()
+    val byMenu by viewModel.byMenu.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -186,11 +187,13 @@ fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSetti
             StartedContent(
                 payment,
                 opened = viewModel.opened,
+                byMenu = byMenu,
                 momoReadable = readable,
                 opensByItself = opensByItself,
                 actions = StartedActions(
                     onBack = onBack,
                     onOpenAgain = viewModel::openAgain,
+                    onOpenMenu = viewModel::openMenu,
                     onNotPaid = viewModel::notPaid,
                     onOpenTransaction = onOpenTransaction,
                     onOpenSettings = onOpenSettings,

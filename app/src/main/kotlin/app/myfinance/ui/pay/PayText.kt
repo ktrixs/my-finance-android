@@ -76,19 +76,52 @@ object PayText {
     /** One thing to do in MTN's window. */
     data class Step(val title: String, val text: String)
 
-    fun steps(payment: StartedUi, opened: Opened?): List<Step> = listOfNotNull(
-        Step("Tap the call button", "The code is already filled in.").takeIf { opened == Opened.IN_DIALER },
-        Step(
-            "Check the name MTN shows",
-            when {
-                payment.nameAtMtn != null -> sentence("It should be ${payment.nameAtMtn}")
-                payment.kind == PayeeKind.BANK -> "It should be your own."
-                else -> "It should be who you mean to pay. If it isn't, cancel there."
-            },
-        ),
-        Step("Type your MoMo PIN there", "This app never sees it."),
-        Step("Come back here", "This page changes when MoMo's message comes, and the payment is in your lists."),
-    )
+    /** What to do, one after the other. [byMenu] when MTN's own menu was opened, which still has to be told who and how much. */
+    fun steps(payment: StartedUi, opened: Opened?, byMenu: Boolean = false): List<Step> = buildList {
+        if (opened == Opened.IN_DIALER) add(Step("Tap the call button", "The code is already filled in."))
+        if (byMenu) {
+            add(Step("Paste ${theDigits(payment.kind)}", copied(payment)))
+            add(Step("Type the amount", "${payment.amountMinor}"))
+        }
+        add(
+            Step(
+                "Check the name MTN shows",
+                when {
+                    payment.nameAtMtn != null -> sentence("It should be ${payment.nameAtMtn}")
+                    payment.kind == PayeeKind.BANK -> "It should be your own."
+                    else -> "It should be who you mean to pay. If it isn't, cancel there."
+                },
+            ),
+        )
+        add(Step("Type your MoMo PIN there", "This app never sees it. Once it's paid, this page says so."))
+    }
+
+    private fun copied(payment: StartedUi): String {
+        val shown = when (payment.kind) {
+            PayeeKind.NUMBER -> ": ${PhoneNumbers.spaced(payment.digits)}"
+            PayeeKind.SHOP -> ": ${payment.digits}"
+            PayeeKind.BANK -> ""
+        }
+        return "It's copied$shown. Press and hold where you type, then tap Paste."
+    }
+
+    /**
+     * Another way when MTN refuses the code, which this app can't see happen. It says all there is to do: once the menu
+     * is open, it covers the steps.
+     */
+    fun refused(payment: StartedUi): String =
+        "Try MTN's own menu instead. ${theDigits(payment.kind).replaceFirstChar(Char::uppercase)} gets copied: press and hold to paste it " +
+            "there, then type ${payment.amountMinor}, then your PIN."
+
+    /** When MTN's own menu refuses it too, nothing on this side is left to change. */
+    fun refusedInMenu(kind: PayeeKind): String =
+        "Then the code isn't the problem. MTN may have trouble right now, or can't pay this ${digitsWord(kind)}. Try later, or call MTN on 100."
+
+    private fun theDigits(kind: PayeeKind): String = when (kind) {
+        PayeeKind.NUMBER -> "the number"
+        PayeeKind.SHOP -> "the shop's code"
+        PayeeKind.BANK -> "your account number"
+    }
 
     /** A name at the end can bring its own full stop: MoMo writes "Diane K.". */
     private fun sentence(text: String): String = if (text.endsWith('.')) text else "$text."

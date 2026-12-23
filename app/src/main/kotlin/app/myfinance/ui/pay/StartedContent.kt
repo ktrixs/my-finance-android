@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -85,6 +86,7 @@ import kotlinx.coroutines.launch
 data class StartedActions(
     val onBack: () -> Unit = {},
     val onOpenAgain: () -> Unit = {},
+    val onOpenMenu: () -> Unit = {},
     val onNotPaid: () -> Unit = {},
     val onOpenTransaction: (Long) -> Unit = {},
     val onOpenSettings: () -> Unit = {},
@@ -96,6 +98,7 @@ data class StartedActions(
 fun StartedContent(
     payment: StartedUi,
     opened: Opened? = null,
+    byMenu: Boolean = false,
     momoReadable: Boolean = true,
     opensByItself: Boolean = true,
     actions: StartedActions = StartedActions(),
@@ -113,7 +116,7 @@ fun StartedContent(
     }
     Scaffold(
         topBar = { AppTopBar("Pay", onBack = actions.onBack) },
-        bottomBar = { StartedBar(payment, opened, actions) },
+        bottomBar = { StartedBar(payment, opened, byMenu, actions) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         AnimatedContent(
@@ -142,9 +145,18 @@ fun StartedContent(
                                 icon = AppIcons.Notifications,
                             )
                         } else if (isLate(shown)) {
-                            LateNotice()
+                            Note(
+                                "Nothing from MoMo yet",
+                                "If you paid, its message can take a while. You can leave this page: the payment is recorded when the message comes.",
+                                AppIcons.Schedule,
+                            )
                         }
-                        StepsCard(shown, opened)
+                        StepsCard(shown, opened, byMenu)
+                        if (byMenu) {
+                            Note("Did MTN refuse it here too?", PayText.refusedInMenu(shown.kind), AppIcons.Info)
+                        } else if (opened != Opened.NOWHERE) {
+                            NoticeCard("Did MTN refuse it?", PayText.refused(shown), action = "Open MTN's menu", onAction = actions.onOpenMenu)
+                        }
                         if (opened == Opened.IN_DIALER && !opensByItself) {
                             TextButton(onClick = actions.onAllowCalls) { Text("Skip the dialer next time") }
                         }
@@ -193,22 +205,23 @@ private fun Headline(payment: StartedUi, opened: Opened?) {
 
 /** What to do in MTN's window, one thing after the other. */
 @Composable
-private fun StepsCard(payment: StartedUi, opened: Opened?) {
+private fun StepsCard(payment: StartedUi, opened: Opened?, byMenu: Boolean) {
+    val code = if (byMenu) payment.menuCode else payment.code
     AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (opened == Opened.NOWHERE) {
-                SelectionContainer { Text(payment.code, style = MaterialTheme.typography.titleLarge) }
+                SelectionContainer { Text(code, style = MaterialTheme.typography.titleLarge) }
                 Text(
                     "This device can't open it. Dial it on the phone with your MTN SIM.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            val steps = PayText.steps(payment, opened)
+            val steps = PayText.steps(payment, opened, byMenu)
             steps.forEachIndexed { i, step -> Step(i + 1, step) }
             if (opened != Opened.NOWHERE) {
                 SelectionContainer {
-                    Text("The code: ${payment.code}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("The code: $code", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -229,20 +242,16 @@ private fun Step(number: Int, step: PayText.Step) {
     }
 }
 
-/** Nothing has come for a while, which can be fine. */
+/** Something to know, with nothing to tap. */
 @Composable
-private fun LateNotice() {
+private fun Note(title: String, text: String, icon: ImageVector) {
     val tint = MaterialTheme.colorScheme.tertiary
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(tint.copy(alpha = 0.10f)).padding(16.dp)) {
-        Icon(AppIcons.Schedule, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(12.dp))
         Column {
-            Text("Nothing from MoMo yet", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "If you paid, its message can take a while. You can leave this page: the payment is recorded when the message comes.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -279,7 +288,7 @@ private fun FailedCard(payment: StartedUi) {
 
 /** What to do next, in reach of a thumb. */
 @Composable
-private fun StartedBar(payment: StartedUi, opened: Opened?, actions: StartedActions) {
+private fun StartedBar(payment: StartedUi, opened: Opened?, byMenu: Boolean, actions: StartedActions) {
     Column(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).navigationBarsPadding()
             .padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 6.dp),
@@ -305,7 +314,7 @@ private fun StartedBar(payment: StartedUi, opened: Opened?, actions: StartedActi
                         modifier = Modifier.padding(bottom = 6.dp),
                     )
                     OutlinedButton(onClick = actions.onOpenAgain, shape = shape, modifier = wide) {
-                        Text("Open the code again", style = MaterialTheme.typography.titleMedium)
+                        Text(if (byMenu) "Open the menu again" else "Open the code again", style = MaterialTheme.typography.titleMedium)
                     }
                 }
                 TextButton(onClick = actions.onNotPaid) { Text("I didn't pay") }

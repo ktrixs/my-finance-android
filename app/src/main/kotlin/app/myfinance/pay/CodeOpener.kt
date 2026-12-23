@@ -4,12 +4,16 @@ import android.Manifest.permission.CALL_PHONE
 import android.Manifest.permission.READ_PHONE_STATE
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
@@ -51,6 +55,9 @@ interface CodeOpener {
 
     /** Opens [code]. MTN then shows who gets how much and asks for the PIN, in a window this app can't see into. */
     fun open(code: String): Opened
+
+    /** Copies [digits], to paste where MTN's menu asks for them. Android shows what was copied, unless [hidden]. */
+    fun copy(digits: String, hidden: Boolean)
 }
 
 @Singleton
@@ -81,6 +88,14 @@ class PhoneCodeOpener @Inject constructor(@ApplicationContext private val contex
             show(address) -> Opened.IN_DIALER
             else -> Opened.NOWHERE
         }
+    }
+
+    override fun copy(digits: String, hidden: Boolean) {
+        val clip = ClipData.newPlainText("MoMo", digits)
+        if (hidden && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+        }
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
     }
 
     @SuppressLint("MissingPermission") // Checked in open(); a phone that doesn't let apps call throws, and the dialer is next.

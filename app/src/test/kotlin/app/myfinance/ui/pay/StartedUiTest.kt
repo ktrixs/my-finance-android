@@ -39,6 +39,14 @@ class StartedUiTest {
     }
 
     @Test
+    fun `gives MTN's menu, and what to paste there, in case it refuses the code`() {
+        val person = StartedUi.of(opened(PayRoute.MOMO_NUMBER, "0780000001", "My sister"), null)
+        assertEquals(listOf("*182*1*1#", "0780000001"), listOf(person.menuCode, person.digits))
+        val own = StartedUi.of(opened(PayRoute.EKASH_ACCOUNT, "20000000123", "I&M Bank"), null)
+        assertEquals(listOf("*182*1*2#", "20000000123"), listOf(own.menuCode, own.digits))
+    }
+
+    @Test
     fun `says what MoMo's message said, once it is in`() {
         val message = SampleData.schoolFees.copy(
             id = 7, walletId = 1, amountMinor = 5_000, feeMinor = 100, balanceAfterMinor = 41_300, counterparty = "ALINE UWASE", description = null,
@@ -54,14 +62,49 @@ class StartedUiTest {
     @Test
     fun `tells what to do in MTN's window, starting from where the code went`() {
         val payment = StartedUi.of(opened(PayRoute.MOMO_NUMBER, "0780000001", "My sister", "ALINE UWASE"), null)
-        assertEquals(
-            listOf("Check the name MTN shows", "Type your MoMo PIN there", "Come back here"),
-            PayText.steps(payment, Opened.DIALLED).map { it.title },
-        )
+        assertEquals(listOf("Check the name MTN shows", "Type your MoMo PIN there"), PayText.steps(payment, Opened.DIALLED).map { it.title })
         assertEquals("It should be Aline Uwase.", PayText.steps(payment, Opened.DIALLED).first().text)
         assertEquals("Tap the call button", PayText.steps(payment, Opened.IN_DIALER).first().title)
         val own = StartedUi.of(opened(PayRoute.EKASH_ACCOUNT, "20000000123", "I&M Bank"), null)
         assertEquals("It should be your own.", PayText.steps(own, null).first().text)
         assertEquals(PayeeKind.BANK, own.kind)
+    }
+
+    @Test
+    fun `tells what to paste and type in MTN's menu`() {
+        fun first(route: PayRoute, digits: String) = PayText.steps(StartedUi.of(opened(route, digits), null), Opened.DIALLED, byMenu = true).take(2).map { it.title to it.text }
+        val paste = "Press and hold where you type, then tap Paste."
+        assertEquals(
+            listOf("Paste the number" to "It's copied: 0780 000 001. $paste", "Type the amount" to "5000"),
+            first(PayRoute.MOMO_NUMBER, "0780000001"),
+        )
+        assertEquals("Paste the shop's code" to "It's copied: 052341. $paste", first(PayRoute.MOMO_PAY, "052341").first())
+        assertEquals("not shown in full", "Paste your account number" to "It's copied. $paste", first(PayRoute.EKASH_ACCOUNT, "20000000123").first())
+        val inDialer = PayText.steps(StartedUi.of(opened(PayRoute.MOMO_PAY, "052341"), null), Opened.IN_DIALER, byMenu = true)
+        assertEquals(
+            listOf("Tap the call button", "Paste the shop's code", "Type the amount", "Check the name MTN shows", "Type your MoMo PIN there"),
+            inDialer.map { it.title },
+        )
+    }
+
+    @Test
+    fun `says all there is to do before the menu covers the page`() {
+        fun words(route: PayRoute, digits: String) = PayText.refused(StartedUi.of(opened(route, digits), null))
+        assertEquals(
+            "Try MTN's own menu instead. The number gets copied: press and hold to paste it there, then type 5000, then your PIN.",
+            words(PayRoute.EKASH_NUMBER, "0730000001"),
+        )
+        assertEquals(
+            "Try MTN's own menu instead. The shop's code gets copied: press and hold to paste it there, then type 5000, then your PIN.",
+            words(PayRoute.MOMO_PAY, "052341"),
+        )
+        assertEquals(
+            "Try MTN's own menu instead. Your account number gets copied: press and hold to paste it there, then type 5000, then your PIN.",
+            words(PayRoute.EKASH_ACCOUNT, "20000000123"),
+        )
+        assertEquals(
+            "Then the code isn't the problem. MTN may have trouble right now, or can't pay this account number. Try later, or call MTN on 100.",
+            PayText.refusedInMenu(PayeeKind.BANK),
+        )
     }
 }

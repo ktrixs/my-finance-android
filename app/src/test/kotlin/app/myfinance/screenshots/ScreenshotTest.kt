@@ -680,7 +680,7 @@ class ScreenshotTest {
 
     private fun startedPayment(status: PaymentStatus, paid: StartedUi.Paid? = null) = StartedUi(
         id = 1, status = status, kind = PayeeKind.NUMBER, name = "Aline", to = "0780 000 001", nameAtMtn = "Aline Uwase", amountMinor = 5_000,
-        code = "*182*1*1*0780000001*5000#", startedAt = System.currentTimeMillis(), paid = paid,
+        digits = "0780000001", code = "*182*1*1*0780000001*5000#", menuCode = "*182*1*1#", startedAt = System.currentTimeMillis(), paid = paid,
     )
 
     private val paidInFull = StartedUi.Paid(txId = 1, feeMinor = 100, balanceMinor = 597_200, name = "Aline Uwase", category = Categories.SENT_PEOPLE)
@@ -688,6 +688,12 @@ class ScreenshotTest {
     @Test fun payWaiting() = still("16-pay-waiting") { StartedContent(startedPayment(PaymentStatus.WAITING), Opened.DIALLED) }
 
     @Test fun payWaitingDark() = still("16-pay-waiting-dark", dark = true) { StartedContent(startedPayment(PaymentStatus.WAITING), Opened.DIALLED) }
+
+    @Test fun payByMenu() = still("16-pay-by-menu") { StartedContent(startedPayment(PaymentStatus.WAITING), Opened.DIALLED, byMenu = true) }
+
+    @Test fun payByMenuDark() = still("16-pay-by-menu-dark", dark = true) {
+        StartedContent(startedPayment(PaymentStatus.WAITING), Opened.DIALLED, byMenu = true)
+    }
 
     @Test fun payInDialer() = still("16-pay-in-dialer") {
         StartedContent(startedPayment(PaymentStatus.WAITING), Opened.IN_DIALER, momoReadable = false, opensByItself = false)

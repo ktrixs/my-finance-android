@@ -97,6 +97,9 @@ class PayViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** Whether MTN's own menu was opened for the started payment, instead of the code with everything in it. */
+    val byMenu: StateFlow<Boolean> = savedState.getStateFlow(BY_MENU, false)
+
     val sim: Sim get() = opener.sim
 
     init {
@@ -204,14 +207,23 @@ class PayViewModel @Inject constructor(
         val payment = withContext(Dispatchers.Default) { build(filledIn, known) }.payment ?: return@openOnce
         val id = payments.start(payment)
         opened = opener.open(MtnCodes.pay(payment.route, payment.payee.digits!!, payment.amountMinor))
+        savedState[BY_MENU] = false
         savedState[STARTED] = id
     }
 
     /** Opens the same code again: MTN's window was closed too soon, or MoMo said the payment failed. */
-    fun openAgain() = openOnce {
+    fun openAgain() = reopen(byMenu.value)
+
+    /** Opens MTN's own menu for the same payment, after MTN refused the code with everything in it. */
+    fun openMenu() = reopen(menu = true)
+
+    private fun reopen(menu: Boolean) = openOnce {
         val payment = started.value ?: return@openOnce
         payments.startAgain(payment.id)
-        opened = opener.open(payment.code)
+        savedState[BY_MENU] = menu
+        // Each time: something else may have been copied since.
+        if (menu) opener.copy(payment.digits, hidden = payment.kind == PayeeKind.BANK)
+        opened = opener.open(if (menu) payment.menuCode else payment.code)
     }
 
     private fun openOnce(open: suspend () -> Unit) {
@@ -241,6 +253,7 @@ class PayViewModel @Inject constructor(
 
     private companion object {
         const val STARTED = "started"
+        const val BY_MENU = "byMenu"
         const val NONE = 0L
         const val MAX_QUERY = 40
     }

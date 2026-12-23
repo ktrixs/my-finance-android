@@ -3,11 +3,13 @@ package app.myfinance.pay
 import android.Manifest.permission.CALL_PHONE
 import android.Manifest.permission.READ_PHONE_STATE
 import android.app.Application
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
@@ -74,6 +76,20 @@ class PhoneCodeOpenerTest {
         Shadow.extract<ShadowTelephonyManager>(manager).setSimOperator(operator)
         phone.setTelephonyManagerForHandle(handle, manager)
         return handle
+    }
+
+    @Test
+    fun `copies what MTN's menu asks for, and keeps an account out of what Android shows`() {
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        opener.copy("0780000001", hidden = false)
+        assertEquals("0780000001", clipboard.primaryClip!!.getItemAt(0).text)
+        assertNull(clipboard.primaryClip!!.description.extras)
+
+        opener.copy("20000000123", hidden = true)
+        assertEquals("20000000123", clipboard.primaryClip!!.getItemAt(0).text)
+        // Android shows nothing of it before 13.
+        val hidden = clipboard.primaryClip!!.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE")
+        assertEquals(true.takeIf { Build.VERSION.SDK_INT >= 33 }, hidden)
     }
 
     @Test

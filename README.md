@@ -29,15 +29,19 @@ dedup key per transaction). Alerts from MoMo or I&M in an unknown layout go to a
 The app doesn't pay. It fills in one of MTN's `*182#` codes and opens it; MTN then shows who gets how much and asks
 for the PIN in its own window, which the app can't see into.
 
-| To | Code |
-|---|---|
-| An MTN number | `*182*1*1*NUMBER*AMOUNT#` |
-| An Airtel number, by eKash | `*182*1*2*NUMBER*AMOUNT#` |
-| Your own bank account, by eKash | `*182*1*2*ACCOUNT*AMOUNT#` |
-| A shop, by MoMoPay | `*182*8*1*CODE*AMOUNT#` |
+| To | Code | MTN's own menu |
+|---|---|---|
+| An MTN number | `*182*1*1*NUMBER*AMOUNT#` | `*182*1*1#` |
+| An Airtel number, by eKash | `*182*1*2*NUMBER*AMOUNT#` | `*182*1*2#` |
+| Your own bank account, by eKash | `*182*1*2*ACCOUNT*AMOUNT#` | `*182*1*2#` |
+| A shop, by MoMoPay | `*182*8*1*CODE*AMOUNT#` | `*182*8*1#` |
 
 MTN doesn't publish these in one place. They are what people dial and what other apps in Rwanda open (December 2026),
 all in `MtnCodes`, so that a changed menu is one place to follow.
+
+MTN sometimes refuses a code with an error that names no reason, and the app can't see that happen. The waiting page
+then offers MTN's own menu for the same payment: it asks for who and how much one after the other, and the app copies
+the number, code or account to paste there.
 
 1. `PayViewModel` saves the payment as waiting (`started_payments`), and `PhoneCodeOpener` dials the code. Without the
    permission to make calls, the code opens in the phone's dialer instead.

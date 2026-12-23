@@ -42,8 +42,14 @@ object MtnCodes {
     fun pay(route: PayRoute, to: String, amount: Long): String {
         require(fits(route, to)) { "Not something $route can pay" }
         require(amount in 1..MOST) { "Not an amount to pay" }
-        return "${menu(route)}*$to*$amount#"
+        return "${start(route)}*$to*$amount#"
     }
+
+    /**
+     * The code that opens MTN's own menu at the same payment. It asks for who and how much one after the other, for
+     * when MTN refuses them all in one code.
+     */
+    fun menu(route: PayRoute): String = "${start(route)}#"
 
     /** Whether [to] is written the way [route] needs it: digits only, and as many as there should be. */
     fun fits(route: PayRoute, to: String): Boolean = to.all { it in '0'..'9' } && when (route) {
@@ -52,7 +58,7 @@ object MtnCodes {
         PayRoute.MOMO_PAY -> to.length in SHOP_CODE_LENGTHS
     }
 
-    private fun menu(route: PayRoute) = when (route) {
+    private fun start(route: PayRoute) = when (route) {
         PayRoute.MOMO_NUMBER -> "*182*1*1"
         PayRoute.EKASH_NUMBER, PayRoute.EKASH_ACCOUNT -> "*182*1*2"
         PayRoute.MOMO_PAY -> "*182*8*1"

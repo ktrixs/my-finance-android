@@ -23,8 +23,12 @@ data class StartedUi(
     /** What MTN's window should call them, when the app knows. */
     val nameAtMtn: String?,
     val amountMinor: Long,
+    /** The number, code or account itself, to paste where MTN's menu asks for it. */
+    val digits: String,
     /** What was dialled, to dial by hand if nothing opened. */
     val code: String,
+    /** Opens MTN's own menu at this payment, for when it refuses [code]. */
+    val menuCode: String,
     val startedAt: Long,
     val paid: Paid? = null,
 ) {
@@ -58,7 +62,9 @@ data class StartedUi(
                 to = number.takeIf { payment.name != null || payee.momoName != null },
                 nameAtMtn = payee.momoName?.let { KnownPayee(kind, null, momoName = it).name },
                 amountMinor = payment.amountMinor,
+                digits = payment.digits,
                 code = MtnCodes.pay(payment.route, payment.digits, payment.amountMinor),
+                menuCode = MtnCodes.menu(payment.route),
                 startedAt = payment.startedAt,
                 paid = payment.transactionId?.takeIf { payment.status == PaymentStatus.PAID }?.let { id ->
                     Paid(
