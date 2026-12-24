@@ -22,66 +22,99 @@ import javax.mail.search.ReceivedDateTerm
 data class AlertEmail(val from: String?, val subject: String?, val body: String, val sentAt: Instant)
 
 /** Why Gmail could not be read. */
-sealed class ImapProblem(message: String) : Exception(message) {
-    class WrongPassword : ImapProblem("Gmail refused the email or app password.")
+sealed class ImapProblem(message: String, cause: Throwable? = null) : Exception(message, cause) {
+    class WrongPassword : ImapProblem(WRONG_PASSWORD)
 
-    class Unreachable(cause: Throwable) : ImapProblem("Could not reach Gmail: ${cause.message ?: cause.javaClass.simpleName}")
+    class Unreachable(cause: Throwable) : ImapProblem("Could not reach Gmail: ${cause.message ?: cause.javaClass.simpleName}", cause)
+
+    /** The connection went away while emails were being read. What came before is kept. */
+    class Dropped(cause: Throwable?) :
+        ImapProblem("The connection to Gmail dropped while reading your alerts.", cause)
+
+    companion object {
+        const val WRONG_PASSWORD = "Gmail refused the email or app password."
+    }
+}
+
+/** Where the mailbox is: Gmail, or a stand-in when the app is tested. */
+data class MailServer(val host: String, val port: Int, val encrypted: Boolean) {
+    companion object {
+        val GMAIL = MailServer("imap.gmail.com", 993, encrypted = true)
+    }
 }
 
 /**
  * Reads I&M alert emails over IMAP with a Gmail app password. Only messages from the bank's address are
  * searched for and downloaded; the rest of the mailbox is never fetched.
  */
-class ImapAlertClient @Inject constructor() {
+class ImapAlertClient(private val server: MailServer) {
+    @Inject constructor() : this(MailServer.GMAIL)
+
     /** Signs in and opens the mailbox, to check the email and app password. */
     fun verify(email: String, appPassword: String) {
         withStore(email, appPassword) { store -> allMailFolder(store).close() }
     }
 
-    /** Alert emails from [senderDomain] received since [since], oldest first. */
-    fun fetch(email: String, appPassword: String, since: Instant, senderDomain: String = BANK_DOMAIN): List<AlertEmail> =
-        withStore(email, appPassword) { store ->
-            val folder = allMailFolder(store)
-            try {
-                val term = AndTerm(FromStringTerm(senderDomain), ReceivedDateTerm(ComparisonTerm.GE, Date.from(since)))
-                val found = folder.search(term)
-                folder.fetch(found, FetchProfile().apply { add(FetchProfile.Item.ENVELOPE); add(FetchProfile.Item.CONTENT_INFO) })
-                found.mapNotNull { message -> toAlert(message) }
-                    // ReceivedDateTerm matches whole days, so trim to the exact moment.
-                    .filter { !it.sentAt.isBefore(since) }
-                    .sortedBy { it.sentAt }
-            } finally {
-                folder.close(false)
-            }
+    /**
+     * Reads the alert emails from [senderDomain] received since [since], oldest first, and hands them to [onRead] a
+     * few at a time, so that what was read before a connection drops isn't lost. Returns how many there were.
+     */
+    suspend fun read(
+        email: String,
+        appPassword: String,
+        since: Instant,
+        senderDomain: String = BANK_DOMAIN,
+        onRead: suspend (List<AlertEmail>) -> Unit,
+    ): Int = withStore(email, appPassword) { store ->
+        val folder = allMailFolder(store)
+        try {
+            val term = AndTerm(FromStringTerm(senderDomain), ReceivedDateTerm(ComparisonTerm.GE, Date.from(since)))
+            val found = folder.search(term)
+            folder.fetch(found, FetchProfile().apply { add(FetchProfile.Item.ENVELOPE); add(FetchProfile.Item.CONTENT_INFO) })
+            // The search goes by whole days, so trim to the exact moment.
+            val wanted = found.mapNotNull { message -> sentAt(message)?.takeIf { !it.isBefore(since) }?.let { it to message } }
+                .sortedBy { (sentAt, _) -> sentAt }
+            for (batch in wanted.chunked(BATCH)) onRead(batch.map { (sentAt, message) -> toAlert(folder, message, sentAt) })
+            wanted.size
+        } finally {
+            closeQuietly { folder.close(false) }
         }
+    }
 
-    private fun <T> withStore(email: String, appPassword: String, block: (Store) -> T): T {
+    private inline fun <T> withStore(email: String, appPassword: String, block: (Store) -> T): T {
+        val protocol = if (server.encrypted) "imaps" else "imap"
         val session = Session.getInstance(
             Properties().apply {
-                put("mail.store.protocol", "imaps")
-                put("mail.imaps.host", HOST)
-                put("mail.imaps.port", PORT.toString())
+                put("mail.store.protocol", protocol)
+                put("mail.$protocol.host", server.host)
+                put("mail.$protocol.port", server.port.toString())
                 put("mail.imaps.ssl.enable", "true")
                 put("mail.imaps.ssl.checkserveridentity", "true")
-                put("mail.imaps.connectiontimeout", "20000")
-                put("mail.imaps.timeout", "60000")
+                put("mail.$protocol.connectiontimeout", "20000")
+                put("mail.$protocol.timeout", "60000")
             },
         )
-        val store = session.getStore("imaps")
+        val store = session.getStore(protocol)
         try {
             // Google shows app passwords in groups of four ("abcd efgh ijkl mnop"); the spaces are not part of it.
-            store.connect(HOST, PORT, email.trim(), appPassword.replace(" ", ""))
+            store.connect(server.host, server.port, email.trim(), appPassword.replace(" ", ""))
             return block(store)
         } catch (e: AuthenticationFailedException) {
             throw ImapProblem.WrongPassword()
         } catch (e: MessagingException) {
             throw ImapProblem.Unreachable(e)
         } finally {
-            try {
-                store.close()
-            } catch (_: MessagingException) {
-                // Already disconnected.
-            }
+            closeQuietly { store.close() }
+        }
+    }
+
+    private inline fun closeQuietly(close: () -> Unit) {
+        try {
+            close()
+        } catch (_: MessagingException) {
+            // Already disconnected.
+        } catch (_: IllegalStateException) {
+            // The connection took the folder with it.
         }
     }
 
@@ -93,18 +126,31 @@ class ImapAlertClient @Inject constructor() {
         return (all ?: store.getFolder("INBOX")).apply { open(Folder.READ_ONLY) }
     }
 
-    private fun toAlert(message: Message): AlertEmail? {
-        val sentAt = (message.sentDate ?: message.receivedDate)?.toInstant() ?: return null
+    private fun sentAt(message: Message): Instant? = (message.sentDate ?: message.receivedDate)?.toInstant()
+
+    /**
+     * An email whose text comes back empty is either really empty or was cut off by a connection that is gone.
+     * Asking whether the folder is still open sends Gmail a line, so it tells the two apart; taking the second for the
+     * first would save the payment from its subject alone, without who it went to.
+     */
+    private fun toAlert(folder: Folder, message: Message, sentAt: Instant): AlertEmail {
         val from = (message.from?.firstOrNull() as? InternetAddress)?.address
-        val body = MimeText.bodyOf(message).orEmpty()
+        var problem: MessagingException? = null
+        val body = try {
+            MimeText.bodyOf(message).orEmpty()
+        } catch (e: MessagingException) {
+            problem = e
+            ""
+        }
+        if (body.isBlank() && !folder.isOpen) throw ImapProblem.Dropped(problem)
         return AlertEmail(from = from, subject = message.subject, body = body, sentAt = sentAt)
     }
 
     companion object {
-        const val HOST = "imap.gmail.com"
-        const val PORT = 993
-
-        /** I&M Bank Rwanda sends its alerts from this domain (iMbanking@imbank.co.rw). */
+        /** I&M Bank Rwanda sends its alerts from this domain (IMebanking@imbank.co.rw). */
         const val BANK_DOMAIN = "imbank.co.rw"
+
+        /** Emails read before they are saved. */
+        private const val BATCH = 20
     }
 }

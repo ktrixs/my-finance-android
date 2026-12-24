@@ -16,13 +16,13 @@ Everything stays on the phone, in an SQLCipher-encrypted database, behind a PIN.
 
 | Source | How | Code |
 |---|---|---|
-| MoMo SMS | Notification access: the SMS app's notifications, only from the `M-Money` sender | `app/.../ingest/MomoNotificationListener.kt` |
-| MoMo SMS (`sms` build only) | `RECEIVE_SMS` broadcast and a one-off inbox import, `READ_SMS` | `app/src/sms/` |
+| MoMo and MoKash SMS | Notification access: the SMS app's notifications, only from the `M-Money` and `MoKash` senders | `app/.../ingest/MomoNotificationListener.kt` |
+| MoMo and MoKash SMS (`sms` build only) | `RECEIVE_SMS` broadcast and a one-off inbox import, `READ_SMS` | `app/src/sms/` |
 | I&M alerts | Gmail over IMAP with an app password, every 30 minutes; only mail from `imbank.co.rw` is fetched | `app/.../ingest/imap/` |
 | Binance | Its API every 6 hours, with a read-only key (a key that can trade, withdraw or transfer is refused); or typed in by hand | `app/.../ingest/binance/` |
 
 Every source goes through `MessageIngestor`: parse, find or create the wallet, save once (a unique
-dedup key per transaction). Alerts from MoMo or I&M in an unknown layout go to a review list.
+dedup key per transaction). Alerts from MoMo, MoKash or I&M in an unknown layout go to a review list.
 
 ## Paying from the app
 

@@ -106,7 +106,7 @@ class MimeTextTest {
         val template = requireNotNull(javaClass.getResource("/fixtures/imbank/alert_layout_2026_12.html")).readText()
         val alert = mapOf(
             "BANNER" to "Debit", "GREETING_NAME" to "MUGISHA JEAN", "ACCOUNT" to "1234*****56",
-            "REFERENCE" to "2010 / 0220521", "BRANCH" to "KIGALI HQ", "DESCRIPTION" to "MB EKASH TO ALICE UWASE PDF",
+            "REFERENCE" to "2010 / 0220417", "BRANCH" to "KIGALI HQ", "DESCRIPTION" to "MB EKASH TO ALICE UWASE PDF",
             "AMOUNT" to "15,000.00", "CURRENCY" to "RWF", "VALUE_DATE" to "21-12-2026", "AS_AT" to "09:12",
             "BALANCE" to "120,000.00",
         ).entries.fold(template) { acc, (k, v) -> acc.replace("{{$k}}", v) }
@@ -119,7 +119,7 @@ class MimeTextTest {
         assertTrue("result was $result", result is ParseResult.Parsed)
         val tx = (result as ParseResult.Parsed).transaction
         assertEquals("ALICE UWASE", tx.counterparty)
-        assertEquals("2010 / 0220521", tx.externalId)
+        assertEquals("2010 / 0220417", tx.externalId)
         assertEquals(0, java.math.BigDecimal("120000").compareTo(tx.balanceAfter))
         assertEquals("MUGISHA JEAN", tx.accountHolder)
     }

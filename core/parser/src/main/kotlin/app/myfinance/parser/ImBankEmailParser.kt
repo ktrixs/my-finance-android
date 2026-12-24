@@ -21,7 +21,7 @@ import java.util.Locale
  * Labels are matched case-insensitively and tolerate a trailing colon, extra
  * whitespace and label/value pairs laid out several to a row.
  *
- * Checked against 50 real alerts (Sep to Dec 2026). Pass the email's Date header as
+ * Checked against 253 real alerts (Jun to Dec 2026). Pass the email's Date header as
  * [RawMessage.receivedAt]: it is needed for the right transaction date.
  */
 class ImBankEmailParser : MessageParser {
@@ -84,9 +84,10 @@ class ImBankEmailParser : MessageParser {
                 balanceAfter = balance,
                 timestamp = timestamp,
                 externalId = reference,
-                dedupKey = reference?.let { ParseUtils.idKey(Wallet.IM_BANK, it.replace(" ", "")) }
+                dedupKey = reference?.let { ImBankKeys.of(it, valueDate?.toString(), direction, amount) }
                     ?: ParseUtils.hashKey(Wallet.IM_BANK, timestamp, amount, description, balance),
                 counterparty = meaning.counterparty,
+                counterpartyPhone = meaning.counterpartyPhone,
                 counterpartyWallet = meaning.counterpartyWallet,
                 linkedExternalId = meaning.linkedExternalId,
                 description = description,
@@ -137,12 +138,13 @@ class ImBankEmailParser : MessageParser {
         val counterparty: String?,
         val counterpartyWallet: Wallet? = null,
         val linkedExternalId: String? = null,
+        val counterpartyPhone: String? = null,
     )
 
     /**
-     * Reads the Description line: eKash transfers to and from MoMo, reversals, payroll credits. A transfer to
-     * or from a phone that names you (as you typed your name, or as the greeting writes it) is your own money
-     * moving between I&M and your MoMo, whatever reason follows the name.
+     * Reads the Description line: transfers to and from phones and other accounts, reversals, payroll credits. A
+     * transfer to or from a phone that names you (as you typed your name, or as the greeting writes it) is your own
+     * money moving between I&M and your MoMo, whatever reason follows the name.
      */
     private fun describe(direction: Direction, description: String?, context: ParserContext, holder: String?): Meaning {
         fun isOwner(name: String) = listOf(context.ownerName, holder).any {
@@ -157,7 +159,7 @@ class ImBankEmailParser : MessageParser {
         if (direction == Direction.CREDIT) {
             REVERSED.matchEntire(description)?.let { m ->
                 val original = m.groupValues[1].trim()
-                val name = EKASH_OUT.matchEntire(original)?.let { stripTrailingCode(it.groupValues[1]) }
+                val name = EKASH_OUT.matchEntire(original)?.let { ImBankNames.withoutEmptyReason(it.groupValues[1]) }
                 return Meaning(TxKind.REFUND, name ?: original.ifEmpty { null })
             }
         }
@@ -168,10 +170,18 @@ class ImBankEmailParser : MessageParser {
                 val toSelf = isOwner(raw)
                 return Meaning(
                     kind = if (toSelf) TxKind.INTERNAL_TRANSFER else TxKind.EXPENSE,
-                    counterparty = stripTrailingCode(raw),
+                    counterparty = ImBankNames.withoutEmptyReason(raw),
                     // eKash sends to a mobile money number; for the owner that is their own MoMo wallet.
                     counterpartyWallet = if (toSelf) Wallet.MOMO else null,
                 )
+            }
+            PHONE_OUT.matchEntire(description)?.let { m ->
+                return Meaning(TxKind.EXPENSE, localNumber(m.groupValues[1]), counterpartyPhone = m.groupValues[1])
+            }
+            ACCOUNT_OUT.matchEntire(description)?.let { m ->
+                val where = if (m.groupValues[1].equals("LOCAL", ignoreCase = true)) "Account at another bank" else "Another I&M account"
+                val reason = m.groupValues[2].trim().takeUnless { it.isEmpty() || ImBankNames.isEmptyReason(it) }
+                return Meaning(TxKind.EXPENSE, listOfNotNull(where, reason?.lowercase(Locale.ROOT)).joinToString(": "))
             }
             return default
         }
@@ -188,17 +198,22 @@ class ImBankEmailParser : MessageParser {
                 linkedExternalId = ref,
             )
         }
+        PHONE_IN.matchEntire(description)?.let { m ->
+            return Meaning(
+                kind = TxKind.INCOME,
+                counterparty = localNumber(m.groupValues[1]),
+                linkedExternalId = m.groupValues[2],
+                counterpartyPhone = m.groupValues[1],
+            )
+        }
         PAYER_AFTER_SLASH.matchEntire(description)?.let { m ->
             return Meaning(TxKind.INCOME, m.groupValues[1].trim())
         }
         return default
     }
 
-    /** "ANGEL RUSARO PAY" -> "ANGEL RUSARO": I&M appends a short code to eKash names. */
-    private fun stripTrailingCode(name: String): String {
-        val words = ParseUtils.normalizeSpaces(name).split(' ')
-        return if (words.size >= 3 && words.last().length in 2..4) words.dropLast(1).joinToString(" ") else words.joinToString(" ")
-    }
+    /** 250780000111 as people know it: 0780000111. */
+    private fun localNumber(digits: String): String = "0" + digits.takeLast(LOCAL_DIGITS)
 
     /** Collects label -> value from table rows, keyed by lower-case label without colon. */
     private fun labelValues(doc: Document): Map<String, String> {
@@ -277,11 +292,20 @@ class ImBankEmailParser : MessageParser {
         /** A layout read as a table names at least this many of the labels; fewer means it wasn't one. */
         const val MIN_TABLE_LABELS = 3
 
-        /** "EKASH 32602282630 FROM JEAN MUGISHA" or "EKASH FTCM26335UP2FJ7QY FROM ACME LTD". */
+        /** "EKASH 32600000630 FROM JEAN MUGISHA" or "EKASH FTCM26335AB1CD2EF FROM ACME LTD". */
         val EKASH_IN = Regex("""EKASH\s+(\S+)\s+FROM\s+(.+)""", OPT)
 
-        /** "MB EKASH TO ANGEL RUSARO PAY". */
-        val EKASH_OUT = Regex("""MB\s+EKASH\s+TO\s+(.+)""", OPT)
+        /** "MB EKASH TO ANGEL RUSARO PAY" from the phone app, "IB EKASH TO ..." from the website. */
+        val EKASH_OUT = Regex("""(?:MB|IB)\s+EKASH\s+TO\s+(.+)""", OPT)
+
+        /** "IB MTN MOMO TO 250780000111 PAYEE": to a phone by its number, before I&M had eKash. No name in it. */
+        val PHONE_OUT = Regex("""(?:MB|IB)\s+\w+\s+(?:MOMO|MONEY)\s+TO\s+(\d{9,12})\b.*""", OPT)
+
+        /** "PUSHPULL - 250780000111/28800000055": taken from a phone's MoMo into I&M, with MoMo's own number for it. */
+        val PHONE_IN = Regex("""PUSHPULL\s*-\s*(\d{9,12})\s*/\s*(\d{8,})""", OPT)
+
+        /** "IB WITHIN INM TRANSFER RENT JULY" and "000002650000 MB Local Transfer payee": to an account, and why. */
+        val ACCOUNT_OUT = Regex("""(?:\d+\s+)?(?:MB|IB)\s+(WITHIN\s+INM|LOCAL)\s+TRANSFER\b(.*)""", OPT)
 
         /** "REVERSED : MB EKASH TO ..." */
         val REVERSED = Regex("""REVERSED\s*:\s*(.*)""", OPT)
@@ -300,6 +324,9 @@ class ImBankEmailParser : MessageParser {
 
         /** MoMo transaction ids are all digits (11 so far). */
         val MOMO_TX_ID = Regex("""\d{8,}""")
+
+        /** Digits of a Rwandan number after the 0 or the country code. */
+        const val LOCAL_DIGITS = 9
 
         /** An alert can arrive a little before the bank's "as at" clock (clock skew). */
         const val MAX_ALERT_DELAY_AHEAD_MINUTES = 10L

@@ -7,7 +7,17 @@ import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
-enum class Cadence(val label: String, val days: Int) { WEEKLY("Every week", 7), MONTHLY("Every month", 30) }
+enum class Cadence(val label: String, val days: Int) {
+    WEEKLY("Every week", 7),
+    MONTHLY("Every month", 30),
+    ;
+
+    /** What a payment of [amountMinor] at this rhythm costs in a month: 52 weeks make 12 months. */
+    fun monthly(amountMinor: Long): Long = when (this) {
+        WEEKLY -> (amountMinor * 52 / 12.0).roundToLong()
+        MONTHLY -> amountMinor
+    }
+}
 
 /** A payment that comes back on a schedule: a subscription, a bill, rent. */
 data class RecurringPayment(
@@ -27,8 +37,9 @@ data class RecurringPayment(
 /**
  * Finds payments made to the same payee at a steady rhythm and for a similar amount: bills,
  * subscriptions, rent, a gym. It needs three payments at least, and the last one must be recent enough
- * that the habit still looks alive. Everyday spending (the weekly shop, rides, meals out) is left out
- * even when it is regular: it is not a commitment to plan around.
+ * that the habit still looks alive. Everyday spending (the weekly shop, rides, meals out) and money for
+ * people you know are left out even when they are regular: neither is a commitment to plan around. A
+ * person you pay for something, like your landlord, is found once their payments are filed under it.
  */
 object RecurringDetector {
     private const val LOOKBACK_DAYS = 200L
@@ -40,6 +51,8 @@ object RecurringDetector {
         Categories.SHOPPING,
         Categories.CASH,
         Categories.FEES,
+        Categories.SENT_PEOPLE,
+        Categories.GIFTS,
     )
 
     fun detect(all: List<Categorized>, today: LocalDate, currency: String): List<RecurringPayment> {
@@ -88,7 +101,7 @@ object RecurringDetector {
             lastDate = last,
             nextDate = next,
             timesSeen = visits.size,
-            monthlyMinor = (typical * 30.0 / gap).roundToLong(),
+            monthlyMinor = cadence.monthly(typical.roundToLong()),
         )
     }
 

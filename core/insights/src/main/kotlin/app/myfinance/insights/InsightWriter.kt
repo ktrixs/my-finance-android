@@ -54,7 +54,8 @@ class InsightWriter(private val money: (Long) -> String) {
         biggestMove(summary, up = true)?.let(::add)
         if (summary.feesMinor > 0) {
             val top = summary.fees.first()
-            val rest = if (summary.fees.size > 1) " Most of it was ${top.label.lowercase(Locale.ROOT)}, ${money(top.amountMinor)}." else ""
+            val part = if (top.amountMinor * 2 > summary.feesMinor) "Most of it" else "The largest part"
+            val rest = if (summary.fees.size > 1) " $part was ${top.label.lowercase(Locale.ROOT)}, ${money(top.amountMinor)}." else ""
             add(
                 Insight(
                     InsightKind.FEES,
@@ -80,7 +81,7 @@ class InsightWriter(private val money: (Long) -> String) {
                 Insight(
                     InsightKind.OVERDRAFT,
                     "You used the MoMo overdraft $times",
-                    "Its access fees came to ${money(summary.overdraftFeesMinor)} ${period(summary)}.",
+                    "It cost you ${money(summary.overdraftFeesMinor)} in fees and interest ${period(summary)}.",
                     Categories.FEES.key,
                 ),
             )

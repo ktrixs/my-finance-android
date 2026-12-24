@@ -210,6 +210,10 @@ fun SettingsScreen(
                 val shown = { type: Wallet -> wallets.any { it.type == type && it.enabled } }
                 SwitchRow("MTN MoMo", null, shown(Wallet.MOMO)) { viewModel.setWalletShown(Wallet.MOMO, it) }
                 SwitchRow("I&M Bank", null, shown(Wallet.IM_BANK)) { viewModel.setWalletShown(Wallet.IM_BANK, it) }
+                // Not everyone with MoMo saves on MoKash: it comes with its first message.
+                if (wallets.any { it.type == Wallet.MOKASH }) {
+                    SwitchRow("MoKash", "Your savings inside MoMo", shown(Wallet.MOKASH)) { viewModel.setWalletShown(Wallet.MOKASH, it) }
+                }
                 SwitchRow("Binance", null, shown(Wallet.BINANCE)) { viewModel.setWalletShown(Wallet.BINANCE, it) }
             }
 
@@ -368,6 +372,7 @@ internal fun gmailFoundText(settings: AppSettings): String? {
     val parts = listOfNotNull(
         settings.imapLastSaved?.takeIf { it > 0 }?.let { "$it new" },
         settings.imapLastCompleted?.takeIf { it > 0 }?.let { "$it filled in" },
+        settings.imapLastMerged?.takeIf { it > 0 }?.let { "$it counted twice until now, put right" },
     )
     val emails = if (found == 1) "1 alert email" else "$found alert emails"
     return "The last check read $emails" + (if (parts.isEmpty()) ", all saved before." else ": " + parts.joinToString(", ") + ".")

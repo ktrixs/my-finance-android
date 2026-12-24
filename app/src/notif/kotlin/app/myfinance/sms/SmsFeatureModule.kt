@@ -13,6 +13,8 @@ private object NoSms : SmsFeature {
 
     override suspend fun importInbox() = IngestSummary()
 
+    override suspend fun catchUp() = Unit
+
     override suspend fun momoSim(cards: List<Int>): Int? = null
 }
 

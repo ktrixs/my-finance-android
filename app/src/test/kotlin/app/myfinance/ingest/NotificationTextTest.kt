@@ -16,6 +16,9 @@ class NotificationTextTest {
         assertFalse(NotificationText.isMomoSender("Alice"))
         assertFalse(NotificationText.isMomoSender("M-Money friend"))
         assertFalse(NotificationText.isMomoSender(null))
+        // MoKash is read too, but says nothing about which SIM card MoMo is on.
+        assertFalse(NotificationText.isMomoSender("MoKash"))
+        assertEquals(listOf("M-Money", "MoKash"), listOf("M-Money", "MoKash", "MoKash friend", "MTN", "Alice", null).filter(NotificationText::isReadSender))
     }
 
     @Test
@@ -36,9 +39,11 @@ class NotificationTextTest {
 
     @Test
     fun `messages from people are skipped, even in the same notification`() {
-        val lines = listOf(Line("Alice", "Send me 5,000 RWF", 1_000), Line("M-Money", "TxId:1*S*Your payment of ...", 2_000))
-        val found = NotificationText.momoMessages("2 conversations", null, lines, bigText = null, text = null)
-        assertEquals(listOf("TxId:1*S*Your payment of ..."), found.map { it.text })
+        val lines = listOf(
+            Line("Alice", "Send me 5,000 RWF", 1_000), Line("M-Money", "TxId:1*S*Your payment of ...", 2_000), Line("MoKash", "Umaze kubitsa ...", 3_000),
+        )
+        val found = NotificationText.momoMessages("3 conversations", null, lines, bigText = null, text = null)
+        assertEquals(listOf("TxId:1*S*Your payment of ...", "Umaze kubitsa ..."), found.map { it.text })
     }
 
     @Test

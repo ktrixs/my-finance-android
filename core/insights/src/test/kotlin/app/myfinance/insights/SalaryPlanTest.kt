@@ -71,6 +71,21 @@ class SalaryPlanTest {
     }
 
     @Test
+    fun `a share too small to go by is no budget, and stays in the left-over`() {
+        val many = usual + mapOf(Categories.ENTERTAINMENT to 9_000L, Categories.GIFTS to 5_000L)
+        val plan = SalaryPlanner.plan(300_000, 20, many, 3)
+        val byKey = plan.lines.associate { it.category to it.planMinor }
+        // 10,000 is left after essentials. Eating out and shopping get 5,000 and 3,500 of it; the others would get 500 or less.
+        assertEquals(5_000, byKey[Categories.EATING_OUT])
+        assertEquals(3_500, byKey[Categories.SHOPPING])
+        assertEquals(0, byKey[Categories.ENTERTAINMENT])
+        assertEquals(0, byKey[Categories.GIFTS])
+        assertEquals(1_500, plan.leftOverMinor)
+        assertEquals(240_000, plan.plannedMinor + plan.leftOverMinor)
+        assertNull(plan.budgets().toMap()[Categories.GIFTS.key])
+    }
+
+    @Test
     fun `when essentials alone take more than there is, they come down and flexible spending gets nothing`() {
         val plan = SalaryPlanner.plan(250_000, 20, usual, 3)
         assertEquals(200_000, plan.spendMinor)

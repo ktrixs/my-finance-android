@@ -97,15 +97,19 @@ data class UsualSpending(
 /**
  * Turns a salary into a month's plan: payments to make and a share saved come off first, then each
  * category gets what it usually takes. When that is more than there is, essentials come first and
- * flexible spending shares what's left; only when essentials alone take too much do they come down,
- * and then flexible spending gets nothing. The lines never add up to more than there is to spend.
+ * flexible spending shares what's left, the smallest shares staying together in the left-over; only
+ * when essentials alone take too much do they come down, and then flexible spending gets nothing.
+ * The lines never add up to more than there is to spend.
  */
 object SalaryPlanner {
     const val DEFAULT_SAVE_PERCENT = 20
     const val MAX_SAVE_PERCENT = 50
     private const val MONTHS = 3
 
-    /** Categories smaller than this get no line of their own: the left-over covers them. */
+    /**
+     * Categories smaller than this get no line of their own: the left-over covers them. When money is short, a share
+     * smaller than this is no budget to go by either, and comes out of the left-over too.
+     */
     private const val MIN_LINE_MINOR = 2_000L
 
     private val ESSENTIALS = setOf(
@@ -166,7 +170,8 @@ object SalaryPlanner {
             val essentialLine = group(category) == PlanGroup.ESSENTIAL
             val kept = if (essentialLine) essentialKept else flexibleKept
             val of = if (essentialLine) essential else flexible
-            PlanLine(category, group(category), amount, round(if (of > 0) amount * kept / of else amount))
+            val share = round(if (of > 0) amount * kept / of else amount)
+            PlanLine(category, group(category), amount, if (fit == PlanFit.FITS || share >= MIN_LINE_MINOR) share else 0L)
         }
         // Round up to give some room when it fits, but never past what there is to spend.
         var planned = if (fit == PlanFit.FITS) lines(::roundUp) else lines(::roundDown)

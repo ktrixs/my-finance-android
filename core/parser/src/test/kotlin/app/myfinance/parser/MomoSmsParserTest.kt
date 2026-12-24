@@ -265,14 +265,14 @@ class MomoSmsParserTest {
     @Nested
     inner class BankTransfer {
         private val sample =
-            "TransactionId: 32602282630 Your payment of 280000 RWF to JEAN MUGISHA at IMBANK with token and ET Id: " +
+            "TransactionId: 32600000630 Your payment of 280000 RWF to JEAN MUGISHA at IMBANK with token and ET Id: " +
                 "SUCCESSFUL at 2026-12-14T08:46:32.415+02:00.Fee: 20 RWF. Balance 10585 RWF."
 
         @Test
         fun `to own I&M account is an internal transfer`() {
             val tx = parsed(sample)
             assertEquals(Template.MOMO_BANK_TRANSFER, tx.template)
-            assertEquals("32602282630", tx.externalId)
+            assertEquals("32600000630", tx.externalId)
             assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
             assertEquals(Wallet.IM_BANK, tx.counterpartyWallet)
             assertEquals(0, bd("280000").compareTo(tx.amount))

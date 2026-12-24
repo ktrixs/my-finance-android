@@ -17,21 +17,23 @@ import java.time.OffsetDateTime
 class AlertEmailsTest {
     private val now = Instant.parse("2026-12-21T10:00:00Z")
 
+    private val twoDays = Duration.ofDays(2)
+
     @Test
-    fun `the first sync looks back 120 days, later ones two days before the last`() {
-        assertEquals(now.minus(Duration.ofDays(120)), AlertEmails.syncSince(null, now))
+    fun `the first check looks back 400 days, later ones two days before the last`() {
+        assertEquals(now.minus(Duration.ofDays(400)), AlertEmails.syncSince(now, lastSyncMs = null))
         val last = Instant.parse("2026-12-20T08:00:00Z")
-        assertEquals(last.minus(Duration.ofDays(2)), AlertEmails.syncSince(last.toEpochMilli(), now))
+        assertEquals(last.minus(twoDays), AlertEmails.syncSince(now, last.toEpochMilli()))
+        val longAgo = Instant.parse("2025-01-01T00:00:00Z")
+        assertEquals(now.minus(Duration.ofDays(400)), AlertEmails.syncSince(now, longAgo.toEpochMilli()))
     }
 
     @Test
-    fun `reading alerts again goes back to the oldest one missing details, but not past 400 days`() {
+    fun `a check whose connection dropped goes on from the newest alert it read`() {
+        val reached = Instant.parse("2026-09-02T12:00:00Z")
+        assertEquals(reached.minus(twoDays), AlertEmails.syncSince(now, lastSyncMs = null, reachedMs = reached.toEpochMilli()))
         val last = Instant.parse("2026-12-20T08:00:00Z")
-        val oldest = Instant.parse("2026-09-02T12:00:00Z")
-        assertEquals(oldest.minus(Duration.ofDays(2)), AlertEmails.syncSince(last.toEpochMilli(), now, rereadFrom = oldest))
-        // Never sooner than the normal start, and never further back than 400 days.
-        assertEquals(last.minus(Duration.ofDays(2)), AlertEmails.syncSince(last.toEpochMilli(), now, rereadFrom = now))
-        assertEquals(now.minus(Duration.ofDays(400)), AlertEmails.syncSince(null, now, rereadFrom = Instant.parse("2023-01-01T00:00:00Z")))
+        assertEquals(reached.minus(twoDays), AlertEmails.syncSince(now, last.toEpochMilli(), reached.toEpochMilli()))
     }
 
     @Test
@@ -52,7 +54,7 @@ class AlertEmailsTest {
             "BANNER" to "Debit",
             "GREETING_NAME" to "MUGISHA JEAN",
             "ACCOUNT" to "1234*****56",
-            "REFERENCE" to "2010 / 0220521",
+            "REFERENCE" to "2010 / 0220417",
             "BRANCH" to "KIGALI HQ",
             "DESCRIPTION" to "MB EKASH TO JEAN MUGISHA ABC",
             "AMOUNT" to "15,000.00",

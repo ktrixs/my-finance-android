@@ -209,12 +209,13 @@ object SampleData {
             // Payees the app can't place, for "Sort your spending".
             if (day.monthValue >= 11 && (d == 9 || d == 19)) b.pay(day, "Kamaliza Trading", b.round(b.rnd(6_000, 15_000), 500).toLong())
             if (day.monthValue == 12 && (d == 6 || d == 16)) b.pay(day, "Inzozi Ltd", b.round(b.rnd(9_000, 22_000), 500).toLong())
-            // The overdraft, once, in December, paid back by the next money in (limit 25,000).
+            // The overdraft, once, in December, paid back by the next money in (limit 25,000): 3.25% for using it
+            // and 0.75% for the night, which only shows in what is taken back.
             if (day == LocalDate.of(2026, 12, 14)) {
-                b.add(2, Direction.DEBIT, TxKind.INTERNAL_TRANSFER, 8_600, b.at(day, 19, 2), Template.MOMO_ADVANCE_USED, fee = 130, overdraftAvailable = 16_270)
+                b.add(2, Direction.DEBIT, TxKind.INTERNAL_TRANSFER, 8_600, b.at(day, 19, 2), Template.MOMO_ADVANCE_USED, fee = 279, overdraftAvailable = 16_400)
             }
             if (day == LocalDate.of(2026, 12, 15)) {
-                b.add(2, Direction.CREDIT, TxKind.INTERNAL_TRANSFER, 8_730, b.at(day, 8, 6), Template.MOMO_ADVANCE_REPAID)
+                b.add(2, Direction.CREDIT, TxKind.INTERNAL_TRANSFER, 8_943, b.at(day, 8, 6), Template.MOMO_ADVANCE_REPAID)
             }
             // Loans: one paid back in September, one handed over in cash, one still open each way.
             if (day == LocalDate.of(2026, 8, 22)) {
@@ -483,6 +484,13 @@ object SampleData {
     /** What the Pay screen works with. */
     fun payData(saved: List<SavedPayee> = payees, waiting: List<StartedPaymentEntity> = emptyList()) =
         PayData(summaries, binanceLedger, rules, settings, saved, waiting, PlanSettings(salaryMinor = 865_000, savePercent = 20))
+
+    /** The accounts of someone who saves on MoKash too, the savings account inside MoMo. */
+    val summariesWithMokash: List<WalletSummary> by lazy {
+        val saved = today.atTime(9, 12).toInstant(offset).toEpochMilli()
+        val mokash = WalletSummary(WalletEntity(5, Wallet.MOKASH, "RWF", "MoKash"), balanceMinor = 24_600, balanceAt = saved, null, null, null)
+        summaries.flatMap { if (it.wallet.type == Wallet.IM_BANK) listOf(it, mokash) else listOf(it) }
+    }
 
     val summaries: List<WalletSummary> by lazy {
         wallets.map { wallet ->

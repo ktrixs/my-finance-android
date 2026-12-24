@@ -11,8 +11,8 @@ data class CategoryTotal(
     val category: Category,
     val amountMinor: Long,
     val count: Int,
-    /** Share of the month's total, 0..1. */
-    val share: Double,
+    /** Its share of the month's total. The shares of a month add up to 100. */
+    val percent: Int,
     val previousMinor: Long,
 )
 
@@ -57,6 +57,7 @@ data class MonthSummary(
     val unsortedMinor: Long,
     val unsortedPayees: Int,
     val overdraftUses: Int,
+    /** What the overdraft cost: the fee for each use, and interest. */
     val overdraftFeesMinor: Long,
     val transactionCount: Int,
 ) {
@@ -83,6 +84,15 @@ object Analytics {
     fun currencies(all: List<Categorized>): List<String> =
         all.map { it.txn.currency }.distinct().sortedWith(compareBy({ it != "RWF" }, { it }))
 
+    /** Each category's amount and count, largest first, with its share and what it was the month before. */
+    private fun totals(byCategory: Map<Category, Pair<Long, Int>>, previous: Map<Category, Long>): List<CategoryTotal> {
+        val listed = byCategory.entries.filter { it.value.first != 0L }.sortedByDescending { it.value.first }
+        val percents = wholePercents(listed.map { it.value.first })
+        return listed.mapIndexed { i, (category, total) ->
+            CategoryTotal(category, total.first, total.second, percents[i], previousMinor = previous[category] ?: 0L)
+        }
+    }
+
     fun month(all: List<Categorized>, month: YearMonth, currency: String, today: LocalDate): MonthSummary {
         val mine = all.filter { it.txn.currency == currency }
         val current = mine.filter { it.txn.isIn(month) }
@@ -99,18 +109,7 @@ object Analytics {
         val byCategory = spendingByCategory(current)
         val previousByCategory = spendingByCategory(previous)
         val spent = byCategory.values.sumOf { it.first }
-        val categories = byCategory.entries
-            .filter { it.value.first != 0L }
-            .map { (category, totals) ->
-                CategoryTotal(
-                    category = category,
-                    amountMinor = totals.first,
-                    count = totals.second,
-                    share = if (spent > 0) totals.first.toDouble() / spent else 0.0,
-                    previousMinor = previousByCategory[category]?.first ?: 0L,
-                )
-            }
-            .sortedByDescending { it.amountMinor }
+        val categories = totals(byCategory, previousByCategory.mapValues { it.value.first })
 
         val incomeByCategory = current.filter { it.category.type == CategoryType.INCOME }
             .groupBy { it.category }
@@ -118,18 +117,7 @@ object Analytics {
         val income = incomeByCategory.values.sumOf { it.first }
         val previousIncomeByCategory = previous.filter { it.category.type == CategoryType.INCOME }
             .groupBy { it.category }.mapValues { (_, list) -> list.sumOf { effect(it).income } }
-        val incomeCategories = incomeByCategory.entries
-            .filter { it.value.first != 0L }
-            .map { (category, totals) ->
-                CategoryTotal(
-                    category,
-                    totals.first,
-                    totals.second,
-                    if (income > 0) totals.first.toDouble() / income else 0.0,
-                    previousIncomeByCategory[category] ?: 0L,
-                )
-            }
-            .sortedByDescending { it.amountMinor }
+        val incomeCategories = totals(incomeByCategory, previousIncomeByCategory)
 
         val daily = daily(current, month)
         val previousDaily = daily(previous, previousMonth)
@@ -137,7 +125,8 @@ object Analytics {
 
         val fees = feeLines(current)
         val unsorted = current.filter { it.source == CategorySource.UNSORTED && it.txn.direction == Direction.DEBIT }
-        val overdraft = current.filter { it.txn.template == Template.MOMO_ADVANCE_USED }
+        val overdraftUses = current.count { it.txn.template == Template.MOMO_ADVANCE_USED }
+        val overdraftFees = current.filter { it.txn.wallet == Wallet.MOMO_ADVANCE }.sumOf { it.txn.feeMinor }
 
         return MonthSummary(
             month = month,
@@ -158,8 +147,8 @@ object Analytics {
             previousIncomeMinor = previous.sumOf { effect(it).income },
             unsortedMinor = unsorted.sumOf { it.txn.amountMinor },
             unsortedPayees = unsorted.map { it.matchKey ?: "#${it.txn.id}" }.distinct().size,
-            overdraftUses = overdraft.size,
-            overdraftFeesMinor = overdraft.sumOf { it.txn.feeMinor },
+            overdraftUses = overdraftUses,
+            overdraftFeesMinor = overdraftFees,
             transactionCount = current.size,
         )
     }
@@ -226,6 +215,7 @@ object Analytics {
         t.template == Template.MOMO_P2P_SENT || t.template == Template.MOMO_BANK_TRANSFER -> "Sending money"
         t.template == Template.MOMO_CASH_OUT -> "Cash-outs"
         t.template == Template.MOMO_ADVANCE_USED -> "Overdraft access"
+        t.template == Template.MOMO_ADVANCE_REPAID -> "Overdraft interest"
         t.template == Template.MOMO_MERCHANT_PAYMENT || t.template == Template.MOMO_BILL_PAYMENT ||
             t.template == Template.MOMO_REQUEST_TO_PAY -> "Payments"
         t.wallet == Wallet.IM_BANK || t.source == SourceChannel.EMAIL -> "Bank charges"
@@ -245,8 +235,12 @@ object Analytics {
     }
 
     /** What went into Savings & crypto in [month], less what came back out; never below 0. */
-    fun savedIn(all: List<Categorized>, month: YearMonth, currency: String): Long = all
-        .filter { it.category == Categories.SAVINGS && it.txn.currency == currency && it.txn.isIn(month) }
+    fun savedIn(all: List<Categorized>, month: YearMonth, currency: String): Long =
+        savedBetween(all, month.atDay(1), month.atEndOfMonth(), currency)
+
+    /** What went into Savings & crypto from [from] to [to], both included, less what came back out; never below 0. */
+    fun savedBetween(all: List<Categorized>, from: LocalDate, to: LocalDate, currency: String): Long = all
+        .filter { it.category == Categories.SAVINGS && it.txn.currency == currency && !it.txn.date.isBefore(from) && !it.txn.date.isAfter(to) }
         .sumOf { if (it.txn.direction == Direction.DEBIT) it.txn.amountMinor else -it.txn.amountMinor }
         .coerceAtLeast(0)
 

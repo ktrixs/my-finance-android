@@ -46,6 +46,7 @@ object TransactionMapper {
     fun walletDisplayName(type: Wallet, currency: String): String = when (type) {
         Wallet.MOMO -> "MoMo"
         Wallet.MOMO_ADVANCE -> "MoMo overdraft"
+        Wallet.MOKASH -> "MoKash"
         Wallet.IM_BANK -> if (currency.equals("RWF", ignoreCase = true)) "I&M Bank" else "I&M Bank $currency"
         Wallet.BINANCE -> "Binance"
     }

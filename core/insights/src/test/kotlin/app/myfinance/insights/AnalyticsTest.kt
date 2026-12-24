@@ -50,7 +50,7 @@ class AnalyticsTest {
         assertEquals(772L, summary.feesMinor)
         assertEquals(Categories.CASH, summary.categories.first().category)
         assertEquals(17_000L, summary.categories.first { it.category == Categories.CARD_PAYMENTS }.amountMinor)
-        assertEquals(1.0, summary.categories.sumOf { it.share }, 1e-9)
+        assertEquals(100, summary.categories.sumOf { it.percent })
     }
 
     @Test

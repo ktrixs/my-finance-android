@@ -3,7 +3,7 @@ package app.myfinance.sms
 import app.myfinance.ingest.IngestSummary
 
 /**
- * Reading MoMo SMS directly. Only the "sms" build has it: Google Play allows the SMS permission only
+ * Reading SMS from MoMo and MoKash directly. Only the "sms" build has it: Google Play allows the SMS permission only
  * after a declaration, so the first release reads MoMo from notifications instead.
  */
 interface SmsFeature {
@@ -13,8 +13,11 @@ interface SmsFeature {
     /** The runtime permissions to ask for before [importInbox] and live SMS reading work. */
     val permissions: List<String>
 
-    /** Reads every MoMo SMS already in the inbox, oldest first, and saves the new ones. */
+    /** Reads every SMS from MoMo and MoKash already in the inbox, oldest first, and saves the new ones. */
     suspend fun importInbox(): IngestSummary
+
+    /** After an update that reads SMS earlier versions left out: reads those in the inbox, once, if it is allowed to. */
+    suspend fun catchUp()
 
     /** Which of the SIM [cards] MoMo's messages come in on, by Android's numbers for them; null when that can't be seen. */
     suspend fun momoSim(cards: List<Int>): Int?

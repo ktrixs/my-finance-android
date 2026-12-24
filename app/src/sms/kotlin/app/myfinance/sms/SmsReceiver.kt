@@ -18,7 +18,7 @@ import java.time.Instant
 import java.time.ZoneId
 import javax.inject.Inject
 
-/** Saves a MoMo SMS the moment it arrives. SMS from anyone else are ignored. */
+/** Saves an SMS from MoMo or MoKash the moment it arrives. SMS from anyone else are ignored. */
 @AndroidEntryPoint
 class SmsReceiver : BroadcastReceiver() {
     @Inject lateinit var ingestor: MessageIngestor
@@ -31,7 +31,7 @@ class SmsReceiver : BroadcastReceiver() {
         val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent)?.filterNotNull().orEmpty()
         // A long SMS arrives in parts; join each sender's parts back into one message.
         val messages = parts.groupBy { it.originatingAddress }
-            .filterKeys { NotificationText.isMomoSender(it) }
+            .filterKeys { NotificationText.isReadSender(it) }
             .map { (sender, pieces) ->
                 RawMessage(
                     channel = SourceChannel.SMS,

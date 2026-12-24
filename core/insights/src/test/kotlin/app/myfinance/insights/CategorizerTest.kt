@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import java.time.LocalDate
+import java.time.YearMonth
 
 class CategorizerTest {
     private val day = LocalDate.of(2026, 12, 10)
@@ -108,6 +109,66 @@ class CategorizerTest {
             wallet = Wallet.IM_BANK, source = SourceChannel.EMAIL,
         )
         assertEquals(Categories.SENT_PEOPLE, categoryOf(sent))
+    }
+
+    private fun alert(description: String, name: String? = description, amount: Long = 30_000) = txn(
+        day, amount, Template.IMBANK_EMAIL_ALERT, name, description = description, wallet = Wallet.IM_BANK, source = SourceChannel.EMAIL,
+    )
+
+    @Test
+    fun `the reason typed for a bank transfer is no bank charge, and the network it went to is no airtime`() {
+        assertEquals(Categories.EDUCATION, categoryOf(alert("MB EKASH TO ALINE UWASE SCHOOL FEES", "ALINE UWASE SCHOOL FEES")))
+        assertEquals(Categories.GIFTS, categoryOf(alert("MB EKASH TO ALINE UWASE BIRTHDAY", "ALINE UWASE BIRTHDAY")))
+        assertEquals(Categories.TRANSPORT, categoryOf(alert("IB WITHIN INM TRANSFER TRANSPORT JULY", "Another I&M account: transport july")))
+        assertEquals(Categories.SENT_PEOPLE, categoryOf(alert("IB MTN MOMO TO 250780000111 PAYEE", "0780000111")))
+        // Saved before the app read the number, when the whole line stood for the name.
+        assertEquals(Categories.SENT_PEOPLE, categoryOf(alert("IB MTN MOMO TO 250780000111 PAYEE")))
+    }
+
+    @Test
+    fun `the bank's own charges are fees, and any other line of its own waits to be sorted`() {
+        val charges = listOf(
+            "LEDGER FEE", "VAT COMPONENT", "MOBILE PAYMENT MTN", "Ekash charge", "Charges for PORD Customer Payment :000002600123",
+        )
+        for (line in charges) assertEquals(Categories.FEES, categoryOf(alert(line, amount = 600)), line)
+        assertEquals(CategorySource.UNSORTED, categorizer.categorize(alert("STANDING ORDER 0042")).source)
+    }
+
+    @Test
+    fun `MoMo states its fees with the payment, so a payment for fees is no charge`() {
+        val school = txn(day, 40_000, Template.MOMO_REQUEST_TO_PAY, "GREEN HILLS ACADEMY", description = "Term fees")
+        assertEquals(Categories.EDUCATION, categoryOf(school))
+    }
+
+    @Test
+    fun `a payment that comes back cancels out`() {
+        val sent = alert("MB EKASH TO RIVER LODGE AND TOURS PAYEE", "RIVER LODGE AND TOURS", 60_000)
+        val another = sent.copy(id = sent.id + 1_000, at = sent.at.minusDays(1), description = "MB EKASH TO ALINE UWASE PAY", counterparty = "ALINE UWASE")
+        // The bank cuts the line short to make room for its own word.
+        val back = sent.copy(
+            id = sent.id + 1_001, at = sent.at.plusMinutes(4), direction = Direction.CREDIT, kind = TxKind.REFUND,
+            description = "REVERSED : MB EKASH TO RIVER LODGE AND TOU", counterparty = "RIVER LODGE AND",
+        )
+        val month = Analytics.month(TestTxns.categorize(another, sent, back), YearMonth.from(day), "RWF", day)
+        assertEquals(60_000L, month.spentMinor)
+        assertEquals(0L, month.incomeMinor)
+        // Sorted by hand, the payment takes the money that came back along.
+        val sorted = TestTxns.categorize(sent.copy(categoryOverride = Categories.ENTERTAINMENT.key), back)
+        assertEquals(listOf(Categories.ENTERTAINMENT, Categories.ENTERTAINMENT), sorted.map { it.category })
+        // With the payment missing, it is money that came back from somewhere.
+        assertEquals(Categories.REFUNDS, TestTxns.categorize(another, back).last().category)
+    }
+
+    @Test
+    fun `a rule made while the bank's typed reason was taken for part of a name goes on for the name`() {
+        val rules = mapOf("n:ALINE UWASE PAYEE" to Categories.GIFTS.key, "n:IB EKASH TO ERIC NSHUTI PAY" to Categories.HOME_RENT.key)
+        val withRules = Categorizer(rules)
+        assertEquals(Categories.GIFTS, withRules.categorize(alert("MB EKASH TO ALINE UWASE PAT", "ALINE UWASE")).category)
+        assertEquals(Categories.GIFTS, withRules.categorize(alert("MB EKASH TO ALINE UWASE PAYEE", "ALINE UWASE PAYEE")).category)
+        assertEquals(Categories.HOME_RENT, withRules.categorize(alert("IB EKASH TO ERIC NSHUTI PAY", "ERIC NSHUTI")).category)
+        // A rule for the plain name is newer, so it wins.
+        val both = Categorizer(rules + ("n:ALINE UWASE" to Categories.SHOPPING.key))
+        assertEquals(Categories.SHOPPING, both.categorize(alert("MB EKASH TO ALINE UWASE PAY", "ALINE UWASE")).category)
     }
 
     @Test

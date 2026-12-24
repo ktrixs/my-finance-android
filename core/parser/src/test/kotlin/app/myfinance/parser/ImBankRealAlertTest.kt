@@ -2,6 +2,7 @@ package app.myfinance.parser
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -11,7 +12,7 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 
 /**
- * Cases taken from 50 real I&M alerts (Sep to Dec 2026), rebuilt with made-up names,
+ * Cases taken from 253 real I&M alerts (Jun to Dec 2026), rebuilt with made-up names,
  * accounts and amounts in the real layout. The owner is "Jean Mugisha"; the bank's
  * greeting writes the name surname-first, as it does for real accounts.
  */
@@ -27,7 +28,7 @@ class ImBankRealAlertTest {
         val valueDate: String,
         val asAt: String,
         val balance: String,
-        val reference: String = "2010 / 0220521",
+        val reference: String = "2010 / 0220417",
         val currency: String = "RWF",
         val layout: String = "alert_layout_2026_12.html",
     )
@@ -129,20 +130,20 @@ class ImBankRealAlertTest {
     @Test
     fun `credit from own MoMo carries the MoMo TxId for exact matching`() {
         val tx = parse(
-            Alert("Credit", "EKASH 32602282630 FROM JEAN MUGISHA", "280,000", "14-12-2026", "08:46", "285,555"),
+            Alert("Credit", "EKASH 32600000630 FROM JEAN MUGISHA", "280,000", "14-12-2026", "08:46", "291,300"),
             receivedAt = "2026-12-14T06:47:11Z",
         )
         assertEquals(Direction.CREDIT, tx.direction)
         assertEquals(TxKind.INTERNAL_TRANSFER, tx.kind)
         assertEquals(Wallet.MOMO, tx.counterpartyWallet)
-        assertEquals("32602282630", tx.linkedExternalId)
+        assertEquals("32600000630", tx.linkedExternalId)
         assertEquals(OffsetDateTime.parse("2026-12-14T08:46+02:00"), tx.timestamp)
 
         // The MoMo side of the same transfer has that id as its own TxId.
         val momo = engine.parse(
             RawMessage(
                 SourceChannel.SMS,
-                "TransactionId: 32602282630 Your payment of 280000 RWF to JEAN MUGISHA at IMBANK with token and ET Id: " +
+                "TransactionId: 32600000630 Your payment of 280000 RWF to JEAN MUGISHA at IMBANK with token and ET Id: " +
                     "SUCCESSFUL at 2026-12-14T08:46:32.415+02:00.Fee: 20 RWF. Balance 10585 RWF.",
             ),
             ctx,
@@ -165,12 +166,12 @@ class ImBankRealAlertTest {
     @Test
     fun `credit through eKash from another bank is income from the payer`() {
         val tx = parse(
-            Alert("Credit", "EKASH FTCM26335UP2FJ7QY FROM ACME LTD", "1,200,000", "01-12-2026", "13:32", "1,198,260"),
+            Alert("Credit", "EKASH FTCM26335AB1CD2EF FROM ACME LTD", "1,200,000", "01-12-2026", "13:32", "1,203,410"),
             receivedAt = "2026-12-01T11:33:20Z",
         )
         assertEquals(TxKind.INCOME, tx.kind)
         assertEquals("ACME LTD", tx.counterparty)
-        assertEquals("FTCM26335UP2FJ7QY", tx.linkedExternalId)
+        assertEquals("FTCM26335AB1CD2EF", tx.linkedExternalId)
     }
 
     @Test
@@ -178,14 +179,91 @@ class ImBankRealAlertTest {
         val tx = parse(
             Alert(
                 "Credit", "17 261218 December 2026 Pay/ACME LTD", "1,200,000", "18-12-2026", "12:09", "1,204,995",
-                reference = "2099 / S827285",
+                reference = "2099 / S800117",
             ),
             receivedAt = "2026-12-18T10:10:19Z",
         )
         assertEquals(TxKind.INCOME, tx.kind)
         assertEquals("ACME LTD", tx.counterparty)
-        assertEquals("2099 / S827285", tx.externalId)
-        assertEquals("IM_BANK:id:2099/S827285", tx.dedupKey)
+        assertEquals("2099 / S800117", tx.externalId)
+        assertEquals("IM_BANK:id:2099/S800117:2026-12-18:C:1200000", tx.dedupKey)
+    }
+
+    @Test
+    fun `a payment and its charge share a reference, and both are kept`() {
+        val payment = parse(
+            Alert("Debit", "MB MTN MOMO TO 250780000111 PAYEE", "45,000", "03-08-2026", "15:20", "220,400", reference = "2010 / 0240117"),
+            receivedAt = "2026-08-02T13:20:40Z",
+        )
+        val charge = parse(
+            Alert("Debit", "MOBILE PAYMENT MTN", "900", "03-08-2026", "15:20", "220,400", reference = "2010 / 0240117"),
+            receivedAt = "2026-08-02T13:20:41Z",
+        )
+        assertNotEquals(payment.dedupKey, charge.dedupKey)
+    }
+
+    @Test
+    fun `the same reference on another day is another payment`() {
+        fun on(valueDate: String, receivedAt: String) =
+            parse(Alert("Debit", "MB EKASH TO ANGEL RUSARO PAY", "2,000", valueDate, "09:12", "10,000", reference = "2010 / 02500"), receivedAt)
+        assertNotEquals(on("03-12-2026", "2026-12-03T07:12:20Z").dedupKey, on("17-12-2026", "2026-12-17T07:12:20Z").dedupKey)
+    }
+
+    @Test
+    fun `an alert the bank sends again after midnight is the same payment`() {
+        fun sent(asAt: String, receivedAt: String) =
+            parse(Alert("Debit", "MB EKASH TO ANGEL RUSARO PAY", "4,000", "31-08-2026", asAt, "1,310", reference = "2010 / 0219004"), receivedAt)
+        val first = sent("23:41", "2026-08-31T21:41:30Z")
+        val again = sent("00:00", "2026-08-31T22:00:20Z")
+        assertNotEquals(first.timestamp, again.timestamp)
+        assertEquals(first.dedupKey, again.dedupKey)
+    }
+
+    @Test
+    fun `a transfer made on the bank's website reads like one from the phone app`() {
+        fun to(name: String) = parse(
+            Alert("Debit", "IB EKASH TO $name", "12,000", "05-10-2026", "10:15", "61,000"),
+            receivedAt = "2026-10-05T08:15:20Z",
+        )
+        assertEquals("ANGEL RUSARO", to("ANGEL RUSARO PAY").counterparty)
+        assertEquals(TxKind.EXPENSE, to("ANGEL RUSARO PAY").kind)
+        assertEquals("JEAN MUGISHA", to("JEAN MUGISHA PAYEE").counterparty)
+        assertEquals(TxKind.INTERNAL_TRANSFER, to("JEAN MUGISHA PAYEE").kind)
+    }
+
+    @Test
+    fun `money sent to a phone by its number goes to that number`() {
+        val tx = parse(
+            Alert("Debit", "IB MTN MOMO TO 250780000111 PAYEE", "8,500", "09-07-2026", "12:05", "40,300"),
+            receivedAt = "2026-07-09T10:05:30Z",
+        )
+        assertEquals(TxKind.EXPENSE, tx.kind)
+        assertEquals("0780000111", tx.counterparty)
+        assertEquals("250780000111", tx.counterpartyPhone)
+    }
+
+    @Test
+    fun `money the bank takes from a phone comes from that number, with MoMo's number for it`() {
+        val tx = parse(
+            Alert("Credit", "PUSHPULL - 250780000111/28800000055", "6,000", "09-07-2026", "12:30", "46,300"),
+            receivedAt = "2026-07-09T10:30:30Z",
+        )
+        assertEquals(TxKind.INCOME, tx.kind)
+        assertEquals("0780000111", tx.counterparty)
+        assertEquals("250780000111", tx.counterpartyPhone)
+        assertEquals("28800000055", tx.linkedExternalId)
+    }
+
+    @Test
+    fun `a transfer to an account says where it went, and why when that was typed`() {
+        fun by(description: String) = parse(
+            Alert("Debit", description, "90,000", "09-07-2026", "13:10", "12,300"),
+            receivedAt = "2026-07-09T11:10:30Z",
+        )
+        assertEquals("Another I&M account", by("MB WITHIN INM TRANSFER PAYEE").counterparty)
+        assertEquals("Another I&M account: garden work", by("IB WITHIN INM TRANSFER GARDEN WORK").counterparty)
+        assertEquals("Account at another bank", by("000002600123 IB Local Transfer payee").counterparty)
+        assertEquals("IB WITHIN INM TRANSFER GARDEN WORK", by("IB WITHIN INM TRANSFER GARDEN WORK").description)
     }
 
     @Test
@@ -229,7 +307,7 @@ class ImBankRealAlertTest {
     @Test
     fun `owner name matches in either order`() {
         val tx = parse(
-            Alert("Credit", "EKASH 32602282630 FROM JEAN MUGISHA", "280,000", "14-12-2026", "08:46", "285,555"),
+            Alert("Credit", "EKASH 32600000630 FROM JEAN MUGISHA", "280,000", "14-12-2026", "08:46", "291,300"),
             receivedAt = "2026-12-14T06:47:11Z",
             context = ParserContext(ownerName = "mugisha jean"),
         )
@@ -239,7 +317,7 @@ class ImBankRealAlertTest {
     @Test
     fun `without a typed name, the greeting's name still marks money from yourself as a transfer`() {
         val tx = parse(
-            Alert("Credit", "EKASH 32602282630 FROM JEAN MUGISHA", "280,000", "14-12-2026", "08:46", "285,555"),
+            Alert("Credit", "EKASH 32600000630 FROM JEAN MUGISHA", "280,000", "14-12-2026", "08:46", "291,300"),
             receivedAt = "2026-12-14T06:47:11Z",
             context = ParserContext(ownerName = null),
         )
@@ -286,12 +364,12 @@ class ImBankRealAlertTest {
         )
         assertEquals("JEAN MUGISHA MOMO TOP UP", out.counterparty)
         val back = parse(
-            Alert("Credit", "EKASH 32602282630 FROM JEAN MUGISHA MOMO SAVING", "20,000", "22-12-2026", "15:02", "124,000"),
+            Alert("Credit", "EKASH 32600000630 FROM JEAN MUGISHA MOMO SAVING", "20,000", "22-12-2026", "15:02", "124,000"),
             receivedAt = "2026-12-22T13:03:10Z",
         )
         assertEquals(TxKind.INTERNAL_TRANSFER, back.kind)
         assertEquals(Wallet.MOMO, back.counterpartyWallet)
-        assertEquals("32602282630", back.linkedExternalId)
+        assertEquals("32600000630", back.linkedExternalId)
     }
 
     @ParameterizedTest
@@ -321,7 +399,7 @@ class ImBankRealAlertTest {
 
     @Test
     fun `a generic greeting names no one`() {
-        val body = html(Alert("Credit", "EKASH 32602282630 FROM JEAN MUGISHA", "280,000", "14-12-2026", "08:46", "285,555"))
+        val body = html(Alert("Credit", "EKASH 32600000630 FROM JEAN MUGISHA", "280,000", "14-12-2026", "08:46", "291,300"))
             .replace("MUGISHA JEAN", "Valued Customer")
         val result = engine.parse(
             RawMessage(

@@ -301,7 +301,7 @@ class BinanceRepository @Inject constructor(
 
     /** Undoes a buy: the USDT entry goes, and the payment counts as it did before. */
     suspend fun undoBuy(buy: UsdtBuy) {
-        transactions.setConversion(buy.paymentId, null)
+        buy.paymentIds.forEach { transactions.setConversion(it, null) }
         if (transactions.byId(buy.usdtTxId)?.source == SourceChannel.API) {
             // A buy read from Binance stays, and the sync doesn't pair it with that payment again.
             transactions.setConversion(buy.usdtTxId, buy.usdtTxId)

@@ -10,7 +10,8 @@ import androidx.room.RoomDatabase
  * Version 4 adds payments to make (school fees, a loan) and which transaction pays each.
  * Version 5 adds balance checks: the balance you read in an app the alerts don't cover (Binance).
  * Version 6 adds paying from the app: who you paid, and payments waiting for MoMo's message about them.
- * Every change so far only adds, so Room migrates from the schema files in app/schemas.
+ * Those changes only add, so Room migrates from the schema files in app/schemas.
+ * Version 7 changes no table, but what an I&M alert is known by: see [AlertKeys].
  */
 @Database(
     entities = [
@@ -25,7 +26,7 @@ import androidx.room.RoomDatabase
         PayeeEntity::class,
         StartedPaymentEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -36,6 +37,11 @@ import androidx.room.RoomDatabase
     ],
 )
 abstract class AppDatabase : RoomDatabase() {
+    companion object {
+        /** The upgrades Room can't work out from the schemas, for whoever opens the database. */
+        val MIGRATIONS = arrayOf(AlertKeys.migration)
+    }
+
     abstract fun wallets(): WalletDao
 
     abstract fun transactions(): TransactionDao

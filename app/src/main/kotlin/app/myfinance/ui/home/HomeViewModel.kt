@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import javax.inject.Inject
 
@@ -26,7 +27,7 @@ class HomeViewModel @Inject constructor(
     analytics: AnalyticsRepository,
     binance: BinanceRepository,
     reviewItems: ReviewItemDao,
-    settings: SettingsRepository,
+    private val settings: SettingsRepository,
     val sms: SmsFeature,
 ) : ViewModel() {
     val state: StateFlow<HomeUiState> = combine(
@@ -35,11 +36,16 @@ class HomeViewModel @Inject constructor(
         combine(analytics.budgets, reviewItems.observeCount(), ::Pair),
         binance.state,
         combine(settings.settings, ledger.alertsMissingDetails) { s, missing ->
-            Pair(BankLink(s.imapEmail, s.imapLastSyncMs, s.imapLastError, missing, s.imapDetailsReread), PlanSettings(s.salaryMinor, s.savePercent))
+            Pair(BankLink(s.imapEmail, s.imapLastSyncMs, s.imapLastError, missing, s.alertsUpToDate), PlanSettings.of(s))
         }.distinctUntilChanged(),
     ) { summaries, book, (budgets, reviewCount), binanceState, (bank, plan) ->
         HomeStateBuilder.build(summaries, book, budgets, reviewCount, LocalDate.now(), bank = bank, binance = binanceState, plan = plan)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+
+    /** Sets the day the next salary comes; null goes back to the day of the last one. */
+    fun setPayday(date: LocalDate?) {
+        viewModelScope.launch { settings.setNextPayday(date, LocalDate.now()) }
+    }
 }

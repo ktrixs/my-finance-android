@@ -122,6 +122,33 @@ class BinanceTest {
     }
 
     @Test
+    fun `a sale paid in parts is worth all of them`() {
+        val sold = binance("200", Direction.DEBIT, TxKind.INTERNAL_TRANSFER)
+        val parts = listOf(120_000L, 176_000L).mapIndexed { i, amount ->
+            txn(day, amount, template = Template.MOMO_RECEIVED, direction = Direction.CREDIT, counterparty = "PAUL NDAYISABA", time = LocalTime.of(13, 2 + i))
+                .copy(conversionId = sold.id)
+        }
+        val all = parts + sold.copy(conversionId = parts[0].id)
+        val sale = BinanceBook.sales(all).single()
+        assertEquals(296_000L, sale.rwfMinor)
+        assertEquals(parts.map { it.id }, sale.paymentIds)
+        assertEquals(listOf(Categories.SAVINGS, Categories.SAVINGS), TestTxns.categorize(*parts.toTypedArray()).map { it.category })
+    }
+
+    @Test
+    fun `before the first check the balance follows back from it`() {
+        val check = BalanceCheck(-1, LocalDateTime.of(day, LocalTime.of(18, 0)), usdt("300"), synced = true)
+        val entries = listOf(
+            binance("120", Direction.CREDIT, TxKind.INTERNAL_TRANSFER, time = LocalTime.of(9, 0)).copy(at = LocalDateTime.of(day.minusDays(1), LocalTime.NOON)),
+            binance("20", Direction.DEBIT, TxKind.INTERNAL_TRANSFER, fee = "0.5", time = LocalTime.of(9, 0)),
+        )
+        val days = BinanceBook.daily(entries, listOf(check), day.minusDays(3), day.plusDays(1))
+        assertEquals(listOf(usdt("200.5"), usdt("200.5"), usdt("320.5"), usdt("300"), usdt("300")), days)
+        // More went in than is there now: some left unseen, and there was never less than nothing.
+        assertEquals(0L, BinanceBook.daily(entries, listOf(check.copy(balanceMinor = usdt("50"))), day.minusDays(3), day.minusDays(3)).single())
+    }
+
+    @Test
     fun `money from selling USDT is your savings coming back, not income`() {
         val sold = binance("20", Direction.DEBIT, TxKind.INTERNAL_TRANSFER)
         val received = txn(day, 29_400, template = Template.MOMO_RECEIVED, direction = Direction.CREDIT, kind = TxKind.INCOME, counterparty = "PAUL NDAYISABA")

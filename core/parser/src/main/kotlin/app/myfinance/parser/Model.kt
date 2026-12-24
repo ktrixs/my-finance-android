@@ -16,6 +16,9 @@ enum class Wallet {
      * Using it moves money into [MOMO]; repaying it moves money back.
      */
     MOMO_ADVANCE,
+
+    /** MoKash, the savings account inside MoMo, which sends messages of its own. */
+    MOKASH,
 }
 
 /** Where a raw message came from. */
@@ -81,6 +84,15 @@ enum class Template {
 
     /** "The amount ... RWF has been repaid from your account ...": MoMoAdvance taking its money back. */
     MOMO_ADVANCE_REPAID,
+
+    /** "Umaze kubitsa RWF ... kuri Mokash ...": saved on MoKash from MoMo. */
+    MOKASH_SAVED,
+
+    /** "Umaze kohereza RWF ... kuva kuri konti Mokash ...": taken out of MoKash, to MoMo. */
+    MOKASH_TAKEN_OUT,
+
+    /** "Uhawe inyungu ya RWF ...": interest on what is saved on MoKash. */
+    MOKASH_INTEREST,
     IMBANK_EMAIL_ALERT,
 }
 
@@ -129,7 +141,7 @@ data class ParsedTransaction(
     val counterpartyWallet: Wallet? = null,
     /**
      * Id of the same money movement as the other provider knows it. I&M eKash credits carry the
-     * MoMo TxId ("EKASH 32602282630 FROM ..."), which lets the two legs of a transfer be linked exactly.
+     * MoMo TxId ("EKASH 32600000630 FROM ..."), which lets the two legs of a transfer be linked exactly.
      */
     val linkedExternalId: String? = null,
     val description: String? = null,

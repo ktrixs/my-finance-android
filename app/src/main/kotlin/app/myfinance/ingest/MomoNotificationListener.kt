@@ -18,8 +18,8 @@ import java.time.ZoneId
 import javax.inject.Inject
 
 /**
- * Reads MoMo alerts from the SMS app's notifications, so the app works without the SMS permission.
- * Only notifications from SMS apps, and within them only messages from MoMo's sender, are read.
+ * Reads alerts from MoMo and MoKash from the SMS app's notifications, so the app works without the SMS
+ * permission. Only notifications from SMS apps, and within them only messages from those two senders, are read.
  * Nothing else is looked at or kept.
  */
 @AndroidEntryPoint

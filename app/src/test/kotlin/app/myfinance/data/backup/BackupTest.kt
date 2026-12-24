@@ -15,6 +15,7 @@ import app.myfinance.data.db.TxStatus
 import app.myfinance.data.db.WalletEntity
 import app.myfinance.insights.PlannedPayments
 import app.myfinance.parser.Direction
+import app.myfinance.parser.ImBankKeys
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
@@ -271,7 +272,29 @@ class BackupTest {
         assertEquals(5, txs.size)
     }
 
+    @Test
+    fun `an I&M alert from an older app's backup is the one the phone already has`() = runBlocking {
+        fun alert(walletId: Long, dedupKey: String, categoryKey: String? = null) =
+            tx(walletId, dedupKey, 14_500, categoryKey = categoryKey, template = Template.IMBANK_EMAIL_ALERT, source = SourceChannel.EMAIL)
+                .copy(externalId = "F1 2500")
+        val old = newDb()
+        old.transactions().insert(alert(old.wallets().insert(bank()), "IM_BANK:id:F12500", categoryKey = "groceries"))
+        val data = BackupRepository.collectFrom(old, BackupSettings(), nowMs = 0)
+
+        val phone = newDb()
+        phone.transactions().insert(alert(phone.wallets().insert(bank()), ImBankKeys.of("F1 2500", "2026-12-21", Direction.DEBIT, 14_500.toBigDecimal())))
+        assertEquals(RestoreResult(added = 0, updated = 1), BackupRepository.restoreInto(phone, data))
+        assertEquals("groceries", phone.transactions().everything().single().categoryKey)
+
+        // On a new phone it gets its new key, so that reading the alerts again doesn't add it a second time.
+        val empty = newDb()
+        BackupRepository.restoreInto(empty, data)
+        assertEquals(phone.transactions().everything().single().dedupKey, empty.transactions().everything().single().dedupKey)
+    }
+
     // --- Made-up data ---------------------------------------------------------------------------
+
+    private fun bank() = WalletEntity(type = Wallet.IM_BANK, currency = "RWF", displayName = "I&M Bank")
 
     private suspend fun fill(db: AppDatabase) {
         val momo = db.wallets().insert(WalletEntity(type = Wallet.MOMO, currency = "RWF", displayName = "MoMo"))

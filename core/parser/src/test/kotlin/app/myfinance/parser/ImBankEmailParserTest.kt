@@ -31,8 +31,8 @@ class ImBankEmailParserTest {
         assertEquals(0, BigDecimal("25900").compareTo(tx.amount))
         assertEquals("RWF", tx.currency)
         assertEquals("1234*****56", tx.accountMasked)
-        assertEquals("2010 / 0269191", tx.externalId)
-        assertEquals("IM_BANK:id:2010/0269191", tx.dedupKey)
+        assertEquals("2010 / 0268305", tx.externalId)
+        assertEquals("IM_BANK:id:2010/0268305:2026-12-15:D:25900", tx.dedupKey)
         assertEquals("KIGALI HQ", tx.branch)
         assertEquals("MB EKASH TO ALICE UWASE PDF", tx.description)
         assertEquals("ALICE UWASE", tx.counterparty)
@@ -84,9 +84,9 @@ class ImBankEmailParserTest {
         "Dear MUGISHA JEAN, this alert was generated to notify you of a recent activity on your account.",
         "Detailed information on this transaction is shown below:",
         "Account" to "1234*****56",
-        "Transaction reference" to "2010 / 0220521",
+        "Transaction reference" to "2010 / 0220417",
         "Branch" to "KIGALI HQ",
-        "Description" to "EKASH 32602282630 FROM ALICE UWASE",
+        "Description" to "EKASH 32600000630 FROM ALICE UWASE",
         "Amount" to "50,000",
         "Currency" to "RWF",
         "Value Date" to "21-12-2026",
@@ -109,13 +109,13 @@ class ImBankEmailParserTest {
             val tx = parsed(email("IMBank RW Transaction Alert [Credit: 50,000 RWF]", plainText(separator), received))
             assertEquals(Direction.CREDIT, tx.direction, separator)
             assertEquals(0, BigDecimal("50000").compareTo(tx.amount), separator)
-            assertEquals("2010 / 0220521", tx.externalId, separator)
-            assertEquals("IM_BANK:id:2010/0220521", tx.dedupKey, separator)
+            assertEquals("2010 / 0220417", tx.externalId, separator)
+            assertEquals("IM_BANK:id:2010/0220417:2026-12-21:C:50000", tx.dedupKey, separator)
             assertEquals("1234*****56", tx.accountMasked, separator)
             assertEquals("KIGALI HQ", tx.branch, separator)
-            assertEquals("EKASH 32602282630 FROM ALICE UWASE", tx.description, separator)
+            assertEquals("EKASH 32600000630 FROM ALICE UWASE", tx.description, separator)
             assertEquals("ALICE UWASE", tx.counterparty, separator)
-            assertEquals("32602282630", tx.linkedExternalId, separator)
+            assertEquals("32600000630", tx.linkedExternalId, separator)
             assertEquals(0, BigDecimal("954955").compareTo(tx.balanceAfter), separator)
             assertEquals(java.time.LocalDate.of(2026, 12, 21), tx.valueDate, separator)
             assertEquals(OffsetDateTime.parse("2026-12-19T11:07+02:00"), tx.timestamp, separator)

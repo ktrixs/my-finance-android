@@ -2,8 +2,11 @@ package app.myfinance.sms
 
 import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.provider.Telephony
 import android.util.Log
+import androidx.core.content.ContextCompat
+import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ingest.IngestSummary
 import app.myfinance.ingest.MessageIngestor
 import app.myfinance.ingest.NotificationText
@@ -18,18 +21,32 @@ import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Reads MoMo's messages from the SMS inbox. Messages from anyone else are skipped without being read. */
+/** Reads messages from MoMo and MoKash in the SMS inbox. Messages from anyone else are skipped without being read. */
 @Singleton
 class SmsInbox @Inject constructor(
     @ApplicationContext private val context: Context,
     private val ingestor: MessageIngestor,
+    private val settings: SettingsRepository,
 ) : SmsFeature {
     override val available = true
     override val permissions = listOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
 
-    override suspend fun importInbox(): IngestSummary {
-        val messages = withContext(Dispatchers.IO) { readMomoMessages() }
-        return ingestor.ingestAll(messages)
+    override suspend fun importInbox(): IngestSummary = import(NotificationText::isReadSender)
+
+    override suspend fun catchUp() {
+        if (settings.current().smsUpToDate) return
+        if (permissions.any { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }) return
+        try {
+            // Only what is new to the app: a MoMo message you took out of the review list must not come back.
+            import(NotificationText::isMokashSender)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Can't read MoKash's messages yet", e)
+        }
+    }
+
+    private suspend fun import(from: (String?) -> Boolean): IngestSummary {
+        val messages = withContext(Dispatchers.IO) { readMessages(from) }
+        return ingestor.ingestAll(messages).also { settings.recordSmsRead() }
     }
 
     override suspend fun momoSim(cards: List<Int>): Int? = withContext(Dispatchers.IO) {
@@ -59,7 +76,7 @@ class SmsInbox @Inject constructor(
         }
     }
 
-    private fun readMomoMessages(): List<RawMessage> {
+    private fun readMessages(from: (String?) -> Boolean): List<RawMessage> {
         val zone = ZoneId.of("Africa/Kigali")
         val projection = arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE)
         val cursor = context.contentResolver.query(
@@ -72,7 +89,7 @@ class SmsInbox @Inject constructor(
             buildList {
                 while (it.moveToNext()) {
                     val sender = it.getString(address)
-                    if (!NotificationText.isMomoSender(sender)) continue
+                    if (!from(sender)) continue
                     val text = it.getString(body) ?: continue
                     add(
                         RawMessage(

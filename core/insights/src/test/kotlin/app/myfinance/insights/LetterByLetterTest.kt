@@ -44,7 +44,7 @@ class LetterByLetterTest {
             val text = MatchKeys.normalize(text())
             Direction.entries.forEach { direction ->
                 val expected = Patterns.keyword(text, direction)
-                assertEquals(expected, Keywords.match(text, direction), "for <$text>, $direction")
+                assertEquals(expected, Keywords.match(text, direction, bankCharges = true), "for <$text>, $direction")
                 expected?.let { found += it.key }
             }
         }
@@ -55,7 +55,7 @@ class LetterByLetterTest {
     fun `every keyword is found on its own`() {
         listOf(Direction.DEBIT to Keywords.debit, Direction.CREDIT to Keywords.credit).forEach { (direction, entries) ->
             entries.flatMap { it.words }.forEach { word ->
-                assertEquals(Patterns.keyword(word, direction), Keywords.match(word, direction), word)
+                assertEquals(Patterns.keyword(word, direction), Keywords.match(word, direction, bankCharges = true), word)
                 assertEquals(word, MatchKeys.normalize(word), "keywords are looked for in normalized text")
             }
         }

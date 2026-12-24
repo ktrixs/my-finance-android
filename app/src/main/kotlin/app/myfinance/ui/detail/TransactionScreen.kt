@@ -148,7 +148,7 @@ class TransactionViewModel @Inject constructor(
                 val person = personName(it)
                 val wallet = wallets.firstOrNull { w -> w.id == it.walletId }
                 val row = book?.rows?.firstOrNull { r -> r.id == it.id }
-                val buy = usdt?.buys?.firstOrNull { b -> b.paymentId == it.id || b.usdtTxId == it.id }
+                val buy = usdt?.buys?.firstOrNull { b -> it.id in b.paymentIds || b.usdtTxId == it.id }
                 TransactionDetail(
                     tx = it,
                     wallet = wallet,
@@ -320,10 +320,11 @@ fun TransactionContent(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (tx.feeMinor > 0) {
+                val fee = row?.feeMinor ?: tx.feeMinor
+                if (fee > 0) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "+ ${moneyText(tx.feeMinor, tx.currency)} fee",
+                        if (row != null && TxText.isInterest(row)) "${moneyText(fee, tx.currency)} of it was interest" else "+ ${moneyText(fee, tx.currency)} fee",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 5.dp),
@@ -372,9 +373,9 @@ fun TransactionContent(
             current.buy?.let { buy ->
                 BuyCard(
                     buy,
-                    isPayment = buy.paymentId == tx.id,
+                    isPayment = tx.id in buy.paymentIds,
                     today = today,
-                    onOpenOther = { onOpenTransaction(if (buy.paymentId == tx.id) buy.usdtTxId else buy.paymentId) },
+                    onOpenOther = { onOpenTransaction(if (tx.id in buy.paymentIds) buy.usdtTxId else buy.paymentId) },
                     onOpenBinance = onOpenBinance,
                     onUndo = { confirmUndoBuy = true },
                 )
@@ -412,7 +413,7 @@ fun TransactionContent(
                             add("Account" to current.wallet?.displayName)
                             add("When" to Format.dateTime(tx.occurredAt, tx.utcOffsetSeconds))
                             add("Kind" to (row?.let(TxText::kind) ?: TxText.kind(tx.kind)))
-                            if (tx.feeMinor > 0) add("Fee" to moneyText(tx.feeMinor, tx.currency))
+                            row?.let(TxText::fee)?.let { (label, text) -> add(label to moneyWords(text)) }
                             tx.balanceAfterMinor?.let { add("Balance after" to moneyText(it, tx.currency)) }
                             tx.overdraftAvailableMinor?.let { add("Overdraft still available" to moneyText(it, tx.currency)) }
                             add((if (moneyIn) "From" else "To") to tx.counterparty)
@@ -421,10 +422,10 @@ fun TransactionContent(
                             tx.counterpartyWallet?.let { add("Your other account" to TxText.wallet(it)) }
                             add("Details" to tx.description?.let { moneyWords(it) })
                             add("Reference" to tx.externalId)
-                            add("Matching reference" to tx.linkedExternalId)
+                            add("Matching reference" to tx.linkedExternalId?.takeIf { it != tx.externalId })
                             tx.valueDate?.let { add("Value date" to (runCatching { Format.date(LocalDate.parse(it)) }.getOrDefault(it))) }
                             add("Token" to tx.token)
-                            add("Read from" to TxText.source(tx.source))
+                            add("Read from" to TxText.source(tx.source, current.wallet?.type))
                         }.filter { !it.second.isNullOrBlank() }
                         fields.forEachIndexed { i, (label, value) ->
                             if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = AppTheme.colors.grid)

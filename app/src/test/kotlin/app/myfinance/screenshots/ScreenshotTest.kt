@@ -78,6 +78,7 @@ import app.myfinance.ui.budgets.BudgetsStateBuilder
 import app.myfinance.ui.category.CategoryContent
 import app.myfinance.ui.category.CategoryStateBuilder
 import app.myfinance.data.BinanceStateBuilder
+import app.myfinance.data.WalletSummary
 import app.myfinance.data.db.PaymentStatus
 import app.myfinance.pay.FilledIn
 import app.myfinance.pay.KnownPayee
@@ -199,8 +200,8 @@ class ScreenshotTest {
 
     private val bankConnected = BankLink("sample.owner@example.com", lastSyncMs = 0, error = null)
 
-    private fun homeState() = HomeStateBuilder.build(
-        data.summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset, bank = bankConnected, binance = data.binanceState,
+    private fun homeState(summaries: List<WalletSummary> = data.summaries) = HomeStateBuilder.build(
+        summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset, bank = bankConnected, binance = data.binanceState,
         plan = PlanSettings(salaryMinor = 865_000, savePercent = 20),
     )
 
@@ -212,6 +213,16 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = TALL)
     fun homeFull() = shoot("01-home-full") { HomeContent(homeState(), momoAlertsOff = true, actions = HomeActions(), now = LocalTime.of(18, 30)) }
+
+    @Test @Config(qualifiers = TALL)
+    fun homeMokash() = shoot("01-home-mokash") {
+        HomeContent(homeState(data.summariesWithMokash), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+    }
+
+    @Test @Config(qualifiers = TALL)
+    fun homeMokashDark() = shoot("01-home-mokash-dark", dark = true) {
+        HomeContent(homeState(data.summariesWithMokash), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+    }
 
     /** I&M alerts saved without their details (before v0.3.7), while Gmail is read again to fill them in. */
     @Test fun homeBankBeingReread() = shoot("01-home-bank-reread") {
@@ -458,6 +469,15 @@ class ScreenshotTest {
     @Test fun transactionGuess() = shoot("06-transaction-guess") {
         val row = data.ledger.rows.first { it.categorized.source == app.myfinance.insights.CategorySource.GUESS }
         TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
+    }
+
+    /** The overdraft paid back a day later: MoMo took a night's interest with it, which no message names. */
+    @Test fun transactionOverdraftInterest() {
+        val row = data.ledger.rows.single { it.entity.template == app.myfinance.parser.Template.MOMO_ADVANCE_REPAID }
+        assertEquals(64L, row.feeMinor)
+        shoot("06-transaction-overdraft-interest-dark", dark = true) {
+            TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
+        }
     }
 
     /** Money moved from I&M to the owner's MoMo, saved before the app knew the owner's name. */

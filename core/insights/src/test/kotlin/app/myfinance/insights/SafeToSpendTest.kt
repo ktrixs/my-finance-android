@@ -1,6 +1,7 @@
 package app.myfinance.insights
 
 import app.myfinance.insights.TestTxns.txn
+import app.myfinance.parser.Direction
 import app.myfinance.parser.Template
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -92,6 +93,43 @@ class SafeToSpendTest {
         assertEquals(11, safe.daysLeft)
         assertEquals(0, safe.setAsideMinor)
         assertEquals(8_100, safe.perDayMinor)
+    }
+
+    private fun save(vararg txns: Txn, salary: FoundSalary? = salary(LocalDate.of(2026, 12, 18)), nextPayday: LocalDate? = null) =
+        SafeToSpendCalculator.compute(500_000, TestTxns.categorize(*txns), PlannedBook.EMPTY, emptyList(), salary, 240_000, today, nextPayday = nextPayday)
+
+    private fun saved(on: LocalDate, amount: Long) =
+        txn(on, amount, template = Template.MOMO_CASH_OUT, counterparty = "CORNER AGENT 12", override = Categories.SAVINGS.key)
+
+    @Test
+    fun `saving far more than planned before payday isn't asked for again after it`() {
+        val before = saved(LocalDate.of(2026, 12, 7), 600_000)
+        assertEquals(0, save(before).savingMinor)
+        // Exactly the month's saving before payday: this salary has its own to do.
+        assertEquals(240_000, save(saved(LocalDate.of(2026, 12, 7), 240_000)).savingMinor)
+        // 100,000 ahead, and 50,000 saved since.
+        assertEquals(90_000, save(saved(LocalDate.of(2026, 12, 7), 340_000), saved(LocalDate.of(2026, 12, 19), 50_000)).savingMinor)
+        // Savings that came back out were not saved.
+        val back = txn(LocalDate.of(2026, 12, 14), 500_000, Template.MOMO_RECEIVED, "PAUL NDAYISABA", Direction.CREDIT, override = Categories.SAVINGS.key)
+        assertEquals(240_000, save(before, back).savingMinor)
+        // Two months ago is too long ago to count.
+        assertEquals(240_000, save(saved(LocalDate.of(2026, 10, 20), 900_000)).savingMinor)
+    }
+
+    @Test
+    fun `the payday you set ends the period that began with your last salary`() {
+        val since = saved(LocalDate.of(2026, 12, 19), 50_000)
+        val safe = save(since, nextPayday = LocalDate.of(2027, 1, 29))
+        assertEquals(LocalDate.of(2027, 1, 29), safe.payday)
+        assertEquals(39, safe.daysLeft)
+        assertTrue(safe.paydaySetByYou)
+        assertTrue(safe.paydayFromSalary)
+        assertEquals(190_000, safe.savingMinor)
+        // Without a salary it is still your payday, and a day that has passed is no longer the next one.
+        assertEquals(LocalDate.of(2027, 1, 5), save(salary = null, nextPayday = LocalDate.of(2027, 1, 5)).payday)
+        val passed = save(since, nextPayday = today)
+        assertEquals(LocalDate.of(2027, 1, 18), passed.payday)
+        assertFalse(passed.paydaySetByYou)
     }
 
     @Test

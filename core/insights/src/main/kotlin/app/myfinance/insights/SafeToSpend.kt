@@ -1,7 +1,5 @@
 package app.myfinance.insights
 
-import app.myfinance.parser.Direction
-import app.myfinance.parser.Wallet
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
@@ -18,7 +16,7 @@ data class SafeToSpend(
     val availableMinor: Long,
     /** The day the next salary is expected; the first of next month when no salary was found. */
     val payday: LocalDate,
-    /** The payday follows your salary alerts. */
+    /** The payday follows your salary alerts, or is the day you set. */
     val paydayFromSalary: Boolean,
     /** Days to make the money last, today included. */
     val daysLeft: Int,
@@ -26,6 +24,8 @@ data class SafeToSpend(
     val bills: List<SetAside>,
     /** What your plan still saves before payday. */
     val savingMinor: Long,
+    /** You set the payday yourself. */
+    val paydaySetByYou: Boolean = false,
 ) {
     val paymentsMinor: Long get() = payments.sumOf { it.amountMinor }
     val billsMinor: Long get() = bills.sumOf { it.amountMinor }
@@ -48,7 +48,9 @@ object SafeToSpendCalculator {
     /**
      * [availableMinor] is MoMo and I&M now, less what the overdraft owes. [monthlySaveMinor] is what your
      * plan saves a month (0 without a plan). Payments to make count as paid by what was linked to them since
-     * the last payday; bills that are themselves payments to make aren't counted twice.
+     * the last payday; bills that are themselves payments to make aren't counted twice. More saved in the month
+     * before that payday than the plan asks for is saving done ahead, so it isn't set aside a second time.
+     * [nextPayday] is the day you say the next salary comes; without it the last one's day is taken.
      */
     fun compute(
         availableMinor: Long,
@@ -59,8 +61,10 @@ object SafeToSpendCalculator {
         monthlySaveMinor: Long,
         today: LocalDate,
         currency: String = "RWF",
+        nextPayday: LocalDate? = null,
     ): SafeToSpend {
-        val period = period(salary, today)
+        val setByYou = nextPayday != null && nextPayday.isAfter(today)
+        val period = if (setByYou) periodUntil(nextPayday, salary) else period(salary, today)
         val inPeriod = { date: LocalDate -> !date.isBefore(period.start) && !date.isAfter(today) }
         val byTx = all.associateBy { it.txn.id }
 
@@ -81,24 +85,30 @@ object SafeToSpendCalculator {
             SetAside(r.name, r.typicalMinor * times).takeIf { times > 0 }
         }.sortedByDescending { it.amountMinor }
 
-        val saved = all.filter {
-            it.category == Categories.SAVINGS && it.txn.direction == Direction.DEBIT && it.txn.currency == currency &&
-                it.txn.wallet != Wallet.BINANCE && inPeriod(it.txn.date)
-        }.sumOf { it.txn.amountMinor }
+        val saved = Analytics.savedBetween(all, period.start, today, currency)
+        val savedBefore = Analytics.savedBetween(all, period.start.minusMonths(1), period.start.minusDays(1), currency)
+        val ahead = (savedBefore - monthlySaveMinor).coerceAtLeast(0)
 
         return SafeToSpend(
             availableMinor = availableMinor,
             payday = period.payday,
-            paydayFromSalary = salary != null,
+            paydayFromSalary = salary != null || setByYou,
             daysLeft = ChronoUnit.DAYS.between(today, period.payday).toInt().coerceAtLeast(1),
             payments = payments,
             bills = bills,
-            savingMinor = (monthlySaveMinor - saved).coerceAtLeast(0),
+            savingMinor = (monthlySaveMinor - saved - ahead).coerceAtLeast(0),
+            paydaySetByYou = setByYou,
         )
     }
 
     /** From the last payday to the next one. */
     data class Period(val start: LocalDate, val payday: LocalDate)
+
+    /** The pay period that ends on [nextPayday]: it starts with your last salary, or a month before without a recent one. */
+    private fun periodUntil(nextPayday: LocalDate, salary: FoundSalary?): Period {
+        val start = salary?.lastDate?.takeIf { it.isAfter(nextPayday.minusMonths(3)) } ?: nextPayday.minusMonths(1)
+        return Period(start, nextPayday)
+    }
 
     /**
      * The pay period today is in: the salary comes back on the same day each month (the last day, in a

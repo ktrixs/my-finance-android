@@ -122,7 +122,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { binance.disconnect() }
     }
 
-    /** Reads every alert of the last 120 days again: fills in any saved without their details. */
+    /** Reads every alert again, as far back as the app reads: fills in any saved without their details. */
     fun rereadGmail() {
         viewModelScope.launch {
             settingsRepository.rereadAllAlerts()

@@ -1,6 +1,7 @@
 package app.myfinance.ui
 
 import app.myfinance.data.LedgerRow
+import app.myfinance.data.Money
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.insights.Categories
 import app.myfinance.insights.CategorySource
@@ -23,9 +24,15 @@ object TxText {
      */
     fun ownTransfer(row: LedgerRow): String? {
         val c = row.categorized
-        if (c.category != Categories.TRANSFERS || c.source != CategorySource.AUTO) return null
         val e = row.entity
         val credit = e.direction == Direction.CREDIT
+        if (c.otherSide == Wallet.MOKASH) {
+            return when {
+                c.category == Categories.SAVINGS -> if (credit) "From your MoKash" else "To your MoKash"
+                else -> if (credit) "Loan from MoKash" else "MoKash loan paid back"
+            }
+        }
+        if (c.category != Categories.TRANSFERS || c.source != CategorySource.AUTO) return null
         return when (e.template) {
             Template.IMBANK_EMAIL_ALERT -> when {
                 e.kind == TxKind.REFUND -> "Transfer to your MoMo returned"
@@ -65,9 +72,26 @@ object TxText {
         Template.MOMO_ADVANCE_USED -> "Overdraft used"
         Template.MOMO_ADVANCE_REPAID -> "Overdraft repaid"
         Template.MOMO_BANK_DEPOSIT -> "Deposit from a bank"
+        Template.MOKASH_SAVED -> "From your MoMo"
+        Template.MOKASH_TAKEN_OUT -> "To your MoMo"
         // A P2P order read from Binance: the other side is a Binance nickname, which the details show.
         else -> if (tx.source == SourceChannel.API) p2p(tx) else payee(tx) ?: unnamed(tx)
     }
+
+    /** The fee as a line of the details, saying so when the app worked it out; null when there was none. */
+    fun fee(row: LedgerRow): Pair<String, String>? {
+        val t = row.categorized.txn
+        if (t.feeMinor <= 0) return null
+        val amount = Money.format(t.feeMinor, t.currency)
+        return when {
+            isInterest(row) -> "Interest in it" to "$amount, worked out: what came back beyond what you used and its fees"
+            t.feeWorkedOut -> "Fee" to "$amount, worked out from the balance after it"
+            else -> "Fee" to amount
+        }
+    }
+
+    /** Interest on the overdraft is part of what MoMo took back, not something on top of it. */
+    fun isInterest(row: LedgerRow): Boolean = row.entity.template == Template.MOMO_ADVANCE_REPAID && row.feeMinor > 0
 
     private fun p2p(tx: TransactionEntity): String =
         if (tx.direction == Direction.CREDIT) "Bought on P2P" else "Sold on P2P"
@@ -98,9 +122,10 @@ object TxText {
         TxKind.REFUND -> "Money back"
     }
 
-    fun source(source: SourceChannel): String = when (source) {
-        SourceChannel.SMS -> "MoMo SMS"
-        SourceChannel.NOTIFICATION -> "MoMo SMS notification"
+    /** Where a transaction was read; only MoMo and MoKash write SMS, so [wallet] tells which of them. */
+    fun source(source: SourceChannel, wallet: Wallet? = null): String = when (source) {
+        SourceChannel.SMS -> if (wallet == Wallet.MOKASH) "MoKash SMS" else "MoMo SMS"
+        SourceChannel.NOTIFICATION -> if (wallet == Wallet.MOKASH) "MoKash SMS notification" else "MoMo SMS notification"
         SourceChannel.EMAIL -> "I&M alert email"
         SourceChannel.MANUAL -> "Typed in by you"
         SourceChannel.API -> "Binance P2P, synced"
@@ -110,6 +135,7 @@ object TxText {
         Wallet.MOMO -> "MoMo"
         Wallet.MOMO_ADVANCE -> "MoMo overdraft"
         Wallet.IM_BANK -> "I&M Bank"
+        Wallet.MOKASH -> "MoKash"
         Wallet.BINANCE -> "Binance"
     }
 }

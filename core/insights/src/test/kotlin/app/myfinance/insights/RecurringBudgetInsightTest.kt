@@ -32,13 +32,35 @@ class RecurringTest {
     }
 
     @Test
+    fun `a monthly payment costs its own amount a month, however many days lie between`() {
+        val txns = categorize(
+            txn(LocalDate.of(2026, 9, 9), 12_500, Template.MOMO_BILL_PAYMENT, "Canalplus"),
+            txn(LocalDate.of(2026, 10, 14), 12_500, Template.MOMO_BILL_PAYMENT, "Canalplus"),
+            txn(LocalDate.of(2026, 11, 17), 12_500, Template.MOMO_BILL_PAYMENT, "Canalplus"),
+        )
+        val found = RecurringDetector.detect(txns, today, "RWF").single()
+        assertEquals(12_500L, found.typicalMinor)
+        assertEquals(12_500L, found.monthlyMinor)
+    }
+
+    @Test
+    fun `money for a friend every week is no bill, but rent paid to a person is`() {
+        val friend = (0..4).map { txn(LocalDate.of(2026, 11, 20).plusDays(7L * it), 15_000, Template.MOMO_P2P_SENT, "ALINE UWASE") }
+        val landlord = (0..3).map { txn(LocalDate.of(2026, 9, 5).plusMonths(it.toLong()), 150_000, Template.MOMO_P2P_SENT, "ERIC NDOLI") }
+        val rules = mapOf(MatchKeys.of(landlord[0])!! to Categories.HOME_RENT.key)
+        val found = RecurringDetector.detect(categorize(*(friend + landlord).toTypedArray(), rules = rules), today, "RWF")
+        assertEquals(listOf(Categories.HOME_RENT), found.map { it.category })
+    }
+
+    @Test
     fun `weekly payments are found too`() {
         val txns = categorize(
             *(0..4).map { txn(LocalDate.of(2026, 11, 20).plusDays(7L * it), 3_000, counterparty = "GOLD GYM") }.toTypedArray(),
         )
         val found = RecurringDetector.detect(txns, today, "RWF").single()
         assertEquals(Cadence.WEEKLY, found.cadence)
-        assertEquals(12_857L, found.monthlyMinor)
+        // 52 weeks of it, over 12 months.
+        assertEquals(13_000L, found.monthlyMinor)
     }
 
     @Test
@@ -155,14 +177,39 @@ class InsightWriterTest {
 }
 
 class BalanceHistoryTest {
+    private fun daily(points: List<BalancePoint>, owed: List<OwedPoint> = emptyList()) =
+        BalanceHistory.daily(points, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), owed)
+
     @Test
     fun `each wallet keeps its last balance until a new one arrives`() {
         val points = listOf(
-            BalancePoint(1, LocalDateTime.of(2026, 12, 2, 9, 0), 10_000),
+            BalancePoint(1, LocalDateTime.of(2026, 12, 1, 9, 0), 10_000),
+            BalancePoint(2, LocalDateTime.of(2026, 12, 1, 10, 0), 90_000),
             BalancePoint(2, LocalDateTime.of(2026, 12, 3, 9, 0), 100_000),
             BalancePoint(1, LocalDateTime.of(2026, 12, 3, 18, 0), 4_000),
         )
-        val days = BalanceHistory.daily(points, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4))
-        assertEquals(listOf(null, 10_000L, 104_000L, 104_000L), days)
+        assertEquals(listOf(100_000L, 100_000L, 104_000L, 104_000L), daily(points))
+        assertEquals(listOf(null, null, null, null), daily(emptyList()))
+    }
+
+    @Test
+    fun `an account the app gets to know later was there before its first message too`() {
+        val points = listOf(
+            BalancePoint(1, LocalDateTime.of(2026, 12, 1, 9, 0), 10_000),
+            // The first alert the app read: 60,000 came in, so 40,000 was there before.
+            BalancePoint(2, LocalDateTime.of(2026, 12, 3, 9, 0), 100_000, changeMinor = 60_000),
+        )
+        assertEquals(listOf(50_000L, 50_000L, 110_000L, 110_000L), daily(points))
+    }
+
+    @Test
+    fun `what the overdraft owed that day comes off`() {
+        val points = listOf(
+            BalancePoint(1, LocalDateTime.of(2026, 12, 1, 9, 0), 2_000),
+            BalancePoint(1, LocalDateTime.of(2026, 12, 2, 9, 0), 0),
+            BalancePoint(1, LocalDateTime.of(2026, 12, 4, 9, 0), 5_000),
+        )
+        val owed = listOf(OwedPoint(LocalDateTime.of(2026, 12, 2, 9, 0, 1), 3_613), OwedPoint(LocalDateTime.of(2026, 12, 4, 9, 0), 0))
+        assertEquals(listOf(2_000L, -3_613L, -3_613L, 5_000L), daily(points, owed))
     }
 }

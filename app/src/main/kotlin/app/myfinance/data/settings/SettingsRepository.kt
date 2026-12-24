@@ -40,15 +40,20 @@ data class AppSettings(
     val imapEmail: String? = null,
     val imapLastSyncMs: Long? = null,
     val imapLastError: String? = null,
-    /** What the last Gmail check found: alert emails read, new transactions, and earlier ones given their details. */
+    /**
+     * What the last Gmail check found: alert emails read, new transactions, earlier ones given their details, and
+     * ones that had been saved twice.
+     */
     val imapLastFound: Int? = null,
     val imapLastSaved: Int? = null,
     val imapLastCompleted: Int? = null,
-    /**
-     * Whether Gmail has been read again for alerts saved without their details (before v0.3.7).
-     * False makes the next check go back to the oldest of them.
-     */
-    val imapDetailsReread: Boolean = false,
+    val imapLastMerged: Int? = null,
+    /** The newest alert read by a check whose connection then dropped: the next one goes on from there. */
+    val imapReachedMs: Long? = null,
+    /** Which way of reading alerts everything in Gmail was last read with; see [ALERT_READING]. */
+    val alertReading: Int = 0,
+    /** Whose SMS the inbox was last read for; see [SMS_READING]. */
+    val smsReading: Int = 0,
     /** Notify when a budget reaches 80% and 100%. */
     val budgetAlerts: Boolean = true,
     /** A morning reminder the day before a regular payment is due. */
@@ -69,6 +74,9 @@ data class AppSettings(
     val salaryMinor: Long? = null,
     /** The share of the salary your plan saves, in percent. */
     val savePercent: Int = SalaryPlanner.DEFAULT_SAVE_PERCENT,
+    /** The day you said your next salary comes, and the day you said it; null goes by the day of the last one. */
+    val nextPayday: LocalDate? = null,
+    val nextPaydaySetOn: LocalDate? = null,
     /** How much your savings grow a year after inflation, in percent, for living off them; null until you choose. */
     val growthPercent: Int? = null,
     /** RWF per USDT as you typed it, and when; your latest buy wins when it is newer. */
@@ -99,6 +107,12 @@ data class AppSettings(
     /** How much the app fills in for each kind of payment, where that is no longer how it started out. */
     val codeWays: Map<PayRoute, CodeWay> = emptyMap(),
 ) {
+    /** Whether every alert in Gmail was read the way this version reads them; if not, the next check reads them all. */
+    val alertsUpToDate: Boolean get() = alertReading >= ALERT_READING
+
+    /** Whether the SMS inbox was read for everyone this version reads. */
+    val smsUpToDate: Boolean get() = smsReading >= SMS_READING
+
     fun codeWay(route: PayRoute): CodeWay = codeWays[route] ?: CodeWay.START
 
     /** What sorting transactions needs from your settings. */
@@ -106,6 +120,17 @@ data class AppSettings(
         ownerNames = (listOf(ownerName) + learnedNames).filter { it.isNotBlank() }.distinct(),
         fareRangeMinor = if (fareGuess) fareMinMinor..fareMaxMinor else null,
     )
+
+    companion object {
+        /**
+         * Goes up when a version reads alerts better, so that the ones already saved are read again once and
+         * corrected. 1: keeps a payment and its charge apart, and puts alerts saved twice together (v0.5.4).
+         */
+        const val ALERT_READING = 1
+
+        /** Goes up when a version reads SMS that earlier ones left out, so that the inbox is read for them once. 1: MoKash's (v0.5.4). */
+        const val SMS_READING = 1
+    }
 }
 
 @Singleton
@@ -123,7 +148,13 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val IMAP_LAST_FOUND = intPreferencesKey("imap_last_found")
         val IMAP_LAST_SAVED = intPreferencesKey("imap_last_saved")
         val IMAP_LAST_COMPLETED = intPreferencesKey("imap_last_completed")
-        val IMAP_DETAILS_REREAD = booleanPreferencesKey("imap_details_reread")
+        val IMAP_LAST_MERGED = intPreferencesKey("imap_last_merged")
+        val IMAP_REACHED = longPreferencesKey("imap_reached_ms")
+        val ALERT_READING = intPreferencesKey("alert_reading")
+        val SMS_READING = intPreferencesKey("sms_reading")
+
+        /** Where the checks have got to in one mailbox. */
+        val IMAP_PLACE = listOf(IMAP_LAST_SYNC, IMAP_LAST_ERROR, IMAP_LAST_FOUND, IMAP_LAST_SAVED, IMAP_LAST_COMPLETED, IMAP_LAST_MERGED, IMAP_REACHED, ALERT_READING)
         val BUDGET_ALERTS = booleanPreferencesKey("budget_alerts")
         val BUDGET_ALERTS_SENT = stringSetPreferencesKey("budget_alerts_sent")
         val BILL_REMINDERS = booleanPreferencesKey("bill_reminders")
@@ -137,6 +168,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val LAST_BACKUP = longPreferencesKey("last_backup_ms")
         val SALARY = longPreferencesKey("salary_minor")
         val SAVE_PERCENT = intPreferencesKey("save_percent")
+        val NEXT_PAYDAY = longPreferencesKey("next_payday_day")
+        val NEXT_PAYDAY_SET_ON = longPreferencesKey("next_payday_set_on_day")
         val GROWTH_PERCENT = intPreferencesKey("growth_percent")
         val USDT_RATE = stringPreferencesKey("usdt_rate")
         val USDT_RATE_AT = longPreferencesKey("usdt_rate_at_ms")
@@ -190,6 +223,17 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     suspend fun setSalaryPlan(salaryMinor: Long, savePercent: Int) = edit {
         it[Keys.SALARY] = salaryMinor
         it[Keys.SAVE_PERCENT] = savePercent.coerceIn(0, SalaryPlanner.MAX_SAVE_PERCENT)
+    }
+
+    /** The day your next salary comes, as you said it [today]; null forgets it. */
+    suspend fun setNextPayday(date: LocalDate?, today: LocalDate) = edit {
+        if (date == null) {
+            it.remove(Keys.NEXT_PAYDAY)
+            it.remove(Keys.NEXT_PAYDAY_SET_ON)
+        } else {
+            it[Keys.NEXT_PAYDAY] = date.toEpochDay()
+            it[Keys.NEXT_PAYDAY_SET_ON] = today.toEpochDay()
+        }
     }
 
     /** The growth a year, after inflation, that living off your savings is worked out with. */
@@ -282,35 +326,41 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
 
     suspend fun setBiometricEnabled(enabled: Boolean) = edit { it[Keys.BIOMETRIC] = enabled }
 
+    /** Another mailbox (or one connected again) is read from the start. */
     suspend fun setImapEmail(email: String?) = edit {
-        if (email.isNullOrBlank()) it.remove(Keys.IMAP_EMAIL) else it[Keys.IMAP_EMAIL] = email.trim()
+        val address = email?.trim().orEmpty()
+        if (address != it[Keys.IMAP_EMAIL].orEmpty()) Keys.IMAP_PLACE.forEach { key -> it.remove(key) }
+        if (address.isEmpty()) it.remove(Keys.IMAP_EMAIL) else it[Keys.IMAP_EMAIL] = address
     }
 
     /** A Gmail check that failed: the error shows until a check works. */
-    suspend fun recordImapSync(atMs: Long, error: String?) = edit {
-        if (error == null) {
-            it[Keys.IMAP_LAST_SYNC] = atMs
-            it.remove(Keys.IMAP_LAST_ERROR)
-        } else {
-            it[Keys.IMAP_LAST_ERROR] = error
-        }
+    suspend fun recordImapError(error: String?) = edit {
+        if (error == null) it.remove(Keys.IMAP_LAST_ERROR) else it[Keys.IMAP_LAST_ERROR] = error
     }
 
-    /** A Gmail check that worked, with what it found. */
-    suspend fun recordImapSync(atMs: Long, found: Int, saved: Int, completed: Int, detailsReread: Boolean) = edit {
+    /** How far a Gmail check has got, for the next one to go on from if this one doesn't reach the end. */
+    suspend fun recordImapReached(sentAtMs: Long) = edit { it[Keys.IMAP_REACHED] = maxOf(sentAtMs, it[Keys.IMAP_REACHED] ?: 0) }
+
+    /** A Gmail check that read everything there was, with what it found. */
+    suspend fun recordImapSync(atMs: Long, found: Int, saved: Int, completed: Int, merged: Int) = edit {
         it[Keys.IMAP_LAST_SYNC] = atMs
         it.remove(Keys.IMAP_LAST_ERROR)
+        it.remove(Keys.IMAP_REACHED)
         it[Keys.IMAP_LAST_FOUND] = found
         it[Keys.IMAP_LAST_SAVED] = saved
         it[Keys.IMAP_LAST_COMPLETED] = completed
-        if (detailsReread) it[Keys.IMAP_DETAILS_REREAD] = true
+        it[Keys.IMAP_LAST_MERGED] = merged
+        it[Keys.ALERT_READING] = AppSettings.ALERT_READING
     }
 
-    /** Makes the next Gmail check read every alert of the last 120 days again. */
+    /** Makes the next Gmail check read every alert again, as far back as the app reads. */
     suspend fun rereadAllAlerts() = edit {
-        it.remove(Keys.IMAP_LAST_SYNC)
-        it[Keys.IMAP_DETAILS_REREAD] = false
+        it.remove(Keys.ALERT_READING)
+        it.remove(Keys.IMAP_REACHED)
     }
+
+    /** The SMS inbox was read for everyone this version reads. */
+    suspend fun recordSmsRead() = edit { it[Keys.SMS_READING] = AppSettings.SMS_READING }
 
     suspend fun setBudgetAlerts(enabled: Boolean) = edit { it[Keys.BUDGET_ALERTS] = enabled }
 
@@ -378,7 +428,10 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         imapLastFound = this[Keys.IMAP_LAST_FOUND],
         imapLastSaved = this[Keys.IMAP_LAST_SAVED],
         imapLastCompleted = this[Keys.IMAP_LAST_COMPLETED],
-        imapDetailsReread = this[Keys.IMAP_DETAILS_REREAD] ?: false,
+        imapLastMerged = this[Keys.IMAP_LAST_MERGED],
+        imapReachedMs = this[Keys.IMAP_REACHED],
+        alertReading = this[Keys.ALERT_READING] ?: 0,
+        smsReading = this[Keys.SMS_READING] ?: 0,
         budgetAlerts = this[Keys.BUDGET_ALERTS] ?: true,
         billReminders = this[Keys.BILL_REMINDERS] ?: true,
         monthReview = this[Keys.MONTH_REVIEW] ?: true,
@@ -390,6 +443,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         lastBackupMs = this[Keys.LAST_BACKUP],
         salaryMinor = this[Keys.SALARY],
         savePercent = this[Keys.SAVE_PERCENT] ?: SalaryPlanner.DEFAULT_SAVE_PERCENT,
+        nextPayday = this[Keys.NEXT_PAYDAY]?.let(LocalDate::ofEpochDay),
+        nextPaydaySetOn = this[Keys.NEXT_PAYDAY_SET_ON]?.let(LocalDate::ofEpochDay),
         growthPercent = this[Keys.GROWTH_PERCENT],
         usdtRate = this[Keys.USDT_RATE]?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 },
         usdtRateAtMs = this[Keys.USDT_RATE_AT],

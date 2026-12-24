@@ -170,11 +170,12 @@ data class AppColors(
     val chartIncome: Color,
     val chartSpending: Color,
     /**
-     * Each account's colour where accounts are compared (the share bar on Home): slots 1 to 3 of the
-     * data-viz palette, which stay apart in every pairing, for colour-blind eyes too.
+     * Each account's colour where accounts are compared (the share bar on Home): they stay apart in every
+     * pairing, for colour-blind eyes too.
      */
     val walletMomo: Color,
     val walletBank: Color,
+    val walletMokash: Color,
     val walletBinance: Color,
     val grid: Color,
     val axis: Color,
@@ -202,6 +203,7 @@ private val LightAppColors = AppColors(
     // Validated as a set on the white card, every pair: CVD ΔE ≥ 12.6, normal ≥ 23; below 3:1, so the rows name each.
     walletMomo = Color(0xFF00B894),
     walletBank = Color(0xFF257DE0),
+    walletMokash = Color(0xFFB32676),
     walletBinance = Color(0xFFF47230),
     grid = Color(0xFFE7ECE9),
     axis = Color(0xFFC2CAC6),
@@ -233,9 +235,10 @@ private val DarkAppColors = AppColors(
     chartMuted = Color(0xFF424D47),
     chartIncome = Color(0xFF00A888),
     chartSpending = Color(0xFFE76624),
-    // Validated as a set on the dark card (#121815), every pair: CVD ΔE ≥ 12.8, normal ≥ 19.4, contrast ≥ 3:1.
+    // Validated as a set on the dark card (#121815), every pair: CVD ΔE ≥ 11.4, normal ≥ 19.4, contrast ≥ 3:1.
     walletMomo = Color(0xFF00A888),
     walletBank = Color(0xFF338CED),
+    walletMokash = Color(0xFFB5389B),
     walletBinance = Color(0xFFE76624),
     grid = Color(0xFF1F2824),
     axis = Color(0xFF3A4540),

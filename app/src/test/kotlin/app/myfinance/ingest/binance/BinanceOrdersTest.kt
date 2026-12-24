@@ -84,11 +84,12 @@ class BinanceOrdersTest {
         source: SourceChannel = SourceChannel.SMS,
         currency: String = "RWF",
         kind: TxKind = if (direction == Direction.DEBIT) TxKind.EXPENSE else TxKind.INCOME,
+        person: String = "ALICE UWASE",
     ): Long = runBlocking {
         dao.insert(
             TransactionEntity(
                 walletId = walletId, direction = direction, kind = kind, amountMinor = amount, currency = currency, feeMinor = 0,
-                balanceAfterMinor = null, occurredAt = atMs, utcOffsetSeconds = 7200, counterparty = "ALICE UWASE",
+                balanceAfterMinor = null, occurredAt = atMs, utcOffsetSeconds = 7200, counterparty = person,
                 counterpartyPhone = null, counterpartyBank = null, counterpartyWallet = null, description = null,
                 source = source, template = template.takeIf { source != SourceChannel.MANUAL }, externalId = key, dedupKey = key,
                 linkedExternalId = null, valueDate = null, overdraftAvailableMinor = null, token = null, createdAt = atMs,
@@ -147,6 +148,31 @@ class BinanceOrdersTest {
         assertEquals("Got 29,400 RWF, 1,470 RWF per USDT, fee 0.02 USDT", sale.description)
         assertEquals(received, sale.conversionId)
         assertEquals(sale.id, byId(received).conversionId)
+    }
+
+    @Test
+    fun `a sale paid in parts takes every part from that buyer, and nothing else`() = runBlocking {
+        val tried = money(momo, 500, at(12, 15, 2), "try", Direction.CREDIT)
+        val first = money(momo, 174_000, at(12, 15, 4), "part-1", Direction.CREDIT)
+        money(momo, 120_000, at(12, 15, 5), "someone-else", Direction.CREDIT, person = "PAUL NDAYISABA")
+        val second = money(momo, 120_000, at(12, 15, 11), "part-2", Direction.CREDIT)
+        val sale = order("915", at(12, 14, 50), buy = false, usdt = "200", rwf = "294000")
+        assertEquals(OrdersApplied(orders = 1, added = 1, adopted = 0, matched = 1), orders.apply(listOf(sale), now))
+        val entry = synced("915")!!
+        assertEquals(first, entry.conversionId)
+        assertEquals(listOf(entry.id, entry.id), listOf(first, second).map { byId(it).conversionId })
+        assertNull(byId(tried).conversionId)
+        // Reading it again leaves the parts as they are.
+        assertEquals(OrdersApplied(1, 0, 0, 1), orders.apply(listOf(sale), now))
+        assertEquals(entry.id, byId(second).conversionId)
+    }
+
+    @Test
+    fun `payments to different people never add up to one order`() = runBlocking {
+        money(momo, 40_000, at(10, 9, 52), "one")
+        money(momo, 47_600, at(10, 9, 53), "two", person = "PAUL NDAYISABA")
+        assertEquals(0, orders.apply(listOf(order("916", at(10, 9, 50))), now).matched)
+        assertNull(synced("916")!!.conversionId)
     }
 
     @Test

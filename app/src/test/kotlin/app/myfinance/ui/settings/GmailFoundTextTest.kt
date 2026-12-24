@@ -15,6 +15,10 @@ class GmailFoundTextTest {
             "The last check read 214 alert emails: 17 new, 197 filled in.",
             gmailFoundText(AppSettings(imapLastFound = 214, imapLastSaved = 17, imapLastCompleted = 197)),
         )
+        assertEquals(
+            "The last check read 253 alert emails: 9 new, 6 counted twice until now, put right.",
+            gmailFoundText(AppSettings(imapLastFound = 253, imapLastSaved = 9, imapLastCompleted = 0, imapLastMerged = 6)),
+        )
         assertEquals("The last check read 1 alert email: 1 new.", gmailFoundText(AppSettings(imapLastFound = 1, imapLastSaved = 1, imapLastCompleted = 0)))
         assertEquals("The last check read 3 alert emails, all saved before.", gmailFoundText(AppSettings(imapLastFound = 3, imapLastSaved = 0)))
     }

@@ -10,23 +10,21 @@ import java.time.ZoneId
 object AlertEmails {
     private val KIGALI: ZoneId = ZoneId.of("Africa/Kigali")
 
-    /** How far back the first sync looks. */
-    val FIRST_SYNC_WINDOW: Duration = Duration.ofDays(120)
-
-    /** Later syncs look back a little before the last one, in case an email was delayed. */
+    /** Checks look back a little before where the last one got to, in case an email was delayed. */
     val OVERLAP: Duration = Duration.ofDays(2)
 
-    /** The furthest back a check ever reads. */
+    /** The furthest back a check reads: the first one, and one that reads everything again. */
     val LONGEST_WINDOW: Duration = Duration.ofDays(400)
 
     /**
-     * Where a check starts reading. [rereadFrom] goes further back when alerts were saved without their
-     * details, so they can be read again in full.
+     * Where a check starts reading. [lastSyncMs] is when the last whole check started, null before the first and
+     * when everything is to be read again. [reachedMs] is the newest email a check read before its connection dropped,
+     * so that the next one goes on from there instead of starting over.
      */
-    fun syncSince(lastSyncMs: Long?, now: Instant, rereadFrom: Instant? = null): Instant {
-        val normal = if (lastSyncMs == null) now.minus(FIRST_SYNC_WINDOW) else Instant.ofEpochMilli(lastSyncMs).minus(OVERLAP)
-        val earliest = rereadFrom?.minus(OVERLAP)?.takeIf { it.isBefore(normal) } ?: normal
-        return maxOf(earliest, now.minus(LONGEST_WINDOW))
+    fun syncSince(now: Instant, lastSyncMs: Long?, reachedMs: Long? = null): Instant {
+        val earliest = now.minus(LONGEST_WINDOW)
+        val from = reachedMs ?: lastSyncMs ?: return earliest
+        return maxOf(Instant.ofEpochMilli(from).minus(OVERLAP), earliest)
     }
 
     /**
