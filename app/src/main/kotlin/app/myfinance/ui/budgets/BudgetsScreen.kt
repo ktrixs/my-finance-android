@@ -190,6 +190,7 @@ fun BudgetsContent(
                     onOpenPlan,
                     Modifier.padding(horizontal = ScreenPadding),
                     state.savedMinor,
+                    state.spentFromBinance,
                     state.overall?.limitMinor,
                 )
             }
@@ -309,6 +310,7 @@ private fun PlanCard(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     savedMinor: Long = 0,
+    spentFromBinance: Boolean = false,
     monthlyBudgetMinor: Long? = null,
 ) {
     if (salaryMinor == null) {
@@ -381,7 +383,8 @@ private fun PlanCard(
                     Column(Modifier.weight(1f)) {
                         Text("Saved so far", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "${moneyText(savedMinor, "RWF")} of ${moneyText(plan.saveMinor, "RWF")} · filed under Savings & crypto",
+                            "${moneyText(savedMinor, "RWF")} of ${moneyText(plan.saveMinor, "RWF")} · " +
+                                if (spentFromBinance) "after what you spent from Binance" else "filed under Savings & crypto",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

@@ -60,7 +60,7 @@ class Reminders @Inject constructor(
     suspend fun run(today: LocalDate = LocalDate.now()) {
         val current = settings.current()
         if (current.billReminders || current.monthReview) {
-            val all = analytics.snapshot().categorized
+            val all = analytics.snapshot().inRwf
             val notes = listOfNotNull(
                 ReminderText.billsDue(RecurringDetector.detect(all, today, "RWF"), today).takeIf { current.billReminders },
                 ReminderText.monthReview(all, today).takeIf { current.monthReview },

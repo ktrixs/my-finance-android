@@ -22,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.db.ReviewItemEntity
+import app.myfinance.parser.BinanceCardEmail
 import app.myfinance.ui.Format
 import app.myfinance.ui.TxText
 import app.myfinance.ui.components.AppCard
@@ -64,8 +65,8 @@ fun ReviewScreen(onBack: () -> Unit, viewModel: ReviewViewModel = hiltViewModel(
         ) {
             item {
                 Text(
-                    "These alerts came from MoMo, MoKash or I&M, but the app doesn't know their layout yet, so they are " +
-                        "not in your totals. They stay on this phone. Send the text to the developer to have the " +
+                    "These alerts came from MoMo, MoKash, I&M or Binance, but the app doesn't know their layout yet, so they " +
+                        "are not in your totals. They stay on this phone. Send the text to the developer to have the " +
                         "layout added, then dismiss it.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -84,6 +85,8 @@ fun ReviewScreen(onBack: () -> Unit, viewModel: ReviewViewModel = hiltViewModel(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         SelectionContainer { Text(item.rawText, style = MaterialTheme.typography.bodyMedium) }
+                        // Why a card payment isn't counted is something you can act on; the others name a layout.
+                        if (item.sender == BinanceCardEmail.SENDER) Text(item.reason, style = MaterialTheme.typography.titleSmall)
                         TextButton(onClick = { viewModel.dismiss(item.id) }, modifier = Modifier.align(Alignment.End)) {
                             Text("Dismiss")
                         }

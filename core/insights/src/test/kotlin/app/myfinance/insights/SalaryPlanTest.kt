@@ -220,4 +220,19 @@ class SalaryPlanTest {
         assertEquals(5_000, usual[Categories.EATING_OUT])
         assertNull(usual[Categories.SHOPPING])
     }
+
+    @Test
+    fun `what Binance tells about earlier months says nothing about how long the app sees your spending`() {
+        val c = categorize(
+            // Read from Binance in one go: July to September, before the first message from MoMo.
+            txn(LocalDate.of(2026, 7, 2), 40_000, Template.BINANCE_CARD_PAYMENT, "BOOKLY", wallet = Wallet.BINANCE, override = "shopping"),
+            txn(LocalDate.of(2026, 9, 2), 40_000, Template.BINANCE_CARD_PAYMENT, "BOOKLY", wallet = Wallet.BINANCE, override = "shopping"),
+            txn(LocalDate.of(2026, 11, 2), 60_000, override = "groceries"),
+            txn(LocalDate.of(2026, 11, 6), 20_000, Template.BINANCE_CARD_PAYMENT, "BOOKLY", wallet = Wallet.BINANCE, override = "shopping"),
+        )
+        val (usual, months) = SalaryPlanner.usualSpending(c, LocalDate.of(2026, 12, 21))
+        assertEquals(1, months)
+        assertEquals(60_000, usual[Categories.GROCERIES])
+        assertEquals(20_000, usual[Categories.SHOPPING])
+    }
 }

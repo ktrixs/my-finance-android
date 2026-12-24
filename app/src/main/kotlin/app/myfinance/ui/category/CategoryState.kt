@@ -44,11 +44,11 @@ data class CategoryUiState(
 object CategoryStateBuilder {
     fun build(ledger: Ledger, budgets: List<Budget>, key: String, month: YearMonth, currency: String, today: LocalDate): CategoryUiState {
         val category = Categories.byKey(key) ?: return CategoryUiState(loading = false, today = today, month = month, currency = currency)
-        val all = ledger.categorized
+        val all = ledger.countedIn(currency)
         val current = YearMonth.from(today)
         val summary = Analytics.month(all, month, currency, today)
         val total = (summary.categories + summary.incomeCategories).firstOrNull { it.category.key == key }
-        val inMonth = ledger.rows.filter { it.entity.currency == currency && it.categorized.txn.isIn(month) }
+        val inMonth = ledger.rows.filter { row -> row.countedIn(currency).txn.let { it.currency == currency && it.isIn(month) } }
         val isFees = key == Categories.FEES.key
         val rows: List<LedgerRow> = inMonth.filter { it.categorized.category.key == key || (isFees && it.feeMinor > 0) }
         val spending = category.type == CategoryType.SPENDING
@@ -69,16 +69,17 @@ object CategoryStateBuilder {
             canBudget = spending && currency == "RWF",
             budget = budget?.let { BudgetMath.status(it, ledger.budgetMonth(month, currency, today, summary)) },
             suggestedBudgetMinor = BudgetMath.suggest(average),
-            places = if (spending && !isFees) Analytics.places(rows.map { it.categorized }) else emptyList(),
+            places = if (spending && !isFees) Analytics.places(rows.map { it.countedIn(currency) }) else emptyList(),
             days = groupByDay(
                 rows,
                 today,
                 dayTotal = { day ->
                     day.sumOf { r ->
+                        val t = r.countedIn(currency).txn
                         when {
-                            isFees && r.categorized.category.key != key -> r.feeMinor
-                            r.entity.direction == Direction.DEBIT -> r.entity.amountMinor
-                            else -> -r.entity.amountMinor
+                            isFees && r.categorized.category.key != key -> t.feeMinor
+                            t.direction == Direction.DEBIT -> t.amountMinor
+                            else -> -t.amountMinor
                         }
                     }
                 },

@@ -215,7 +215,7 @@ fun GmailSetupSection(
         Text(
             "I&M emails an alert for every transaction. My Finance signs in to that Gmail with an app password, " +
                 "a separate 16-letter password you can delete at any time, and downloads only emails from " +
-                "imbank.co.rw. Nothing is sent anywhere else.",
+                "imbank.co.rw, and Binance's about card payments if you turn that on. Nothing is sent anywhere else.",
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(

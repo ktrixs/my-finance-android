@@ -55,7 +55,7 @@ class InsightWriter(private val money: (Long) -> String) {
         if (summary.feesMinor > 0) {
             val top = summary.fees.first()
             val part = if (top.amountMinor * 2 > summary.feesMinor) "Most of it" else "The largest part"
-            val rest = if (summary.fees.size > 1) " $part was ${top.label.lowercase(Locale.ROOT)}, ${money(top.amountMinor)}." else ""
+            val rest = if (summary.fees.size > 1) " $part was ${top.label.replaceFirstChar(Char::lowercase)}, ${money(top.amountMinor)}." else ""
             add(
                 Insight(
                     InsightKind.FEES,

@@ -13,6 +13,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import app.myfinance.budget.BudgetWatcher
 import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.LedgerRepository
 import app.myfinance.data.Money
@@ -64,9 +65,9 @@ object BinanceValue {
 }
 
 /**
- * Reads Binance with your read-only key: the value of every wallet, and your P2P orders, which go in the ledger
- * matched to MoMo and I&M. The first sync reads the 6 months Binance keeps; later ones the last 45 days, so a
- * payment that arrives late is still matched.
+ * Reads Binance with your read-only key: the value of every wallet, your P2P orders, which go in the ledger
+ * matched to MoMo and I&M, and then what came from and went to other wallets or was paid by Binance Pay. The first
+ * sync reads the 6 months Binance keeps; later ones the last 45 days, so a payment that arrives late is still matched.
  */
 @Singleton
 class BinanceSync @Inject constructor(
@@ -77,9 +78,12 @@ class BinanceSync @Inject constructor(
     private val analytics: AnalyticsRepository,
     transactions: TransactionDao,
     wallets: WalletDao,
+    private val prices: DailyPrices,
+    private val budgets: BudgetWatcher,
     private val widgets: WidgetUpdater,
 ) {
     private val orders = BinanceOrders(transactions, wallets)
+    private val entries = BinanceEntries(transactions, wallets)
     private val running = Mutex()
 
     suspend fun run(nowMs: Long = System.currentTimeMillis()): BinanceSyncOutcome = running.withLock {
@@ -91,13 +95,8 @@ class BinanceSync @Inject constructor(
         try {
             val (value, found) = withContext(Dispatchers.IO) {
                 val value = BinanceValue.of(reader.wallets(), reader.btcPriceInUsdt())
-                val found = ArrayList<P2pOrder>()
-                var start = from
-                while (start < nowMs) {
-                    val end = minOf(start + BinanceApi.MAX_ORDER_WINDOW_MS - 1, nowMs)
-                    found += reader.p2pOrders(buy = true, fromMs = start, toMs = end)
-                    found += reader.p2pOrders(buy = false, fromMs = start, toMs = end)
-                    start = end + 1
+                val found = stretches(from, nowMs, BinanceApi.MAX_ORDER_WINDOW_MS).flatMap { (start, end) ->
+                    reader.p2pOrders(buy = true, fromMs = start, toMs = end) + reader.p2pOrders(buy = false, fromMs = start, toMs = end)
                 }
                 value to found
             }
@@ -112,6 +111,7 @@ class BinanceSync @Inject constructor(
                 ?.let { (atMs, rate) ->
                     if (atMs > (settings.current().usdtRateAtMs ?: Long.MIN_VALUE)) settings.setUsdtRate(rate, atMs, fromP2p = true)
                 }
+            if (readMoves(reader, nowMs) > 0) budgets.checkSoon()
             widgets.refresh()
             BinanceSyncOutcome.Done(balance, applied)
         } catch (e: BinanceProblem) {
@@ -122,6 +122,13 @@ class BinanceSync @Inject constructor(
             settings.recordBinanceError(message)
             BinanceSyncOutcome.Failed(message, retry = true)
         }
+    }
+
+    /** What came from other wallets, what went to them, and Binance Pay: how many new ones there were. */
+    private suspend fun readMoves(reader: BinanceReader, nowMs: Long): Int = withContext(Dispatchers.IO) {
+        val read = BinanceMoves(entries, UsdtPrices(prices)).read(reader, readFrom(settings.current().binanceMovesMs, nowMs), nowMs)
+        settings.recordBinanceMoves(nowMs, read.error)
+        read.added
     }
 
     companion object {
@@ -139,6 +146,10 @@ class BinanceSync @Inject constructor(
             if (lastSyncMs == null) return oldest
             return maxOf(oldest, minOf(lastSyncMs - 3 * DAY_MS, nowMs - RECHECK_MS))
         }
+
+        /** From [fromMs] to [toMs] in stretches Binance takes in one call, oldest first. */
+        internal fun stretches(fromMs: Long, toMs: Long, longestMs: Long): List<Pair<Long, Long>> =
+            generateSequence(fromMs) { it + longestMs }.takeWhile { it < toMs }.map { it to minOf(it + longestMs - 1, toMs) }.toList()
     }
 }
 
@@ -223,7 +234,7 @@ class BinanceConnection @Inject constructor(
         }
         if (!allowed.reading) return "This key can't read your account. Make a key with \"Enable Reading\" ticked."
         if (allowed.extras.isNotEmpty()) {
-            return "This key can also ${words(allowed.extras)}. For your safety the app only takes a key that can do nothing " +
+            return "This key can also ${inWords(allowed.extras)}. For your safety the app only takes a key that can do nothing " +
                 "but read: make one with only \"Enable Reading\" ticked, and delete this one in Binance."
         }
         secrets.putString(SecretStore.BINANCE_API_KEY, key)
@@ -251,10 +262,11 @@ class BinanceConnection @Inject constructor(
 
         /** Where keys are made, for a browser; the app's own menu is Profile, Account, API Management. */
         const val API_MANAGEMENT_URL = "https://www.binance.com/en/my/settings/api-management"
-
-        private fun words(list: List<String>): String = when (list.size) {
-            1 -> list[0]
-            else -> list.dropLast(1).joinToString(", ") + " and " + list.last()
-        }
     }
+}
+
+/** "withdraw", "withdraw and trade", "withdraw, trade and move money". */
+internal fun inWords(list: List<String>): String = when (list.size) {
+    1 -> list[0]
+    else -> list.dropLast(1).joinToString(", ") + " and " + list.last()
 }

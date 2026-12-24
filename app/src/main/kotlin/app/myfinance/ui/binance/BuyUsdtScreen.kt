@@ -37,6 +37,7 @@ import app.myfinance.data.LedgerRepository
 import app.myfinance.data.LedgerRow
 import app.myfinance.data.ManualEntry
 import app.myfinance.data.Money
+import app.myfinance.data.db.isP2pOrder
 import app.myfinance.insights.BinanceBook
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Names
@@ -92,7 +93,7 @@ data class BuyForm(
     val saving: Boolean = false,
 )
 
-/** A P2P buy read from Binance, whose MoMo or I&M payment you are picking. */
+/** USDT that came to Binance, read there, whose MoMo or I&M payment you are picking. */
 @Immutable
 data class LinkTarget(
     val id: Long,
@@ -101,6 +102,8 @@ data class LinkTarget(
     val subtitle: String,
     /** "Paid 87,600 RWF, 1,460 RWF per USDT". */
     val details: String?,
+    /** Bought on P2P, rather than sent to you some other way. */
+    val p2p: Boolean = true,
 )
 
 data class BuyUiState(
@@ -141,7 +144,7 @@ object BuyUi {
         }
     }
 
-    /** What a P2P buy read from Binance shows while you pick its payment. */
+    /** What USDT read from Binance shows while you pick its payment. */
     fun target(row: LedgerRow, today: LocalDate): LinkTarget {
         val e = row.entity
         val who = e.counterparty?.takeIf { it.isNotBlank() }?.let { " · from $it" }.orEmpty()
@@ -150,6 +153,7 @@ object BuyUi {
             usdtMinor = e.amountMinor,
             subtitle = Format.rowTime(e.occurredAt, e.utcOffsetSeconds, today).replaceFirstChar { it.uppercase() } + who,
             details = e.description,
+            p2p = e.isP2pOrder,
         )
     }
 
@@ -169,7 +173,7 @@ class BuyUsdtViewModel @Inject constructor(
 ) : ViewModel() {
     private val preselectedId: Long? = savedState.get<Long>("payment")?.takeIf { it > 0 }
 
-    /** A P2P buy read from Binance, when picking its payment rather than recording a buy. */
+    /** USDT read from Binance, when picking its payment rather than recording a buy. */
     private val linkingId: Long? = savedState.get<Long>("usdt")?.takeIf { it > 0 }
     private val form = MutableStateFlow(BuyForm(selected = preselectedId))
 
@@ -232,7 +236,7 @@ class BuyUsdtViewModel @Inject constructor(
         }
     }
 
-    /** Pairs a P2P buy read from Binance with the payment you picked, or says none paid for it. */
+    /** Pairs USDT read from Binance with the payment you picked, or says none paid for it. */
     private fun link(s: BuyUiState, target: LinkTarget, onDone: () -> Unit) {
         val selected = s.form.selected ?: return form.update { it.copy(error = "Pick the payment that paid for it, or say it wasn't from MoMo or I&M.") }
         form.update { it.copy(saving = true) }
@@ -278,7 +282,7 @@ fun BuyUsdtContent(
     Scaffold(
         topBar = {
             if (linking != null) {
-                AppTopBar("Paid with", subtitle = "A P2P buy from Binance", onBack = onBack)
+                AppTopBar("Paid with", subtitle = if (linking.p2p) "A P2P buy from Binance" else "USDT that came to Binance", onBack = onBack)
             } else {
                 AppTopBar("Bought USDT", subtitle = "Savings, not spending", onBack = onBack)
             }
@@ -357,14 +361,14 @@ fun BuyUsdtContent(
     }
 }
 
-/** The P2P buy Binance told the app about, and the button that saves the payment you pick for it. */
+/** The USDT Binance told the app about, and the button that saves the payment you pick for it. */
 @Composable
 private fun SyncedBuyCard(state: BuyUiState, target: LinkTarget, onAlways: (Boolean) -> Unit, onSave: () -> Unit) {
     AppCard(Modifier.padding(horizontal = ScreenPadding)) {
-        Text("Bought on P2P", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (target.p2p) "Bought on P2P" else "Came to Binance", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         AmountText(target.usdtMinor, BinanceBook.CURRENCY, style = MaterialTheme.typography.headlineSmall, currencyScale = 0.55f)
         Text(moneyWords(target.subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        target.details?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        target.details?.let { Text(moneyWords(it), style = MaterialTheme.typography.bodyMedium) }
         state.form.error?.let {
             Spacer(Modifier.height(6.dp))
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)

@@ -76,7 +76,7 @@ object Routes {
 
     fun buyUsdt(paymentId: Long? = null) = if (paymentId == null) "buy-usdt" else "buy-usdt?payment=$paymentId"
 
-    /** Picks the MoMo or I&M payment for a P2P buy that Binance told the app about. */
+    /** Picks the MoMo or I&M payment for USDT that Binance told the app about. */
     fun payForUsdt(usdtTxId: Long) = "buy-usdt?usdt=$usdtTxId"
 
     /** Living off your savings, at the share you keep now or at [sharePercent]. */
@@ -245,6 +245,7 @@ private fun OverTabs.mainScreens(screens: Screens) {
                 onOpenTransaction = { screens.open(Routes.transaction(it)) },
                 onConnect = { screens.open(Routes.BINANCE_CONNECT) },
                 onPickPayment = { screens.open(Routes.payForUsdt(it)) },
+                onConnectGmail = { screens.open(Routes.SETTINGS) },
             ),
         )
     }

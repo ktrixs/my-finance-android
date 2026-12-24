@@ -19,19 +19,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.SavedStateHandle
-import androidx.room.Room
-import app.myfinance.budget.BudgetWatcher
-import app.myfinance.data.AnalyticsRepository
-import app.myfinance.data.LedgerRepository
-import app.myfinance.data.db.AppDatabase
+import app.myfinance.data.TestLedger
 import app.myfinance.data.db.PaymentStatus
-import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ingest.IngestSummary
-import app.myfinance.ingest.MessageIngestor
 import app.myfinance.insights.Categories
-import app.myfinance.parser.ParserEngine
 import app.myfinance.parser.RawMessage
 import app.myfinance.parser.SourceChannel
 import app.myfinance.pay.CodeOpener
@@ -39,19 +31,13 @@ import app.myfinance.pay.CodeWay
 import app.myfinance.pay.FilledIn
 import app.myfinance.pay.Opened
 import app.myfinance.pay.PayRoute
-import app.myfinance.pay.PaymentsRepository
 import app.myfinance.pay.Sim
 import app.myfinance.pay.SimCard
 import app.myfinance.sms.SmsFeature
 import app.myfinance.ui.theme.MyFinanceTheme
-import java.io.File
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -74,20 +60,10 @@ class PayScreenTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val context = RuntimeEnvironment.getApplication()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
-
-    /** One of its own: the app's is made once for all tests, in a folder that goes with the first of them. */
-    private val settings = SettingsRepository(PreferenceDataStoreFactory.create(scope = scope) { File(context.filesDir, "test.preferences_pb") })
-    private val payments = PaymentsRepository(db, db.payees(), db.startedPayments(), db.transactions())
-    private val analytics = AnalyticsRepository(
-        db.transactions(), db.wallets(), db.categoryRules(), db.budgets(), db.loanSettlements(), db.plannedPayments(), settings, scope,
-    )
-    private val budgets = BudgetWatcher(context, analytics, settings, scope)
-    private val ingestor = MessageIngestor(
-        db, ParserEngine.default(), settings, db.wallets(), db.transactions(), db.reviewItems(), budgets, payments,
-    ) { error("The widget has no part in this") }
+    private val app = TestLedger(RuntimeEnvironment.getApplication().filesDir)
+    private val db = app.db
+    private val settings = app.settings
+    private val analytics = app.analytics
 
     /** A phone that opens codes in its dialer until calls are allowed. It has one SIM card, unless there are [cards]. */
     private class Phone : CodeOpener {
@@ -131,10 +107,7 @@ class PayScreenTest {
     private var transaction: Long? = null
 
     @After
-    fun close() {
-        scope.cancel()
-        db.close()
-    }
+    fun close() = app.close()
 
     private var viewModel by mutableStateOf<PayViewModel?>(null)
 
@@ -142,7 +115,7 @@ class PayScreenTest {
     private fun show(vararg arguments: Pair<String, Any?>) {
         val first = viewModel == null
         viewModel = PayViewModel(
-            SavedStateHandle(mapOf(*arguments)), analytics, LedgerRepository(db.wallets(), db.transactions(), ingestor, budgets), payments, settings, phone, sms,
+            SavedStateHandle(mapOf(*arguments)), analytics, app.ledger, app.binance, app.payments, settings, phone, sms,
         )
         if (first) {
             compose.setContent {
@@ -203,7 +176,7 @@ class PayScreenTest {
     private fun receive(text: (time: String) -> String) {
         val at = OffsetDateTime.now(ZoneOffset.ofHours(2)).plusSeconds(5)
         val outcome = runBlocking {
-            ingestor.ingest(RawMessage(SourceChannel.SMS, text(at.format(TIME)), sender = "M-Money", receivedAt = at), checkBudgets = false)
+            app.ingestor.ingest(RawMessage(SourceChannel.SMS, text(at.format(TIME)), sender = "M-Money", receivedAt = at), checkBudgets = false)
         }
         assertTrue("$outcome", outcome.toString().isNotEmpty())
     }

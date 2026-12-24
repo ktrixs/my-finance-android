@@ -11,6 +11,7 @@ import app.myfinance.insights.CategoryType
 import app.myfinance.insights.MonthSummary
 import app.myfinance.insights.PlannedStatus
 import app.myfinance.insights.SalaryPlanner
+import app.myfinance.parser.Wallet
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -32,8 +33,10 @@ data class BudgetsUiState(
     val savePercent: Int = SalaryPlanner.DEFAULT_SAVE_PERCENT,
     /** This month's payments to make (school fees, a loan), paid or not. */
     val payments: List<PlannedStatus> = emptyList(),
-    /** Saved this month: money filed under Savings & crypto, less what came back out. */
+    /** Saved this month: money filed under Savings & crypto, less what came back out and what you spent from Binance. */
     val savedMinor: Long = 0,
+    /** Some of this month was paid from Binance, which came off [savedMinor]. */
+    val spentFromBinance: Boolean = false,
 )
 
 object BudgetsStateBuilder {
@@ -76,7 +79,8 @@ object BudgetsStateBuilder {
             salaryMinor = salaryMinor,
             savePercent = savePercent,
             payments = ledger.planned.forMonth(month),
-            savedMinor = Analytics.savedIn(ledger.categorized, month, CURRENCY),
+            savedMinor = Analytics.savedIn(ledger.inRwf, month, CURRENCY),
+            spentFromBinance = ledger.inRwf.any { it.txn.wallet == Wallet.BINANCE && it.category.type == CategoryType.SPENDING && it.txn.isIn(month) },
         )
     }
 }

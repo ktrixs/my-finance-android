@@ -1,11 +1,17 @@
 package app.myfinance.insights
 
+import app.myfinance.parser.Wallet
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 
 /** Something that must come out of the money you have before payday. */
-data class SetAside(val name: String, val amountMinor: Long)
+data class SetAside(
+    val name: String,
+    val amountMinor: Long,
+    /** About when, for a monthly payment you already made once: a month after the last time. */
+    val about: LocalDate? = null,
+)
 
 /**
  * What you can spend each day until your next salary: the money on MoMo and I&M, less what the overdraft
@@ -26,6 +32,8 @@ data class SafeToSpend(
     val savingMinor: Long,
     /** You set the payday yourself. */
     val paydaySetByYou: Boolean = false,
+    /** Payments to make that what is on Binance can pay, as it did last time. MoMo and I&M needn't keep anything for them. */
+    val fromBinance: List<SetAside> = emptyList(),
 ) {
     val paymentsMinor: Long get() = payments.sumOf { it.amountMinor }
     val billsMinor: Long get() = bills.sumOf { it.amountMinor }
@@ -46,11 +54,14 @@ data class SafeToSpend(
 
 object SafeToSpendCalculator {
     /**
-     * [availableMinor] is MoMo and I&M now, less what the overdraft owes. [monthlySaveMinor] is what your
+     * [availableMinor] is MoMo and I&M now, less what the overdraft owes. [all] has Binance in RWF, see
+     * [UsdtRates.inRwf]; [recurring] is what MoMo and I&M pay regularly. [monthlySaveMinor] is what your
      * plan saves a month (0 without a plan). Payments to make count as paid by what was linked to them since
      * the last payday; bills that are themselves payments to make aren't counted twice. More saved in the month
      * before that payday than the plan asks for is saving done ahead, so it isn't set aside a second time.
      * [nextPayday] is the day you say the next salary comes; without it the last one's day is taken.
+     * [onBinanceMinor] is what is on Binance, in RWF: a payment to make that you last paid from there comes out of
+     * that first. It takes savings, so the plan's saving goes by what is left of those.
      */
     fun compute(
         availableMinor: Long,
@@ -62,16 +73,22 @@ object SafeToSpendCalculator {
         today: LocalDate,
         currency: String = "RWF",
         nextPayday: LocalDate? = null,
+        onBinanceMinor: Long = 0,
     ): SafeToSpend {
         val setByYou = nextPayday != null && nextPayday.isAfter(today)
         val period = if (setByYou) periodUntil(nextPayday, salary) else period(salary, today)
-        val inPeriod = { date: LocalDate -> !date.isBefore(period.start) && !date.isAfter(today) }
-        val byTx = all.associateBy { it.txn.id }
 
-        val payments = planned.payments.filter { it.currency == currency && !it.addedAt.toLocalDate().isAfter(today) }.mapNotNull { p ->
-            val paid = planned.links.filterValues { it == p.id }.keys.mapNotNull { byTx[it]?.txn }
-            val left = if (p.monthly) p.amountMinor - paid.filter { inPeriod(it.date) }.sumOf { it.amountMinor } else p.amountMinor - paid.sumOf { it.amountMinor }
-            SetAside(p.name, left).takeIf { left > 0 }
+        val payments = ArrayList<SetAside>()
+        val fromBinance = ArrayList<SetAside>()
+        var onBinance = onBinanceMinor.coerceAtLeast(0)
+        for (p in planned.payments) {
+            if (p.currency != currency || p.addedAt.toLocalDate().isAfter(today)) continue
+            val paid = planned.paidBy(p).filter { !it.date.isAfter(today) }
+            val due = due(p, paid, period, today) ?: continue
+            val covered = if (paid.lastOrNull()?.wallet == Wallet.BINANCE) minOf(due.amountMinor, onBinance) else 0
+            onBinance -= covered
+            if (covered > 0) fromBinance += due.copy(amountMinor = covered)
+            if (due.amountMinor > covered) payments += due.copy(amountMinor = due.amountMinor - covered)
         }
 
         val plannedKeys = all.filter { it.txn.id in planned.links }.mapNotNull { it.matchKey }.toSet()
@@ -85,8 +102,8 @@ object SafeToSpendCalculator {
             SetAside(r.name, r.typicalMinor * times).takeIf { times > 0 }
         }.sortedByDescending { it.amountMinor }
 
-        val saved = Analytics.savedBetween(all, period.start, today, currency)
-        val savedBefore = Analytics.savedBetween(all, period.start.minusMonths(1), period.start.minusDays(1), currency)
+        val saved = Analytics.netSaved(all, period.start, today, currency) - fromBinance.sumOf { it.amountMinor }
+        val savedBefore = Analytics.netSaved(all, period.start.minusMonths(1), period.start.minusDays(1), currency)
         val ahead = (savedBefore - monthlySaveMinor).coerceAtLeast(0)
 
         return SafeToSpend(
@@ -96,9 +113,26 @@ object SafeToSpendCalculator {
             daysLeft = ChronoUnit.DAYS.between(today, period.payday).toInt().coerceAtLeast(1),
             payments = payments,
             bills = bills,
-            savingMinor = (monthlySaveMinor - saved - ahead).coerceAtLeast(0),
+            // What went out of the savings needn't be put back before payday, so this never asks for more than the plan.
+            savingMinor = (monthlySaveMinor - saved - ahead).coerceIn(0, monthlySaveMinor),
             paydaySetByYou = setByYou,
+            fromBinance = fromBinance,
         )
+    }
+
+    /** What [p] still takes before the next payday, or null when nothing. [paid] is what paid it so far, oldest first. */
+    private fun due(p: PlannedPayment, paid: List<Txn>, period: Period, today: LocalDate): SetAside? {
+        if (!p.monthly) return SetAside(p.name, PlannedPayments.left(p.amountMinor, paid)).takeIf { it.amountMinor > 0 }
+        val (before, sincePayday) = paid.partition { it.date.isBefore(period.start) }
+        val left = PlannedPayments.left(p.amountMinor, sincePayday)
+        if (left == 0L) return null
+        // Paid in full before the last payday, it is due again a month later. That can be after the next payday.
+        val last = before.lastOrNull()?.date
+        val inFull = last != null && sincePayday.isEmpty() &&
+            PlannedPayments.left(p.amountMinor, before.filter { it.date.isAfter(last.minusMonths(1)) }) == 0L
+        val again = if (inFull) last.plusMonths(1) else null
+        if (again != null && !again.isBefore(period.payday)) return null
+        return SetAside(p.name, left, again?.takeIf { !it.isBefore(today) })
     }
 
     /** From the last payday to the next one. */

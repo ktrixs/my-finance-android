@@ -64,9 +64,9 @@ object InsightsStateBuilder {
         today: LocalDate,
         independence: IndependenceInputs? = null,
     ): InsightsUiState {
-        val all = ledger.categorized
-        val currencies = Analytics.currencies(all).ifEmpty { listOf("RWF") }
+        val currencies = Analytics.currencies(ledger.categorized).ifEmpty { listOf("RWF") }
         val chosen = currency.takeIf { it in currencies } ?: currencies.first()
+        val all = ledger.countedIn(chosen)
         val current = YearMonth.from(today)
         val shownMonth = if (month.isAfter(current)) current else month
         val summary = Analytics.month(all, shownMonth, chosen, today)

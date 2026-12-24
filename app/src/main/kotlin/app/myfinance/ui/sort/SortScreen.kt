@@ -85,12 +85,14 @@ object SortStateBuilder {
             .groupBy { it.categorized.matchKey!! }
             .map { (key, rows) ->
                 val latest = rows.first()
+                val currency = latest.inRwf.txn.currency
                 UnsortedPayee(
                     matchKey = key,
                     label = TxText.title(latest.entity),
                     count = rows.size,
-                    totalMinor = rows.sumOf { it.entity.amountMinor },
-                    currency = latest.entity.currency,
+                    // One paid from both MoMo and Binance adds up in RWF.
+                    totalMinor = rows.map { it.inRwf.txn }.filter { it.currency == currency }.sumOf { it.amountMinor },
+                    currency = currency,
                     lastDate = latest.categorized.txn.date,
                 )
             }

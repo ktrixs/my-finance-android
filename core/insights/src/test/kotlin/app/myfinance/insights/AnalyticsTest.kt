@@ -118,4 +118,45 @@ class AnalyticsTest {
         assertEquals(50_000L, nov.spentMinor)
         assertEquals(0L, nov.previousSpentSameDayMinor)
     }
+
+    private fun onBinance(day: Int, rwf: Long, template: Template?, direction: Direction = Direction.DEBIT, kind: TxKind = TxKind.EXPENSE, fee: Long = 0, override: String? = null) =
+        txn(d(day), rwf, template, "NOVA SHOP", direction, kind, fee = fee, wallet = Wallet.BINANCE, override = override)
+
+    @Test
+    fun `what was paid from Binance is spending, told apart, and its fees too`() {
+        val month = Analytics.month(
+            categorize(
+                txn(d(2), 12_000, counterparty = "KIGALI FRESH MARKET LTD"),
+                onBinance(4, 30_000, Template.BINANCE_CARD_PAYMENT),
+                onBinance(6, 5_000, Template.BINANCE_PAY_PURCHASE, Direction.CREDIT, TxKind.REFUND),
+                onBinance(9, 50_000, Template.BINANCE_WITHDRAWAL, kind = TxKind.INTERNAL_TRANSFER, fee = 1_500),
+                onBinance(10, 80_000, Template.BINANCE_DEPOSIT, Direction.CREDIT, TxKind.INTERNAL_TRANSFER),
+                onBinance(11, 7_000, Template.BINANCE_PAY_TRANSFER, Direction.CREDIT, TxKind.INCOME),
+            ),
+            dec, "RWF", today,
+        )
+        // 12,000 + 30,000 + the withdrawal's fee. The refund isn't tied to a purchase, so it is money that came back.
+        assertEquals(43_500L, month.spentMinor)
+        assertEquals(31_500L, month.fromBinanceMinor)
+        assertEquals(listOf(FeeLine("Fees on Binance", 1_500)), month.fees)
+        assertEquals(12_000L, month.incomeMinor)
+    }
+
+    @Test
+    fun `spending from Binance comes off what was saved, and income that lands there is saved`() {
+        val bought = txn(d(3), 200_000, Template.MOMO_CASH_OUT, "CORNER AGENT 12", override = Categories.SAVINGS.key)
+        val back = txn(d(5), 40_000, Template.MOMO_RECEIVED, "PAUL NDAYISABA", Direction.CREDIT, override = Categories.SAVINGS.key)
+        val card = onBinance(6, 90_000, Template.BINANCE_CARD_PAYMENT)
+        val moved = onBinance(7, 300_000, Template.BINANCE_WITHDRAWAL, kind = TxKind.INTERNAL_TRANSFER, fee = 1_000)
+        val got = onBinance(8, 10_000, Template.BINANCE_PAY_TRANSFER, Direction.CREDIT, TxKind.INCOME)
+        fun saved(vararg txns: Txn) = Analytics.savedIn(categorize(*txns), dec, "RWF")
+        assertEquals(160_000L, saved(bought, back))
+        assertEquals(70_000L, saved(bought, back, card))
+        // Moving crypto to another wallet of yours costs its fee and nothing else.
+        assertEquals(69_000L, saved(bought, back, card, moved))
+        assertEquals(79_000L, saved(bought, back, card, moved, got))
+        // More spent than put in is nothing saved.
+        assertEquals(0L, saved(card))
+        assertEquals(-90_000L, Analytics.netSaved(categorize(card), d(1), d(31), "RWF"))
+    }
 }

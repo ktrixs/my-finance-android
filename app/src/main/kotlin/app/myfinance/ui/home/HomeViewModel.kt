@@ -8,6 +8,7 @@ import app.myfinance.data.LedgerRepository
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.sms.SmsFeature
+import app.myfinance.ui.plan.MaybePaid
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,7 +25,7 @@ import javax.inject.Inject
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     ledger: LedgerRepository,
-    analytics: AnalyticsRepository,
+    private val analytics: AnalyticsRepository,
     binance: BinanceRepository,
     reviewItems: ReviewItemDao,
     private val settings: SettingsRepository,
@@ -47,5 +48,9 @@ class HomeViewModel @Inject constructor(
     /** Sets the day the next salary comes; null goes back to the day of the last one. */
     fun setPayday(date: LocalDate?) {
         viewModelScope.launch { settings.setNextPayday(date, LocalDate.now()) }
+    }
+
+    fun answer(maybe: MaybePaid, yes: Boolean) {
+        viewModelScope.launch { analytics.answer(maybe.txId, maybe.paymentId, yes) }
     }
 }

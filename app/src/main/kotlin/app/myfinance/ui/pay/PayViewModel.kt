@@ -8,6 +8,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
+import app.myfinance.data.BinanceRepository
 import app.myfinance.data.LedgerRepository
 import app.myfinance.data.db.PaymentStatus
 import app.myfinance.data.settings.SettingsRepository
@@ -56,6 +57,7 @@ class PayViewModel @Inject constructor(
     private val savedState: SavedStateHandle,
     private val analytics: AnalyticsRepository,
     ledger: LedgerRepository,
+    binance: BinanceRepository,
     private val payments: PaymentsRepository,
     private val settings: SettingsRepository,
     private val opener: CodeOpener,
@@ -85,8 +87,9 @@ class PayViewModel @Inject constructor(
         analytics.rules,
         combine(payments.saved, payments.waiting, ::Pair),
         settings.settings,
-    ) { (book, summaries), rules, (saved, waiting), s ->
-        PayData(summaries, book, rules, s.categorizerSettings(), saved, waiting, PlanSettings.of(s), s::codeWay)
+        binance.state,
+    ) { (book, summaries), rules, (saved, waiting), s, onBinance ->
+        PayData(summaries, book, rules, s.categorizerSettings(), saved, waiting, PlanSettings.of(s), onBinance, s::codeWay)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

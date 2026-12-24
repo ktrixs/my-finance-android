@@ -1,23 +1,8 @@
 package app.myfinance.ingest.imap
 
 import android.app.Application
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.room.Room
-import app.myfinance.budget.BudgetWatcher
-import app.myfinance.data.AnalyticsRepository
-import app.myfinance.data.BinanceRepository
-import app.myfinance.data.LedgerRepository
-import app.myfinance.data.db.AppDatabase
+import app.myfinance.data.TestLedger
 import app.myfinance.data.db.TxStatus
-import app.myfinance.data.settings.SettingsRepository
-import app.myfinance.ingest.MessageIngestor
-import app.myfinance.parser.ParserEngine
-import app.myfinance.pay.PaymentsRepository
-import app.myfinance.widget.WidgetUpdater
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -30,9 +15,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -44,38 +27,16 @@ class GmailSyncTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private val context = RuntimeEnvironment.getApplication()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
-    private val settings by lazy {
-        SettingsRepository(PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "settings.preferences_pb") })
-    }
+    private val app by lazy { TestLedger(folder.root) }
+    private val db get() = app.db
+    private val settings get() = app.settings
     private val template = requireNotNull(javaClass.getResource("/fixtures/imbank/alert_layout_2026_12.html")).readText()
     private val now = Instant.parse("2026-12-22T20:00:00Z")
 
     @After
-    fun close() {
-        scope.cancel()
-        db.close()
-    }
+    fun close() = app.close()
 
-    private val ingestor by lazy {
-        val analytics = AnalyticsRepository(
-            db.transactions(), db.wallets(), db.categoryRules(), db.budgets(), db.loanSettlements(), db.plannedPayments(), settings, scope,
-        )
-        val budgets = BudgetWatcher(context, analytics, settings, scope)
-        lateinit var widgets: WidgetUpdater
-        val ingestor = MessageIngestor(
-            db, ParserEngine.default(), settings, db.wallets(), db.transactions(), db.reviewItems(), budgets,
-            PaymentsRepository(db, db.payees(), db.startedPayments(), db.transactions()),
-        ) { widgets }
-        val ledger = LedgerRepository(db.wallets(), db.transactions(), ingestor, budgets)
-        val binance = BinanceRepository(analytics, db.balanceChecks(), db.transactions(), ledger, settings, scope)
-        widgets = WidgetUpdater(context, ledger, analytics, binance, settings, scope)
-        ingestor
-    }
-
-    private fun sync(mailbox: FakeMailbox) = GmailSync(settings, ImapAlertClient(mailbox.server), ingestor)
+    private fun sync(mailbox: FakeMailbox) = GmailSync(settings, ImapAlertClient(mailbox.server), app.ingestor)
 
     private val clock = DateTimeFormatter.ofPattern("HH:mm")
 

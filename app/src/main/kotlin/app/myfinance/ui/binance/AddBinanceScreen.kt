@@ -117,6 +117,8 @@ data class AddBinanceUiState(
     val saving: Boolean = false,
     /** RWF per USDT, to show what the amount is worth; null without a rate. */
     val rate: BigDecimal? = null,
+    /** Card payments come in by themselves, from Binance's emails. */
+    val cardsRead: Boolean = false,
 ) {
     /** "≈ 18,250 RWF" under the amount, when there is a rate and a number. */
     val rwfMinor: Long?
@@ -136,7 +138,9 @@ class AddBinanceViewModel @Inject constructor(
     private val form = MutableStateFlow(
         AddBinanceUiState(type = savedState.get<String>("type")?.let { name -> EntryType.entries.firstOrNull { it.name == name } } ?: EntryType.SPENT),
     )
-    val state: StateFlow<AddBinanceUiState> = combine(form, binance.state) { f, b -> f.copy(rate = b?.rate?.rwfPerUsdt) }
+    val state: StateFlow<AddBinanceUiState> = combine(form, binance.state) { f, b ->
+        f.copy(rate = b?.rate?.rwfPerUsdt, cardsRead = b?.cards?.let { it.on && it.gmail } == true)
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), form.value)
 
     fun setType(value: EntryType) = form.update { it.copy(type = value, error = null) }
@@ -241,6 +245,14 @@ fun AddBinanceContent(
                 Spacer(Modifier.height(10.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     EntryType.entries.forEach { type -> TypeRow(type, selected = state.type == type, onClick = { onType(type) }) }
+                }
+                if (state.cardsRead && state.type == EntryType.SPENT) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Card payments come in by themselves from Binance's emails. Type one in only if it's missing.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             AppCard {

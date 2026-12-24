@@ -17,6 +17,8 @@ import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.WalletDao
 import app.myfinance.ingest.binance.BinanceApi
 import app.myfinance.ingest.binance.BinanceClients
+import app.myfinance.ingest.binance.BinanceMarket
+import app.myfinance.ingest.binance.DailyPrices
 import app.myfinance.parser.ParserEngine
 import app.myfinance.pay.CodeOpener
 import app.myfinance.pay.PhoneCodeOpener
@@ -82,6 +84,10 @@ object AppModule {
     /** Binance over the network; tests answer with Binance's documented replies instead. */
     @Provides
     fun binanceClients(): BinanceClients = BinanceClients { key, secret -> BinanceApi(key, secret) }
+
+    /** Prices anyone can ask Binance for, to value other coins and currencies in USDT. */
+    @Provides
+    fun dailyPrices(): DailyPrices = BinanceMarket()
 
     @Provides
     @Singleton

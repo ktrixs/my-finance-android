@@ -101,7 +101,7 @@ private fun WelcomeStep() {
         Text(
             "Everything stays on this phone, in an encrypted database, behind a PIN. There is no account, " +
                 "no server and no ads. The app reads only SMS from MoMo and MoKash, I&M's alert emails and, if you " +
-                "connect it, your Binance account.",
+                "want it to, your Binance account and its emails about card payments.",
             style = MaterialTheme.typography.bodyMedium,
         )
     }

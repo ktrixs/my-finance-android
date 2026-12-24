@@ -3,6 +3,7 @@ package app.myfinance.ui
 import app.myfinance.data.LedgerRow
 import app.myfinance.data.Money
 import app.myfinance.data.db.TransactionEntity
+import app.myfinance.data.db.isP2pOrder
 import app.myfinance.insights.Categories
 import app.myfinance.insights.CategorySource
 import app.myfinance.insights.CategoryType
@@ -74,8 +75,11 @@ object TxText {
         Template.MOMO_BANK_DEPOSIT -> "Deposit from a bank"
         Template.MOKASH_SAVED -> "From your MoMo"
         Template.MOKASH_TAKEN_OUT -> "To your MoMo"
+        Template.BINANCE_DEPOSIT -> "From another wallet"
+        Template.BINANCE_WITHDRAWAL -> "To another wallet"
+        Template.BINANCE_PAY_PURCHASE, Template.BINANCE_PAY_TRANSFER -> named(tx) ?: "Binance Pay"
         // A P2P order read from Binance: the other side is a Binance nickname, which the details show.
-        else -> if (tx.source == SourceChannel.API) p2p(tx) else payee(tx) ?: unnamed(tx)
+        else -> if (tx.isP2pOrder) p2p(tx) else payee(tx) ?: unnamed(tx)
     }
 
     /** The fee as a line of the details, saying so when the app worked it out; null when there was none. */
@@ -112,8 +116,9 @@ object TxText {
     }
 
     /** Who the money went to or came from, as a list shows it; null when the message names no one. */
-    fun payee(tx: TransactionEntity): String? =
-        (tx.counterparty?.takeIf { it.isNotBlank() } ?: tx.description?.takeIf { it.isNotBlank() })?.let(Names::display)
+    fun payee(tx: TransactionEntity): String? = named(tx) ?: tx.description?.takeIf { it.isNotBlank() }?.let(Names::display)
+
+    private fun named(tx: TransactionEntity): String? = tx.counterparty?.takeIf { it.isNotBlank() }?.let(Names::display)
 
     fun kind(kind: TxKind): String = when (kind) {
         TxKind.EXPENSE -> "Spending"
@@ -122,13 +127,13 @@ object TxText {
         TxKind.REFUND -> "Money back"
     }
 
-    /** Where a transaction was read; only MoMo and MoKash write SMS, so [wallet] tells which of them. */
+    /** Where a transaction was read. MoMo and MoKash both write SMS, I&M and Binance both emails: [wallet] tells which. */
     fun source(source: SourceChannel, wallet: Wallet? = null): String = when (source) {
         SourceChannel.SMS -> if (wallet == Wallet.MOKASH) "MoKash SMS" else "MoMo SMS"
         SourceChannel.NOTIFICATION -> if (wallet == Wallet.MOKASH) "MoKash SMS notification" else "MoMo SMS notification"
-        SourceChannel.EMAIL -> "I&M alert email"
+        SourceChannel.EMAIL -> if (wallet == Wallet.BINANCE) "Binance card email" else "I&M alert email"
         SourceChannel.MANUAL -> "Typed in by you"
-        SourceChannel.API -> "Binance P2P, synced"
+        SourceChannel.API -> "Binance, synced"
     }
 
     fun wallet(type: Wallet): String = when (type) {

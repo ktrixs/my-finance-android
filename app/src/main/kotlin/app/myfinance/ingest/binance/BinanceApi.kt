@@ -1,12 +1,16 @@
 package app.myfinance.ingest.binance
 
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.math.BigDecimal
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.util.Locale
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -54,6 +58,38 @@ data class P2pOrder(
     val completed: Boolean get() = status == "COMPLETED"
 }
 
+/** Crypto that came to Binance from another wallet ([deposit]), or that was sent from it to one. */
+data class CryptoMove(
+    val id: String,
+    val deposit: Boolean,
+    val coin: String,
+    /** What arrived: on Binance, or in the other wallet. */
+    val amount: BigDecimal,
+    val atMs: Long,
+    /** What sending it took on top of [amount], in the same coin. */
+    val fee: BigDecimal = BigDecimal.ZERO,
+    /** How it travelled: "BSC", "TRX". */
+    val network: String? = null,
+    /** The wallet it was sent to. Binance doesn't say which one a deposit came from. */
+    val sentTo: String? = null,
+)
+
+/** A payment by Binance Pay: to a shop, or to or from someone else on Binance. */
+data class PayRecord(
+    val id: String,
+    /** You paid, rather than were paid. */
+    val paid: Boolean,
+    /** Money coming back: a purchase given back, or something sent that no one took. */
+    val refund: Boolean,
+    /** Something bought from a shop, or its refund; otherwise it is between people. */
+    val purchase: Boolean,
+    val atMs: Long,
+    /** What it took from your wallets or put in them, coin by coin. */
+    val coins: Map<String, BigDecimal>,
+    /** The shop, or the other person's nickname. */
+    val with: String?,
+)
+
 /** Why a call to Binance failed, in words for the screen. [retry] says whether trying again later can help. */
 class BinanceProblem(message: String, val retry: Boolean) : Exception(message)
 
@@ -90,6 +126,9 @@ interface BinanceReader {
     fun wallets(): List<WalletValue>
     fun btcPriceInUsdt(): BigDecimal
     fun p2pOrders(buy: Boolean, fromMs: Long, toMs: Long): List<P2pOrder>
+    fun deposits(fromMs: Long, toMs: Long): List<CryptoMove>
+    fun withdrawals(fromMs: Long, toMs: Long): List<CryptoMove>
+    fun payments(fromMs: Long, toMs: Long): List<PayRecord>
 }
 
 /** Makes a [BinanceReader] for a key and its secret. */
@@ -98,8 +137,9 @@ fun interface BinanceClients {
 }
 
 /**
- * Binance's REST API with a read-only key: what the key may do, the balance of every wallet, the BTC price, and
- * your P2P orders. Nothing here can trade or move money; [BinanceConnection] refuses keys that could.
+ * Binance's REST API with a read-only key: what the key may do, the balance of every wallet, the BTC price, your P2P
+ * orders, what came from and went to other wallets, and Binance Pay. Nothing here can trade or move money;
+ * [BinanceConnection] refuses keys that could.
  */
 class BinanceApi(
     private val apiKey: String,
@@ -108,6 +148,8 @@ class BinanceApi(
     private val now: () -> Long = System::currentTimeMillis,
     private val base: String = BASE,
 ) : BinanceReader {
+    private val market = BinanceMarket(http, base)
+
     /** Binance's clock minus this phone's, learned on the first signed call. */
     private var clockOffsetMs: Long? = null
 
@@ -136,11 +178,7 @@ class BinanceApi(
         }
     }
 
-    /** What 1 BTC costs in USDT now (a public price, no key needed). */
-    override fun btcPriceInUsdt(): BigDecimal {
-        val body = call("$base/api/v3/ticker/price?symbol=BTCUSDT", emptyMap())
-        return JSONObject(body).getString("price").toBigDecimal()
-    }
+    override fun btcPriceInUsdt(): BigDecimal = market.btcPriceInUsdt()
 
     /**
      * Your P2P orders created from [fromMs] to [toMs] (at most 30 days apart, as Binance allows), every page of
@@ -184,56 +222,118 @@ class BinanceApi(
         )
     }
 
+    /** Crypto from other wallets that arrived from [fromMs] to [toMs], at most [MAX_MOVES_WINDOW_MS] apart. */
+    override fun deposits(fromMs: Long, toMs: Long): List<CryptoMove> = moves("/sapi/v1/capital/deposit/hisrec", fromMs, toMs) { o ->
+        // 1: arrived. 6: arrived, but it can't be taken out again yet.
+        if (o.optInt("status", -1) !in setOf(1, 6)) return@moves null
+        CryptoMove(
+            id = o.text("id") ?: o.text("txId") ?: return@moves null,
+            deposit = true,
+            coin = o.text("coin")?.uppercase(Locale.ROOT) ?: return@moves null,
+            amount = o.amount("amount") ?: return@moves null,
+            atMs = o.optLong("insertTime").takeIf { it > 0 } ?: return@moves null,
+            network = o.text("network"),
+        )
+    }
+
+    /** Crypto sent to other wallets from [fromMs] to [toMs], at most [MAX_MOVES_WINDOW_MS] apart. */
+    override fun withdrawals(fromMs: Long, toMs: Long): List<CryptoMove> = moves("/sapi/v1/capital/withdraw/history", fromMs, toMs) { o ->
+        // 6: done. The others are still under way, or never went out.
+        if (o.optInt("status", -1) != 6) return@moves null
+        CryptoMove(
+            id = o.text("id") ?: return@moves null,
+            deposit = false,
+            coin = o.text("coin")?.uppercase(Locale.ROOT) ?: return@moves null,
+            amount = o.amount("amount") ?: return@moves null,
+            atMs = o.text("applyTime")?.let(::utc) ?: return@moves null,
+            fee = o.amount("transactionFee") ?: BigDecimal.ZERO,
+            network = o.text("network"),
+            sentTo = o.text("address"),
+        )
+    }
+
+    private fun moves(path: String, fromMs: Long, toMs: Long, parse: (JSONObject) -> CryptoMove?): List<CryptoMove> {
+        val found = ArrayList<CryptoMove>()
+        for (page in 0 until MAX_PAGES) {
+            val array = JSONArray(signed(path, "startTime=$fromMs&endTime=$toMs&offset=${page * MOVES_ROWS}&limit=$MOVES_ROWS"))
+            for (i in 0 until array.length()) parse(array.getJSONObject(i))?.let(found::add)
+            if (array.length() < MOVES_ROWS) break
+        }
+        return found
+    }
+
+    /** What you paid and got by Binance Pay from [fromMs] to [toMs], at most [MAX_MOVES_WINDOW_MS] apart. */
+    override fun payments(fromMs: Long, toMs: Long): List<PayRecord> {
+        val root = JSONObject(signed("/sapi/v1/pay/transactions", "startTime=$fromMs&endTime=$toMs&limit=$PAGE_ROWS"))
+        if (!root.optBoolean("success", true)) {
+            throw BinanceProblem("Binance didn't give your Binance Pay payments: ${root.text("message") ?: "no reason given"}.", retry = true)
+        }
+        val data = root.optJSONArray("data") ?: JSONArray()
+        if (data.length() >= PAGE_ROWS && toMs - fromMs > SHORTEST_PAY_WINDOW_MS) {
+            // It gives no more than this at a time, nor a way to ask for the rest: each half is asked for on its own.
+            val middle = fromMs + (toMs - fromMs) / 2
+            return payments(fromMs, middle) + payments(middle + 1, toMs)
+        }
+        return (0 until data.length()).mapNotNull { parsePayment(data.getJSONObject(it)) }
+    }
+
+    private fun parsePayment(o: JSONObject): PayRecord? {
+        // Paid with a bank card kept in Binance Pay: nothing left Binance, and the bank tells about it.
+        if (o.optInt("walletType") in PAID_BY_CARD) return null
+        val type = o.text("orderType")?.uppercase(Locale.ROOT).orEmpty()
+        val amount = o.text("amount")?.toBigDecimalOrNull()?.takeIf { it.signum() != 0 } ?: return null
+        val paid = amount.signum() < 0
+        val coins = LinkedHashMap<String, BigDecimal>()
+        val funds = o.optJSONArray("fundsDetail") ?: JSONArray()
+        for (i in 0 until funds.length()) {
+            val fund = funds.getJSONObject(i)
+            val coin = fund.text("currency")?.uppercase(Locale.ROOT) ?: continue
+            coins[coin] = (coins[coin] ?: BigDecimal.ZERO) + (fund.amount("amount") ?: continue)
+        }
+        if (coins.isEmpty()) coins[o.text("currency")?.uppercase(Locale.ROOT) ?: return null] = amount.abs()
+        return PayRecord(
+            id = o.text("transactionId") ?: return null,
+            paid = paid,
+            refund = !paid && (type.endsWith("_REFUND") || type.endsWith("_RF")),
+            purchase = type.startsWith("PAY") && type != "PAYOUT",
+            atMs = o.optLong("transactionTime").takeIf { it > 0 } ?: return null,
+            coins = coins,
+            with = o.optJSONObject(if (paid) "receiverInfo" else "payerInfo")?.text("name"),
+        )
+    }
+
+    /** A text, or null when it is missing, empty or null. */
+    private fun JSONObject.text(name: String): String? = if (isNull(name)) null else optString(name).trim().ifEmpty { null }
+
+    /** An amount above 0, or null. */
+    private fun JSONObject.amount(name: String): BigDecimal? = text(name)?.toBigDecimalOrNull()?.abs()?.takeIf { it.signum() > 0 }
+
+    /** "2026-12-05 16:20:45" in UTC, as milliseconds. */
+    private fun utc(text: String): Long? = try {
+        LocalDateTime.parse(text, APPLY_TIME).toInstant(ZoneOffset.UTC).toEpochMilli()
+    } catch (e: DateTimeParseException) {
+        null
+    }
+
     /** A signed GET; a clock Binance finds too far off is learned from its own time and tried once more. */
     private fun signed(path: String, params: String = ""): String = try {
         signedOnce(path, params)
     } catch (e: ClockOff) {
-        clockOffsetMs = serverTime() - now()
+        clockOffsetMs = market.serverTime() - now()
         signedOnce(path, params)
     }
 
     private fun signedOnce(path: String, params: String): String {
-        val offset = clockOffsetMs ?: runCatching { serverTime() - now() }.getOrDefault(0L).also { clockOffsetMs = it }
+        val offset = clockOffsetMs ?: runCatching { market.serverTime() - now() }.getOrDefault(0L).also { clockOffsetMs = it }
         val query = (if (params.isEmpty()) "" else "$params&") + "recvWindow=$RECV_WINDOW&timestamp=${now() + offset}"
-        return call("$base$path?$query&signature=${sign(query, secret)}", mapOf("X-MBX-APIKEY" to apiKey))
+        return http.ask("$base$path?$query&signature=${sign(query, secret)}", mapOf("X-MBX-APIKEY" to apiKey))
     }
-
-    private fun serverTime(): Long = JSONObject(call("$base/api/v3/time", emptyMap())).getLong("serverTime")
-
-    private fun call(url: String, headers: Map<String, String>): String {
-        val result = try {
-            http.get(url, headers)
-        } catch (e: IOException) {
-            throw BinanceProblem("No connection to Binance. The app tries again later.", retry = true)
-        }
-        if (result.code in 200..299) return result.body
-        val code = try {
-            JSONObject(result.body).optInt("code", 0)
-        } catch (e: JSONException) {
-            0
-        }
-        throw when {
-            code == TIMESTAMP_OUTSIDE_WINDOW -> ClockOff()
-            code in KEY_REFUSED -> BinanceProblem(
-                "Binance didn't accept this key. Copy the API key and the secret key again, in full.",
-                retry = false,
-            )
-            result.code == 418 || result.code == 429 -> BinanceProblem("Binance asked the app to slow down. It tries again later.", retry = true)
-            result.code == 403 || result.code == 451 -> BinanceProblem(
-                "Binance refused this connection (${result.code}). It may not serve this network or country.",
-                retry = false,
-            )
-            result.code >= 500 -> BinanceProblem("Binance didn't answer properly. The app tries again later.", retry = true)
-            else -> BinanceProblem("Binance said no (${result.code}${if (code != 0) ", code $code" else ""}).", retry = false)
-        }
-    }
-
-    private class ClockOff : Exception()
 
     companion object {
         const val BASE = "https://api.binance.com"
         private const val RECV_WINDOW = 10_000
         private const val PAGE_ROWS = 100
+        private const val MOVES_ROWS = 1000
         private const val MAX_PAGES = 20
 
         /** The longest stretch one P2P history call may cover. */
@@ -242,10 +342,16 @@ class BinanceApi(
         /** How far back Binance keeps P2P history. */
         const val ORDER_HISTORY_MS = 180L * 24 * 60 * 60 * 1000
 
-        private const val TIMESTAMP_OUTSIDE_WINDOW = -1021
+        /** The longest stretch one call for deposits, withdrawals or Binance Pay may cover: less than 90 days. */
+        const val MAX_MOVES_WINDOW_MS = 89L * 24 * 60 * 60 * 1000
 
-        /** Bad key, wrong secret (signature), or a key not allowed this call. */
-        private val KEY_REFUSED = setOf(-2008, -2014, -2015, -1022)
+        /** More than a hundred payments in an hour are read as far as Binance gives them. */
+        private const val SHORTEST_PAY_WINDOW_MS = 60L * 60 * 1000
+
+        /** The wallets Binance Pay gives for a payment by bank card. */
+        private val PAID_BY_CARD = setOf(4, 6)
+
+        private val APPLY_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
 
         /** HMAC-SHA256 of the query string with the secret, in hex: how Binance checks a request came from the key. */
         fun sign(query: String, secret: String): String {

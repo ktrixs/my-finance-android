@@ -55,7 +55,10 @@ data class UsdtSale(
     val at: LocalDateTime,
     /** Every payment that came in for it: a buyer can pay in parts. [paymentId] is one of them. */
     val paymentIds: List<Long> = listOf(paymentId),
-)
+) {
+    /** RWF per USDT this sale got. */
+    val rate: BigDecimal get() = BigDecimal(rwfMinor).divide(BinanceBook.usdt(usdtMinor), 2, RoundingMode.HALF_UP)
+}
 
 /** The Binance balance and where it comes from. */
 data class BinanceBalance(
@@ -69,8 +72,8 @@ data class BinanceBalance(
 )
 
 /**
- * Binance sends no alerts the app can read, so its balance is what you last read in the Binance app plus what
- * you recorded after that, and its RWF value uses your own buys or a rate you typed.
+ * What is on Binance: the balance last read, by the app with your key or by you in the Binance app, with everything
+ * after it added. Its RWF value uses your own buys or a rate you typed.
  */
 object BinanceBook {
     const val CURRENCY = "USDT"
@@ -163,4 +166,41 @@ object BinanceBook {
     /** RWF in USDT's smallest unit at [rate]. */
     fun toUsdtMinor(rwf: Long, rate: UsdtRate): Long =
         BigDecimal(rwf).divide(rate.rwfPerUsdt, USDT_DIGITS, RoundingMode.HALF_UP).movePointRight(USDT_DIGITS).toLong()
+}
+
+/**
+ * What 1 USDT was worth in RWF as time went by: the rate of each of your buys and sales, and the latest one [known].
+ * What you pay from Binance is counted in RWF at the rate of that moment, so last month's spending stays what it was
+ * when the rate moves.
+ */
+class UsdtRates(known: List<UsdtRate>) {
+    private val oldestFirst = known.filter { it.rwfPerUsdt.signum() > 0 }.sortedBy { it.since }
+
+    /** The latest rate by [time], or else the first one after it. Null when none is known. */
+    fun at(time: LocalDateTime): UsdtRate? = oldestFirst.lastOrNull { !it.since.isAfter(time) } ?: oldestFirst.firstOrNull()
+
+    /** [c] in RWF when it is on Binance and a rate is known, otherwise [c] itself. */
+    fun inRwf(c: Categorized): Categorized {
+        if (c.txn.wallet != Wallet.BINANCE || c.txn.currency != BinanceBook.CURRENCY) return c
+        val rate = at(c.txn.at) ?: return c
+        val inRwf = c.txn.copy(
+            amountMinor = BinanceBook.toRwf(c.txn.amountMinor, rate),
+            feeMinor = BinanceBook.toRwf(c.txn.feeMinor, rate),
+            currency = "RWF",
+        )
+        return c.copy(txn = inRwf)
+    }
+
+    private val UsdtRate.since: LocalDateTime get() = at ?: LocalDateTime.MIN
+
+    companion object {
+        val NONE = UsdtRates(emptyList())
+
+        /** From everything on Binance in [txns], and the rate you typed or the newest P2P order gave ([latest]). */
+        fun of(txns: List<Txn>, latest: UsdtRate?): UsdtRates = UsdtRates(
+            BinanceBook.buys(txns).map { UsdtRate(it.rate, RateSource.YOUR_BUY, it.at) } +
+                BinanceBook.sales(txns).map { UsdtRate(it.rate, RateSource.P2P, it.at) } +
+                listOfNotNull(latest),
+        )
+    }
 }

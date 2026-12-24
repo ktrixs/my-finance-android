@@ -66,6 +66,7 @@ import app.myfinance.ui.components.CategoryRankRow
 import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.DeltaChip
 import app.myfinance.ui.components.EmptyState
+import app.myfinance.ui.components.FromBinanceNote
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.InsightCard
 import app.myfinance.ui.components.LegendRow
@@ -89,6 +90,8 @@ import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.motion.shines
+import app.myfinance.ui.plan.MaybePaid
+import app.myfinance.ui.plan.MaybePaidCard
 import app.myfinance.ui.rememberTabListState
 import app.myfinance.ui.system.SystemSettings
 import app.myfinance.ui.theme.AppColors
@@ -118,6 +121,8 @@ data class HomeActions(
     val onPay: (PayeeKind) -> Unit = {},
     /** The day the next salary comes; null goes back to the app's guess. */
     val onSetPayday: (LocalDate?) -> Unit = {},
+    /** Whether a payment from Binance was the payment to make it looks like. */
+    val onMaybePaid: (MaybePaid, yes: Boolean) -> Unit = { _, _ -> },
 )
 
 @Composable
@@ -133,7 +138,11 @@ fun HomeScreen(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel())
     HomeContent(
         state = state,
         momoAlertsOff = state.momoShown && !momoOn,
-        actions = actions.copy(onTurnOnMomo = { SystemSettings.openNotificationAccess(context) }, onSetPayday = viewModel::setPayday),
+        actions = actions.copy(
+            onTurnOnMomo = { SystemSettings.openNotificationAccess(context) },
+            onSetPayday = viewModel::setPayday,
+            onMaybePaid = viewModel::answer,
+        ),
     )
 }
 
@@ -205,6 +214,9 @@ fun HomeContent(state: HomeUiState, momoAlertsOff: Boolean, actions: HomeActions
                 item("safe") {
                     SafeToSpendCard(safe, state.today, actions.onOpenBudgets, onPayday = { pickingPayday = true }, Modifier.padding(horizontal = ScreenPadding))
                 }
+            }
+            state.maybePaid?.let { maybe ->
+                item("maybe-paid") { MaybePaidCard(maybe, actions.onMaybePaid, Modifier.padding(horizontal = ScreenPadding)) }
             }
             state.loans?.let { loans ->
                 item("loans") { LoansCard(loans, actions.onOpenLoans, Modifier.padding(horizontal = ScreenPadding)) }
@@ -585,6 +597,10 @@ private fun SafeToSpendCard(safe: SafeToSpend, today: LocalDate, onOpen: () -> U
             Spacer(Modifier.height(4.dp))
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        SafeText.fromBinance(safe, LocalHideAmounts.current)?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (!short && safe.setAsideMinor > 0 && safe.availableMinor > 0) {
             Spacer(Modifier.height(12.dp))
             SafeBar(safe)
@@ -626,6 +642,7 @@ private fun MonthCard(state: HomeUiState, onOpenInsights: () -> Unit, modifier: 
             Spacer(Modifier.height(8.dp))
             DeltaChip(it.percent, it.text, upIsGood = false)
         }
+        FromBinanceNote(summary)
         val payments = state.paymentsSpentMinor
         if (payments > 0) {
             Spacer(Modifier.height(8.dp))

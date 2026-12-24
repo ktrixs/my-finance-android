@@ -24,11 +24,13 @@ import app.myfinance.insights.OverdraftState
 import app.myfinance.insights.RecurringDetector
 import app.myfinance.insights.RecurringPayment
 import app.myfinance.insights.SafeToSpend
+import app.myfinance.insights.SetAside
 import app.myfinance.insights.wholePercents
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.TxItem
 import app.myfinance.ui.components.toItem
+import app.myfinance.ui.plan.MaybePaid
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -113,14 +115,26 @@ object SafeText {
     fun setAside(safe: SafeToSpend, hideAmounts: Boolean): String? {
         val money = { minor: Long -> if (hideAmounts) "•••" else Money.format(minor, "RWF") }
         val parts = listOfNotNull(
-            safe.paymentsMinor.takeIf { it > 0 }?.let { "${money(it)} of payments to make (${safe.payments.joinToString(", ") { p -> p.name }})" },
+            safe.paymentsMinor.takeIf { it > 0 }?.let { "${money(it)} of payments to make (${safe.payments.joinToString(", ", transform = ::named)})" },
             safe.billsMinor.takeIf { it > 0 }?.let { "${money(it)} of bills due" },
             safe.savingMinor.takeIf { it > 0 }?.let { "${money(it)} still to save" },
         )
         if (parts.isEmpty()) return null
-        val joined = if (parts.size == 1) parts[0] else parts.dropLast(1).joinToString(", ") + " and " + parts.last()
-        return "Set aside first: $joined."
+        return "Set aside first: ${joined(parts)}."
     }
+
+    /** "Not set aside: 450,000 RWF for Tuition about 3 Jan. You last paid it from Binance, and that much is there." Null without any. */
+    fun fromBinance(safe: SafeToSpend, hideAmounts: Boolean): String? {
+        if (safe.fromBinance.isEmpty()) return null
+        val each = safe.fromBinance.map { (if (hideAmounts) "•••" else Money.format(it.amountMinor, "RWF")) + " for " + named(it) }
+        return "Not set aside: ${joined(each)}. You last paid ${if (each.size == 1) "it" else "them"} from Binance, and that much is there."
+    }
+
+    /** "Bank loan", or "Tuition about 3 Jan" once the app knows when it comes again. */
+    private fun named(payment: SetAside): String = payment.name + (payment.about?.let { " about ${Format.dayMonth(it)}" } ?: "")
+
+    private fun joined(parts: List<String>): String =
+        if (parts.size == 1) parts[0] else parts.dropLast(1).joinToString(", ") + " and " + parts.last()
 }
 
 /** The loans card: what friends owe you and what you owe. */
@@ -159,6 +173,8 @@ data class HomeUiState(
     val recent: List<TxItem> = emptyList(),
     /** What can be spent a day until payday; null until MoMo or I&M states a balance. */
     val safe: SafeToSpend? = null,
+    /** A payment from Binance that looks like one of this month's payments to make, for you to say. */
+    val maybePaid: MaybePaid? = null,
 )
 
 object HomeStateBuilder {
@@ -211,13 +227,12 @@ object HomeStateBuilder {
             else -> null
         }
 
-        val categorized = ledger.categorized
-        val summary = Analytics.month(categorized, YearMonth.from(today), CURRENCY, today)
+        val summary = Analytics.month(ledger.inRwf, YearMonth.from(today), CURRENCY, today)
         val budgetSummary = ledger.budgetMonth(YearMonth.from(today), CURRENCY, today, summary)
         val statuses = budgets.filter { it.currency == CURRENCY }.map { BudgetMath.status(it, budgetSummary) }
         val writer = InsightWriter(::money)
-        val recurring = RecurringDetector.detect(categorized, today, CURRENCY)
-        val safe = SafeNow.of(summaries, ledger, plan, today, recurring)
+        val recurring = RecurringDetector.detect(ledger.inRwf, today, CURRENCY)
+        val safe = SafeNow.of(summaries, ledger, plan, today, binance)
 
         return HomeUiState(
             loading = false,
@@ -243,6 +258,7 @@ object HomeStateBuilder {
             recurringMonthlyMinor = recurring.sumOf { it.monthlyMinor },
             recent = ledger.rows.take(5).map { it.toItem(today) },
             safe = safe,
+            maybePaid = MaybePaid.of(ledger, today).firstOrNull(),
         )
     }
 

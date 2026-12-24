@@ -12,8 +12,9 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
- * As much of a mail server as the app talks to, on this computer: it lists one folder, finds every email in it, and
- * sends their HTML. [dropAfter] makes it cut the connection once that many emails have been sent.
+ * As much of a mail server as the app talks to, on this computer: it lists one folder, finds emails in it by the words
+ * in their sender and subject, whatever their day, and sends their HTML. [dropAfter] makes it cut the connection once
+ * that many emails have been sent.
  */
 class FakeMailbox(private val emails: List<AlertEmail>) : Closeable {
     var dropAfter: Int? = null
@@ -51,7 +52,7 @@ class FakeMailbox(private val emails: List<AlertEmail>) : Closeable {
                     out.line("* 0 RECENT")
                     out.line("* OK [UIDVALIDITY 1] ok")
                 }
-                "SEARCH" -> out.line("* SEARCH " + emails.indices.joinToString(" ") { "${it + 1}" })
+                "SEARCH" -> out.line("* SEARCH" + emails.indices.filter { emails[it].fits(command) }.joinToString("") { " ${it + 1}" })
                 "FETCH" -> {
                     if ("ENVELOPE" in command) {
                         emails.forEachIndexed { i, email -> out.line(envelope(i + 1, email)) }
@@ -71,6 +72,11 @@ class FakeMailbox(private val emails: List<AlertEmail>) : Closeable {
             }
             out.line("$tag OK done")
         }
+    }
+
+    private fun AlertEmail.fits(search: String): Boolean = listOf("FROM" to from, "SUBJECT" to subject).all { (name, text) ->
+        val words = Regex("""\b$name (?:"([^"]*)"|(\S+))""").find(search)?.groupValues?.drop(1)?.first { it.isNotEmpty() }
+        words == null || text.orEmpty().contains(words, ignoreCase = true)
     }
 
     private fun BufferedReader.command(): Pair<String, String>? {
@@ -109,6 +115,6 @@ class FakeMailbox(private val emails: List<AlertEmail>) : Closeable {
         private val HEADER_DATE = DateTimeFormatter.ofPattern("EEE, d MMM yyyy HH:mm:ss Z", Locale.US)
         private val INTERNAL_DATE = DateTimeFormatter.ofPattern("dd-MMM-yyyy HH:mm:ss Z", Locale.US)
 
-        fun alert(sentAt: Instant, subject: String, body: String) = AlertEmail("IMebanking@imbank.example", subject, body, sentAt)
+        fun alert(sentAt: Instant, subject: String, body: String) = AlertEmail("IMebanking@imbank.co.rw", subject, body, sentAt)
     }
 }

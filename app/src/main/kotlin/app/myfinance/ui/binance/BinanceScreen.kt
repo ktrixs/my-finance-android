@@ -47,13 +47,14 @@ import app.myfinance.data.BinanceRepository
 import app.myfinance.data.BinanceState
 import app.myfinance.data.LedgerRow
 import app.myfinance.data.Money
+import app.myfinance.data.db.isP2pOrder
 import app.myfinance.ingest.binance.BinanceConnection
 import app.myfinance.ingest.binance.BinanceScheduler
+import app.myfinance.ingest.binance.CardEmails
 import app.myfinance.insights.BinanceBook
 import app.myfinance.insights.Hue
 import app.myfinance.insights.RateSource
 import app.myfinance.insights.UsdtBuy
-import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.AmountText
@@ -111,9 +112,9 @@ data class BinanceUiState(
     val hasAnything: Boolean = false,
     /** Payments filed under Savings & crypto with no USDT recorded for them. */
     val waiting: List<TxItem> = emptyList(),
-    val boughtThisMonthUsdt: Long = 0,
-    val boughtThisMonthRwf: Long = 0,
-    val buysThisMonth: Int = 0,
+    /** What moved this month, by what it counts as. */
+    val month: List<MoveLine> = emptyList(),
+    val cards: CardEmailsUi = CardEmailsUi(),
     val history: List<BinanceLine> = emptyList(),
     /** Binance is connected with a read-only key, so it updates itself. */
     val connected: Boolean = false,
@@ -125,6 +126,8 @@ data class BinanceUiState(
     val syncError: String? = null,
     /** "The last sync read 12 P2P orders: 11 went with a MoMo or I&M payment." */
     val syncInfo: String? = null,
+    /** What else the last sync couldn't read, and why. */
+    val movesError: String? = null,
     /** P2P buys read from Binance with no payment found for them. */
     val unmatched: List<TxItem> = emptyList(),
 )
@@ -153,8 +156,6 @@ object BinanceUi {
             }
             it.at?.let { at -> "$base ${dayWords(at.toLocalDate(), today)}" } ?: base
         }
-        val month = YearMonth.from(today)
-        val monthBuys = state.buys.filter { YearMonth.from(it.at) == month }
         val buysByUsdtTx = state.buys.associateBy { it.usdtTxId }
         val entries = state.entries.map { row ->
             val item = row.toItem(today)
@@ -162,7 +163,7 @@ object BinanceUi {
             BinanceLine.Entry(
                 item = when {
                     buy != null -> item.copy(subtitle = "Paid ${Money.format(buy.rwfMinor, "RWF")} from ${walletWord(buy.paidFrom)}")
-                    row.entity.source == SourceChannel.API -> p2pItem(row, today)
+                    row.entity.isP2pOrder -> p2pItem(row, today)
                     else -> item
                 },
                 sortKey = row.entity.occurredAt,
@@ -196,9 +197,8 @@ object BinanceUi {
             freshness = freshness,
             hasAnything = state.entries.isNotEmpty() || state.checks.isNotEmpty(),
             waiting = state.waiting.map { it.toItem(today) },
-            boughtThisMonthUsdt = monthBuys.sumOf { it.usdtMinor },
-            boughtThisMonthRwf = monthBuys.sumOf { it.rwfMinor },
-            buysThisMonth = monthBuys.size,
+            month = BinanceMonth.lines(state, YearMonth.from(today)),
+            cards = CardEmailsUi.of(state, today),
             history = (entries + checks).sortedByDescending { it.sortKey },
             connected = link != null,
             syncing = syncing && link != null,
@@ -206,6 +206,7 @@ object BinanceUi {
                 ?.joinToString(" · ") { (name, minor) -> "$name ${Money.number(minor.roundToCents(), BinanceBook.CURRENCY)}" },
             syncError = link?.error,
             syncInfo = syncInfo,
+            movesError = link?.movesError,
             unmatched = state.unmatched.map { p2pItem(it, today) },
         )
     }
@@ -241,6 +242,7 @@ object BinanceUi {
 class BinanceViewModel @Inject constructor(
     private val binance: BinanceRepository,
     private val connection: BinanceConnection,
+    private val cardEmails: CardEmails,
     scheduler: BinanceScheduler,
 ) : ViewModel() {
     val state: StateFlow<BinanceUiState> = combine(binance.state.filterNotNull(), scheduler.syncing) { b, syncing ->
@@ -248,6 +250,10 @@ class BinanceViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BinanceUiState())
 
     fun syncNow() = connection.syncNow()
+
+    fun readCardEmails(on: Boolean) {
+        viewModelScope.launch { cardEmails.turn(on) }
+    }
 
     /** Saves what the Binance app shows now. Returns an error to show, or null. */
     fun checkBalance(text: String): String? {
@@ -283,6 +289,7 @@ data class BinanceActions(
     val onConnect: () -> Unit = {},
     /** Pick the MoMo or I&M payment for a P2P buy read from Binance. */
     val onPickPayment: (usdtTxId: Long) -> Unit = {},
+    val onConnectGmail: () -> Unit = {},
 )
 
 @Composable
@@ -298,6 +305,7 @@ fun BinanceScreen(actions: BinanceActions, viewModel: BinanceViewModel = hiltVie
         onEditRate = { editRate = true },
         onCheckClick = { removeCheck = it },
         onSyncNow = viewModel::syncNow,
+        onCardEmails = viewModel::readCardEmails,
     )
     if (editBalance) {
         NumberDialog(
@@ -342,6 +350,7 @@ fun BinanceContent(
     onEditRate: () -> Unit = {},
     onCheckClick: (Long) -> Unit = {},
     onSyncNow: () -> Unit = {},
+    onCardEmails: (Boolean) -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -381,6 +390,10 @@ fun BinanceContent(
             if (!state.connected) {
                 item("connect") { ConnectCard(actions.onConnect, Modifier.padding(horizontal = ScreenPadding)) }
             }
+            // An offer near the top until it is taken; afterwards it stands with the other things to look up.
+            if (!state.loading && !state.cards.on) {
+                item("card-emails") { CardEmailsCard(state.cards, onCardEmails, actions.onConnectGmail, Modifier.padding(horizontal = ScreenPadding)) }
+            }
             if (state.unmatched.isNotEmpty()) {
                 item("unmatched") {
                     AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 14.dp)) {
@@ -407,29 +420,29 @@ fun BinanceContent(
                     }
                 }
             }
+            if (state.month.isNotEmpty()) {
+                item("month") { BinanceMonthCard(state.month, Modifier.padding(horizontal = ScreenPadding)) }
+            }
             item("rate") { RateCard(state, onEditRate, Modifier.padding(horizontal = ScreenPadding)) }
-            if (state.buysThisMonth > 0) {
-                item("bought") {
-                    AppCard(Modifier.padding(horizontal = ScreenPadding)) {
-                        Text("Bought this month", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(4.dp))
-                        AmountText(state.boughtThisMonthUsdt, BinanceBook.CURRENCY, style = MaterialTheme.typography.headlineSmall, currencyScale = 0.55f)
-                        Text(
-                            "for ${amountOrDots(state.boughtThisMonthRwf, "RWF")} in ${state.buysThisMonth} ${if (state.buysThisMonth == 1) "buy" else "buys"}. " +
-                                "That money counts as saved, not spent.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+            if (state.cards.on) {
+                item("card-emails") { CardEmailsCard(state.cards, onCardEmails, actions.onConnectGmail, Modifier.padding(horizontal = ScreenPadding)) }
             }
             item("history") {
                 AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 14.dp)) {
                     SectionHeader(
                         "History",
                         Modifier.padding(horizontal = 20.dp),
-                        subtitle = state.syncInfo ?: "What you recorded, and the balances you checked",
+                        subtitle = state.syncInfo
+                            ?: if (state.connected) "What Binance told the app, and what you recorded" else "What you recorded, and the balances you checked",
                     )
+                    state.movesError?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                     if (state.history.isEmpty()) {
                         Text(
@@ -465,7 +478,7 @@ private fun ConnectCard(onConnect: () -> Unit, modifier: Modifier = Modifier) {
             Column(Modifier.weight(1f)) {
                 Text("Let Binance update itself", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Connect a read-only key: your balance and P2P buys come in by themselves, matched to MoMo and I&M.",
+                    "Connect a read-only key: your balance, P2P buys, transfers and Binance Pay come in by themselves.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -5,7 +5,9 @@ import app.myfinance.data.BinanceLink
 import app.myfinance.data.BinanceSettings
 import app.myfinance.data.BinanceState
 import app.myfinance.data.BinanceStateBuilder
+import app.myfinance.data.CardEmailsState
 import app.myfinance.data.Ledger
+import app.myfinance.data.Money
 import app.myfinance.data.WalletSummary
 import app.myfinance.data.db.BalanceCheckEntity
 import app.myfinance.data.db.CategoryRuleEntity
@@ -16,6 +18,8 @@ import app.myfinance.data.db.WalletEntity
 import app.myfinance.data.settings.SyncedBalance
 import app.myfinance.insights.Budget
 import app.myfinance.insights.CategorizerSettings
+import app.myfinance.insights.RateSource
+import app.myfinance.insights.UsdtRate
 import app.myfinance.parser.Direction
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
@@ -471,6 +475,82 @@ object SampleData {
         BinanceStateBuilder.build(
             syncedLedger, binanceChecks, binanceSync.rate, binanceSync.rateAtMs, today, shown = true, settings = binanceSync, zone = offset,
         )
+    }
+
+    /** Something Binance told about December in one of its emails or to a sync, besides P2P. */
+    private fun onBinance(
+        id: Long,
+        at: LocalDateTime,
+        template: Template,
+        usdt: String,
+        with: String?,
+        description: String? = null,
+        direction: Direction = Direction.DEBIT,
+        kind: TxKind = TxKind.EXPENSE,
+        fee: String = "0",
+    ) = syncedBuy.copy(
+        id = id,
+        direction = direction,
+        kind = kind,
+        amountMinor = Money.toMinor(BigDecimal(usdt), "USDT"),
+        feeMinor = Money.toMinor(BigDecimal(fee), "USDT"),
+        occurredAt = at.toInstant(offset).toEpochMilli(),
+        counterparty = with,
+        description = description,
+        source = if (template == Template.BINANCE_CARD_PAYMENT) SourceChannel.EMAIL else SourceChannel.API,
+        template = template,
+        externalId = "S$id",
+        dedupKey = "sample:$id",
+    )
+
+    private fun inDecember(day: Int, hour: Int, minute: Int) = LocalDateTime.of(2026, 12, day, hour, minute)
+
+    /** The school fees, paid with the Binance card in euros: about what the plan sets aside for them. */
+    val feesByCard: TransactionEntity by lazy {
+        onBinance(300_001, inDecember(4, 11, 6), Template.BINANCE_CARD_PAYMENT, "310.315", "portal.lakeside.edu", "Card payment of 265.00 EUR")
+    }
+
+    /** Crypto that came from another wallet, which may have been bought. */
+    val fromOtherWallet: TransactionEntity by lazy {
+        onBinance(300_002, inDecember(6, 19, 20), Template.BINANCE_DEPOSIT, "50", null, "On BSC", Direction.CREDIT, TxKind.INTERNAL_TRANSFER)
+    }
+
+    /** What December looks like with the card, another wallet and Binance Pay. */
+    private val besidesP2p: List<TransactionEntity> by lazy {
+        listOf(
+            feesByCard,
+            fromOtherWallet,
+            onBinance(300_003, inDecember(3, 8, 4), Template.BINANCE_CARD_PAYMENT, "11.99", "STREAMLY PREMIUM"),
+            onBinance(300_004, inDecember(18, 20, 31), Template.BINANCE_CARD_PAYMENT, "24.5", "KAMALIZA TRADING"),
+            onBinance(300_005, inDecember(15, 9, 12), Template.BINANCE_WITHDRAWAL, "40", "0x12ab\u2026cd34", "On BSC", kind = TxKind.INTERNAL_TRANSFER, fee = "0.29"),
+            onBinance(300_006, inDecember(17, 13, 45), Template.BINANCE_PAY_PURCHASE, "8", "NOVA SHOP", "Binance Pay"),
+        )
+    }
+
+    /**
+     * The half year with all of that, and the school fees paid by card instead of from I&M. [feesWere] is your answer to
+     * what that payment was: null while the app still asks.
+     */
+    fun cardLedger(feesWere: Long? = null, planned: List<PlannedPaymentEntity> = plannedPayments): Ledger {
+        val linked = transactions.map { if (it.id == decemberUsdt.id) it.copy(conversionId = usdtPayment.id) else it }
+        val card = besidesP2p.map { if (it.id == feesByCard.id) it.copy(plannedPaymentId = feesWere) else it }
+        val all = (linked + savingsMove + usdtPayment + syncedBuy + card)
+            .sortedWith(compareByDescending<TransactionEntity> { it.occurredAt }.thenByDescending { it.id })
+        val rate = UsdtRate(binanceSync.rate!!, RateSource.P2P, inDecember(19, 17, 45))
+        return AnalyticsRepository.build(all, wallets, rules, settings = settings, planned = planned, usdtRate = rate)
+    }
+
+    /** The Gmail check that read Binance's card emails this morning. */
+    val cardEmailsRead = CardEmailsState(on = true, gmail = true, lastReadAt = LocalDateTime.of(2026, 12, 21, 10, 32))
+
+    /** Binance connected, with 396.40 USDT on it this morning. */
+    fun cardState(ledger: Ledger = cardLedger(), cards: CardEmailsState = cardEmailsRead): BinanceState {
+        val sync = binanceSync.copy(
+            link = binanceSync.link!!.copy(wallets = linkedMapOf("Funding" to 380_120_000L, "Spot" to 8_800_000L, "Earn" to 7_480_000L)),
+            synced = listOf(SyncedBalance(inDecember(21, 10, 32).toInstant(offset).toEpochMilli(), 396_400_000)),
+            cards = cards,
+        )
+        return BinanceStateBuilder.build(ledger, binanceChecks, sync.rate, sync.rateAtMs, today, shown = true, settings = sync, zone = offset)
     }
 
     /** Payees remembered from payments made in the app, and the owner's own account. Every number and code is made up. */

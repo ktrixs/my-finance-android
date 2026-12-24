@@ -143,7 +143,7 @@ class BinanceStateTest {
     fun `a synced P2P buy is titled by what it did and says where it came from`() {
         val row = data.syncedLedger.rows.first { it.id == data.syncedBuy.id }
         assertEquals("Bought on P2P", app.myfinance.ui.TxText.title(row.entity))
-        assertEquals("Binance P2P, synced", app.myfinance.ui.TxText.source(row.entity.source))
+        assertEquals("Binance, synced", app.myfinance.ui.TxText.source(row.entity.source))
         assertEquals(Categories.TRANSFERS, row.categorized.category)
     }
 

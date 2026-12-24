@@ -44,15 +44,18 @@ data class TxItem(
     val transfer: Boolean,
     /** Under the amount: the time, or the day for older rows. */
     val time: String,
+    /** What it counts for in RWF, for spending and income on Binance; null for everything else. */
+    val rwfMinor: Long? = null,
 )
 
 /** One day of a transaction list, with what was spent that day in RWF. */
 @Immutable
 data class DayGroup(val date: LocalDate, val title: String, val spentMinor: Long, val items: List<TxItem>)
 
-/** What a row adds to spending: the amount for spending (less for a refund) and any fee. */
+/** What a row adds to spending, in RWF: the amount for spending (less for a refund) and any fee. */
 fun LedgerRow.spendingMinor(): Long {
-    val t = categorized.txn
+    val t = inRwf.txn
+    if (t.currency != LedgerRow.RWF) return 0
     val base = if (categorized.category.type == CategoryType.SPENDING) {
         if (t.direction == Direction.DEBIT) t.amountMinor else -t.amountMinor
     } else {
@@ -68,7 +71,7 @@ fun LedgerRow.spendingMinor(): Long {
 fun groupByDay(
     rows: List<LedgerRow>,
     today: LocalDate,
-    dayTotal: (List<LedgerRow>) -> Long = { day -> day.filter { it.entity.currency == "RWF" }.sumOf { it.spendingMinor() } },
+    dayTotal: (List<LedgerRow>) -> Long = { day -> day.sumOf { it.spendingMinor() } },
     item: (LedgerRow) -> TxItem = { it.toItem() },
 ): List<DayGroup> =
     rows.groupBy { it.categorized.txn.date }.map { (date, dayRows) ->
@@ -95,6 +98,7 @@ fun LedgerRow.toItem(today: LocalDate? = null): TxItem {
         currency = e.currency,
         transfer = categorized.category.type == CategoryType.TRANSFER,
         time = whenText,
+        rwfMinor = inRwf.txn.takeIf { it.currency != e.currency && categorized.category.type != CategoryType.TRANSFER }?.amountMinor,
     )
 }
 
@@ -137,7 +141,12 @@ fun TransactionRow(item: TxItem, onClick: () -> Unit, modifier: Modifier = Modif
                     else -> MaterialTheme.colorScheme.onSurface
                 },
             )
-            Text(item.time, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(
+                (item.rwfMinor?.let { moneyText(it, LedgerRow.RWF) + " · " } ?: "") + item.time,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
         }
     }
 }

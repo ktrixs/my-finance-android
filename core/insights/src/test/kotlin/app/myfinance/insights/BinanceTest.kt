@@ -184,4 +184,47 @@ class BinanceTest {
         assertEquals(true, balance.check?.synced)
         assertEquals(1, balance.entriesSince)
     }
+
+    private fun rate(rwf: String, on: LocalDate) = UsdtRate(BigDecimal(rwf), RateSource.P2P, on.atStartOfDay())
+
+    @Test
+    fun `what you pay counts in RWF at the rate of its time`() {
+        val rates = UsdtRates(listOf(rate("1500", day.plusDays(5)), rate("1400", day.minusDays(10)), rate("1450", day.minusDays(1))))
+        assertEquals(BigDecimal("1450"), rates.at(day.atStartOfDay())!!.rwfPerUsdt)
+        assertEquals(BigDecimal("1400"), rates.at(day.minusDays(2).atStartOfDay())!!.rwfPerUsdt)
+        assertEquals(BigDecimal("1500"), rates.at(day.plusDays(9).atStartOfDay())!!.rwfPerUsdt)
+        // Before the first one known, that one is the closest.
+        assertEquals(BigDecimal("1400"), rates.at(day.minusDays(60).atStartOfDay())!!.rwfPerUsdt)
+
+        val (paid) = TestTxns.categorize(binance("20", Direction.DEBIT, fee = "0.2"))
+        val inRwf = rates.inRwf(paid)
+        assertEquals(29_000L, inRwf.txn.amountMinor)
+        assertEquals(290L, inRwf.txn.feeMinor)
+        assertEquals("RWF", inRwf.txn.currency)
+        assertEquals(paid.category, inRwf.category)
+    }
+
+    @Test
+    fun `without a rate, or on another account, nothing is turned into RWF`() {
+        val (paid) = TestTxns.categorize(binance("20", Direction.DEBIT))
+        assertEquals(paid, UsdtRates.NONE.inRwf(paid))
+        assertNull(UsdtRates(listOf(rate("0", day))).at(day.atStartOfDay()))
+        val (momo) = TestTxns.categorize(txn(day, 5_000, counterparty = "NOVA SHOP"))
+        assertEquals(momo, UsdtRates(listOf(rate("1450", day))).inRwf(momo))
+    }
+
+    @Test
+    fun `your buys and sales give the rates, with the latest one typed in or read`() {
+        val payment = txn(day.minusDays(20), 28_000, template = Template.MOMO_CASH_OUT, counterparty = "CORNER AGENT 12")
+        val got = binance("20", Direction.CREDIT, TxKind.INTERNAL_TRANSFER, date = day.minusDays(20))
+        val sold = binance("10", Direction.DEBIT, TxKind.INTERNAL_TRANSFER, date = day.minusDays(4))
+        val received = txn(day.minusDays(4), 14_700, template = Template.MOMO_RECEIVED, direction = Direction.CREDIT, counterparty = "PAUL NDAYISABA")
+        val rates = UsdtRates.of(
+            listOf(payment.copy(conversionId = got.id), got.copy(conversionId = payment.id), sold.copy(conversionId = received.id), received.copy(conversionId = sold.id)),
+            rate("1490", day),
+        )
+        assertEquals(BigDecimal("1400.00"), rates.at(day.minusDays(10).atStartOfDay())!!.rwfPerUsdt)
+        assertEquals(BigDecimal("1470.00"), rates.at(day.minusDays(2).atStartOfDay())!!.rwfPerUsdt)
+        assertEquals(BigDecimal("1490"), rates.at(day.plusDays(1).atStartOfDay())!!.rwfPerUsdt)
+    }
 }

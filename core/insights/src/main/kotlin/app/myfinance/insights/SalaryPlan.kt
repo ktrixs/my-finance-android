@@ -1,6 +1,7 @@
 package app.myfinance.insights
 
 import app.myfinance.parser.Direction
+import app.myfinance.parser.Wallet
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.max
@@ -196,7 +197,7 @@ object SalaryPlanner {
      */
     fun usualSpending(all: List<Categorized>, today: LocalDate, currency: String = "RWF"): UsualSpending {
         val mine = all.filter { it.txn.currency == currency }
-        val first = mine.minOfOrNull { it.txn.date } ?: return UsualSpending(emptyMap(), 0)
+        val first = firstDay(mine) ?: return UsualSpending(emptyMap(), 0)
         val months = usualMonths(first, today)
         if (months.isEmpty()) return UsualSpending(emptyMap(), 0)
         val totals = HashMap<Category, Long>()
@@ -210,6 +211,12 @@ object SalaryPlanner {
         }
         return UsualSpending(totals.mapValues { it.value / months.size }, months.size, unsorted / months.size)
     }
+
+    /**
+     * Since when the app sees what you spend: the first message from MoMo or I&M. Binance hands over months of what
+     * moved there at once, so that says nothing about it.
+     */
+    internal fun firstDay(all: List<Categorized>): LocalDate? = all.filter { it.txn.wallet != Wallet.BINANCE }.minOfOrNull { it.txn.date }
 
     /**
      * The months "usually" is worked out from: the last three full months, without a first month that

@@ -12,6 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.IOException
 import java.math.BigDecimal
+import java.time.Instant
 
 /**
  * The Binance API with canned replies in the shapes Binance documents. Keys, secrets, order numbers and
@@ -183,6 +184,115 @@ class BinanceApiTest {
         val tries = http.query("apiRestrictions")
         assertEquals(2, tries.size)
         assertTrue(tries[1].contains("timestamp=1766300095000"))
+    }
+
+    @Test
+    fun `crypto that arrived is read with its coin, network and time`() {
+        val (http, api) = api(
+            mapOf(
+                "/sapi/v1/capital/deposit/hisrec" to mutableListOf(
+                    ok(
+                        """[{"id":"7001","amount":"42.5","coin":"USDT","network":"BSC","status":1,"address":"0x00aa","txId":"0x01","insertTime":1765100000000,"transferType":0},
+                        {"id":"7002","amount":"0.5","coin":"SOL","network":"SOL","status":6,"address":"9f","txId":"0x02","insertTime":1765200000000},
+                        {"id":"7003","amount":"9","coin":"USDT","network":"TRX","status":0,"insertTime":1765300000000},
+                        {"id":"7004","amount":"9","coin":"USDT","network":"TRX","status":7,"insertTime":1765300000000},
+                        {"id":"7005","amount":"0","coin":"USDT","network":null,"status":1,"insertTime":1765300000000}]""",
+                    ),
+                ),
+            ),
+        )
+        val deposits = api.deposits(1_765_000_000_000, 1_766_300_000_000)
+        assertEquals(
+            listOf(
+                CryptoMove("7001", deposit = true, "USDT", BigDecimal("42.5"), 1_765_100_000_000, network = "BSC"),
+                CryptoMove("7002", deposit = true, "SOL", BigDecimal("0.5"), 1_765_200_000_000, network = "SOL"),
+            ),
+            deposits,
+        )
+        assertTrue(http.query("hisrec").single().startsWith("startTime=1765000000000&endTime=1766300000000&offset=0&limit=1000&"))
+    }
+
+    @Test
+    fun `crypto that went out is read with what sending it took and where it went`() {
+        fun sent(id: String, status: Int) =
+            """{"id":"$id","amount":"25.5","transactionFee":"0.29","coin":"USDT","status":$status,"address":"0x12ab34cd56ef7890ab12cd34ef567890ab12cd34",
+            "txId":"0x03","applyTime":"2026-12-05 16:20:45","network":"BSC","transferType":0}"""
+        val (_, api) = api(
+            mapOf("/sapi/v1/capital/withdraw/history" to mutableListOf(ok("[${sent("w1", 6)},${sent("w2", 1)},${sent("w3", 3)},${sent("w4", 4)}]"))),
+        )
+        assertEquals(
+            CryptoMove(
+                // 16:20:45 in UTC.
+                "w1", deposit = false, "USDT", BigDecimal("25.5"), Instant.parse("2026-12-05T16:20:45Z").toEpochMilli(),
+                fee = BigDecimal("0.29"), network = "BSC", sentTo = "0x12ab34cd56ef7890ab12cd34ef567890ab12cd34",
+            ),
+            api.withdrawals(1_765_000_000_000, 1_766_300_000_000).single(),
+        )
+    }
+
+    @Test
+    fun `a full page of deposits is followed by the next`() {
+        val full = (1..1000).joinToString(",") { """{"id":"$it","amount":"1","coin":"USDT","status":1,"insertTime":1765100000000}""" }
+        val (http, api) = api(
+            mapOf(
+                "/sapi/v1/capital/deposit/hisrec" to
+                    mutableListOf(ok("[$full]"), ok("""[{"id":"1001","amount":"1","coin":"USDT","status":1,"insertTime":1765100000000}]""")),
+            ),
+        )
+        assertEquals(1001, api.deposits(0, 1).size)
+        assertEquals(listOf("0", "1000"), http.query("hisrec").map { it.substringAfter("offset=").substringBefore('&') })
+    }
+
+    private fun payment(id: String, type: String, amount: String, more: String = "", walletType: Int = 1) =
+        """{"orderType":"$type","transactionId":"$id","transactionTime":1765100000000,"amount":"$amount","currency":"USDT","walletType":$walletType$more}"""
+
+    private fun payments(rows: List<String>) = ok("""{"code":"000000","message":"success","data":[${rows.joinToString(",")}],"success":true}""")
+
+    @Test
+    fun `Binance Pay tells what you bought, sent, received and got back`() {
+        val shop = ""","payerInfo":{"name":"Me","type":"USER"},"receiverInfo":{"name":"NOVA SHOP","type":"MERCHANT"}"""
+        val rows = listOf(
+            payment("P1", "PAY", "-12.5", """$shop,"fundsDetail":[{"currency":"USDT","amount":"10"},{"currency":"BNB","amount":"0.003"}]"""),
+            payment("P2", "C2C", "-5", ""","receiverInfo":{"name":"River_Fox"}"""),
+            payment("P3", "C2C", "20", ""","payerInfo":{"name":"River_Fox"},"receiverInfo":{"name":"Me"}"""),
+            payment("P4", "PAY_REFUND", "12.5", ""","payerInfo":{"name":"NOVA SHOP"}"""),
+            payment("P5", "CRYPTO_BOX_RF", "3"),
+            payment("P6", "PAYOUT", "7", ""","payerInfo":{"name":"BRIGHTWAVE LTD"}"""),
+            // Paid with a bank card kept in Binance Pay, and one of nothing.
+            payment("P7", "PAY", "-9", shop, walletType = 4),
+            payment("P8", "PAY", "0", shop),
+        )
+        val (http, api) = api(mapOf("/sapi/v1/pay/transactions" to mutableListOf(payments(rows))))
+        val read = api.payments(1_765_000_000_000, 1_766_300_000_000)
+        assertEquals(listOf("P1", "P2", "P3", "P4", "P5", "P6"), read.map { it.id })
+        assertEquals(PayRecord("P1", paid = true, refund = false, purchase = true, 1_765_100_000_000, mapOf("USDT" to BigDecimal("10"), "BNB" to BigDecimal("0.003")), "NOVA SHOP"), read[0])
+        assertEquals(PayRecord("P2", paid = true, refund = false, purchase = false, 1_765_100_000_000, mapOf("USDT" to BigDecimal("5")), "River_Fox"), read[1])
+        assertEquals("the one who paid", "River_Fox", read[2].with)
+        assertEquals(listOf(true to false, false to true), read.slice(1..3 step 2).map { it.paid to it.refund })
+        assertTrue(read[3].purchase)
+        assertTrue(read[4].refund && !read[4].purchase)
+        assertTrue(!read[5].refund && !read[5].purchase)
+        assertTrue(http.query("pay/transactions").single().startsWith("startTime=1765000000000&endTime=1766300000000&limit=100&"))
+    }
+
+    @Test
+    fun `more payments than Binance gives at a time are asked for by halves`() {
+        fun rows(from: Int, count: Int) = payments((from until from + count).map { payment("P$it", "C2C", "-1") })
+        val (http, api) = api(mapOf("/sapi/v1/pay/transactions" to mutableListOf(rows(0, 100), rows(0, 60), rows(60, 70))))
+        val read = api.payments(0, 1_000_000_000)
+        assertEquals((0 until 130).map { "P$it" }, read.map { it.id })
+        assertEquals(
+            listOf("startTime=0&endTime=1000000000", "startTime=0&endTime=500000000", "startTime=500000001&endTime=1000000000"),
+            http.query("pay/transactions").map { it.substringBefore("&limit") },
+        )
+    }
+
+    @Test
+    fun `Binance Pay saying no is told in its own words`() {
+        val (_, api) = api(mapOf("/sapi/v1/pay/transactions" to mutableListOf(ok("""{"code":"900001","message":"Try later","data":null,"success":false}"""))))
+        val problem = expectProblem { api.payments(0, 1) }
+        assertTrue(problem.message!!.contains("Try later"))
+        assertTrue(problem.retry)
     }
 
     private fun expectProblem(block: () -> Unit): BinanceProblem {

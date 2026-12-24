@@ -126,9 +126,10 @@ fun BinanceConnectContent(
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "Every few hours the app reads what is in each of your Binance wallets, and your P2P orders. " +
-                            "Each P2P buy is matched to the MoMo or I&M payment that paid for it, so that payment counts " +
-                            "as saved, not spent. Your rate follows your latest order.",
+                        "Every few hours the app reads what is in each of your Binance wallets, your P2P orders, what came " +
+                            "from and went to other wallets, and Binance Pay. Each P2P buy is matched to the MoMo or I&M " +
+                            "payment that paid for it, so that payment counts as saved, not spent. Your rate follows your " +
+                            "latest order.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

@@ -96,7 +96,7 @@ fun moneyText(minor: Long, currency: String, signed: Boolean = false): String =
 @Composable
 fun moneyWords(text: String): String = if (LocalHideAmounts.current) text.replace(AMOUNT_IN_WORDS, "•••") else text
 
-private val AMOUNT_IN_WORDS = Regex("""\d[\d,]*(\.\d+)? (RWF|USDT|USD)\b(?! per )""")
+private val AMOUNT_IN_WORDS = Regex("""\d[\d,]*(\.\d+)? [A-Z]{3,5}\b(?! per )""")
 
 /** An amount that follows "about": rounded so it doesn't look exact ("about 303,000 RWF"). */
 @Composable

@@ -45,6 +45,7 @@ import app.myfinance.ui.components.ChoicePill
 import app.myfinance.ui.components.DailyBars
 import app.myfinance.ui.components.DeltaChip
 import app.myfinance.ui.components.EmptyState
+import app.myfinance.ui.components.FromBinanceNote
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.InsightRow
 import app.myfinance.ui.components.LegendRow
@@ -183,6 +184,7 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
                         Spacer(Modifier.height(8.dp))
                         DeltaChip(it.percent, it.text, upIsGood = false)
                     }
+                    FromBinanceNote(summary)
                     Spacer(Modifier.height(18.dp))
                     HorizontalDivider(color = colors.grid)
                     Spacer(Modifier.height(14.dp))
@@ -362,7 +364,7 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
                         contentPadding = PaddingValues(vertical = 14.dp),
                         onClick = { actions.onOpenCategory(Categories.FEES.key, summary.month, currency) },
                     ) {
-                        SectionHeader("Fees and charges", Modifier.padding(horizontal = 20.dp), subtitle = "What MoMo and the bank kept")
+                        SectionHeader("Fees and charges", Modifier.padding(horizontal = 20.dp), subtitle = "What MoMo, the bank and Binance kept")
                         Spacer(Modifier.height(4.dp))
                         summary.fees.forEach { line -> AmountLine(line.label, line.amountMinor, currency) }
                         HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), color = colors.grid)

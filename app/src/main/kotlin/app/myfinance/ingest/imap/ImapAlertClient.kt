@@ -17,8 +17,17 @@ import javax.mail.search.AndTerm
 import javax.mail.search.ComparisonTerm
 import javax.mail.search.FromStringTerm
 import javax.mail.search.ReceivedDateTerm
+import javax.mail.search.SubjectTerm
 
-/** One bank alert email as fetched: who sent it, its subject, its HTML (or text) and its Date header. */
+/** Which emails to read: those of one sender, or with [subject] only the ones whose subject has it. */
+data class MailSearch(val sender: String, val subject: String? = null) {
+    companion object {
+        /** I&M Bank Rwanda sends its alerts from this domain (IMebanking@imbank.co.rw). */
+        val BANK = MailSearch("imbank.co.rw")
+    }
+}
+
+/** One alert email as fetched: who sent it, its subject, its HTML (or text) and its Date header. */
 data class AlertEmail(val from: String?, val subject: String?, val body: String, val sentAt: Instant)
 
 /** Why Gmail could not be read. */
@@ -44,8 +53,8 @@ data class MailServer(val host: String, val port: Int, val encrypted: Boolean) {
 }
 
 /**
- * Reads I&M alert emails over IMAP with a Gmail app password. Only messages from the bank's address are
- * searched for and downloaded; the rest of the mailbox is never fetched.
+ * Reads I&M's alert emails over IMAP with a Gmail app password and, once you turned that on, Binance's about card
+ * payments. Only what a [MailSearch] asks for is searched for and downloaded; the rest of the mailbox is never fetched.
  */
 class ImapAlertClient(private val server: MailServer) {
     @Inject constructor() : this(MailServer.GMAIL)
@@ -56,20 +65,24 @@ class ImapAlertClient(private val server: MailServer) {
     }
 
     /**
-     * Reads the alert emails from [senderDomain] received since [since], oldest first, and hands them to [onRead] a
+     * Reads the emails [search] asks for that were received since [since], oldest first, and hands them to [onRead] a
      * few at a time, so that what was read before a connection drops isn't lost. Returns how many there were.
      */
     suspend fun read(
         email: String,
         appPassword: String,
         since: Instant,
-        senderDomain: String = BANK_DOMAIN,
+        search: MailSearch = MailSearch.BANK,
         onRead: suspend (List<AlertEmail>) -> Unit,
     ): Int = withStore(email, appPassword) { store ->
         val folder = allMailFolder(store)
         try {
-            val term = AndTerm(FromStringTerm(senderDomain), ReceivedDateTerm(ComparisonTerm.GE, Date.from(since)))
-            val found = folder.search(term)
+            val terms = listOfNotNull(
+                FromStringTerm(search.sender),
+                search.subject?.let { SubjectTerm(it) },
+                ReceivedDateTerm(ComparisonTerm.GE, Date.from(since)),
+            )
+            val found = folder.search(AndTerm(terms.toTypedArray()))
             folder.fetch(found, FetchProfile().apply { add(FetchProfile.Item.ENVELOPE); add(FetchProfile.Item.CONTENT_INFO) })
             // The search goes by whole days, so trim to the exact moment.
             val wanted = found.mapNotNull { message -> sentAt(message)?.takeIf { !it.isBefore(since) }?.let { it to message } }
@@ -147,9 +160,6 @@ class ImapAlertClient(private val server: MailServer) {
     }
 
     companion object {
-        /** I&M Bank Rwanda sends its alerts from this domain (IMebanking@imbank.co.rw). */
-        const val BANK_DOMAIN = "imbank.co.rw"
-
         /** Emails read before they are saved. */
         private const val BATCH = 20
     }

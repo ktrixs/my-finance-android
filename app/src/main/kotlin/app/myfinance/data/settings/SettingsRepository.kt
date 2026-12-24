@@ -14,7 +14,9 @@ import app.myfinance.data.backup.BackupSettings
 import app.myfinance.insights.CategorizerSettings
 import app.myfinance.insights.Independence
 import app.myfinance.insights.Names
+import app.myfinance.insights.RateSource
 import app.myfinance.insights.SalaryPlanner
+import app.myfinance.insights.UsdtRate
 import app.myfinance.pay.CodeWay
 import app.myfinance.pay.PayRoute
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -98,6 +100,17 @@ data class AppSettings(
     /** P2P orders the last sync read, and how many it matched to a MoMo or I&M payment. */
     val binanceLastOrders: Int? = null,
     val binanceLastMatched: Int? = null,
+    /** When a sync last read deposits, withdrawals and Binance Pay to the end. */
+    val binanceMovesMs: Long? = null,
+    /** Which of those the last sync couldn't read, and why; null once it read them all. */
+    val binanceMovesError: String? = null,
+    /** You let the app read Binance's emails about card payments in the Gmail that is connected. */
+    val cardEmails: Boolean = false,
+    /** When all of those emails were last read. */
+    val cardEmailsLastMs: Long? = null,
+    /** The newest one read by a check that then had to stop: the next one goes on from there. */
+    val cardEmailsReachedMs: Long? = null,
+    val cardEmailsError: String? = null,
     /** You were told what the phone permission is for when paying, and answered; without it, codes open in the dialer. */
     val phoneExplained: Boolean = false,
     /** You were shown what to paste and type in MTN's own menu. */
@@ -120,6 +133,12 @@ data class AppSettings(
         ownerNames = (listOf(ownerName) + learnedNames).filter { it.isNotBlank() }.distinct(),
         fareRangeMinor = if (fareGuess) fareMinMinor..fareMaxMinor else null,
     )
+
+    /** The rate you typed or your newest P2P order's, with the moment it is from. */
+    fun savedUsdtRate(zone: ZoneId = ZoneId.systemDefault()): UsdtRate? = usdtRate?.let { rate ->
+        val at = usdtRateAtMs?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime() }
+        UsdtRate(rate, if (usdtRateFromP2p) RateSource.P2P else RateSource.TYPED, at)
+    }
 
     companion object {
         /**
@@ -153,8 +172,17 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val ALERT_READING = intPreferencesKey("alert_reading")
         val SMS_READING = intPreferencesKey("sms_reading")
 
-        /** Where the checks have got to in one mailbox. */
-        val IMAP_PLACE = listOf(IMAP_LAST_SYNC, IMAP_LAST_ERROR, IMAP_LAST_FOUND, IMAP_LAST_SAVED, IMAP_LAST_COMPLETED, IMAP_LAST_MERGED, IMAP_REACHED, ALERT_READING)
+        val CARD_EMAILS = booleanPreferencesKey("card_emails")
+        val CARD_EMAILS_LAST = longPreferencesKey("card_emails_last_ms")
+        val CARD_EMAILS_REACHED = longPreferencesKey("card_emails_reached_ms")
+        val CARD_EMAILS_ERROR = stringPreferencesKey("card_emails_error")
+
+        /** Where the checks have got to in one mailbox, and whether they may read Binance's card emails in it. */
+        val IMAP_PLACE = listOf(
+            IMAP_LAST_SYNC, IMAP_LAST_ERROR, IMAP_LAST_FOUND, IMAP_LAST_SAVED, IMAP_LAST_COMPLETED, IMAP_LAST_MERGED, IMAP_REACHED, ALERT_READING,
+            CARD_EMAILS, CARD_EMAILS_LAST, CARD_EMAILS_REACHED, CARD_EMAILS_ERROR,
+        )
+        val KEPT_FOR_REVIEW = stringSetPreferencesKey("kept_for_review")
         val BUDGET_ALERTS = booleanPreferencesKey("budget_alerts")
         val BUDGET_ALERTS_SENT = stringSetPreferencesKey("budget_alerts_sent")
         val BILL_REMINDERS = booleanPreferencesKey("bill_reminders")
@@ -181,6 +209,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val BINANCE_WALLETS = stringPreferencesKey("binance_wallets")
         val BINANCE_LAST_ORDERS = intPreferencesKey("binance_last_orders")
         val BINANCE_LAST_MATCHED = intPreferencesKey("binance_last_matched")
+        val BINANCE_MOVES = longPreferencesKey("binance_moves_ms")
+        val BINANCE_MOVES_ERROR = stringPreferencesKey("binance_moves_error")
         val PHONE_EXPLAINED = booleanPreferencesKey("phone_explained")
         val MENU_EXPLAINED = booleanPreferencesKey("menu_explained")
         val MOMO_SIM = intPreferencesKey("momo_sim")
@@ -192,7 +222,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val CODE_WAYS_SIM = intPreferencesKey("code_ways_sim")
         val BINANCE_ALL = listOf(
             BINANCE_KEY_HINT, BINANCE_LAST_SYNC, BINANCE_LAST_ERROR, BINANCE_BALANCES, BINANCE_WALLETS,
-            BINANCE_LAST_ORDERS, BINANCE_LAST_MATCHED,
+            BINANCE_LAST_ORDERS, BINANCE_LAST_MATCHED, BINANCE_MOVES, BINANCE_MOVES_ERROR,
         )
     }
 
@@ -317,6 +347,16 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         prefs[Keys.BINANCE_LAST_MATCHED] = matched
     }
 
+    /** Deposits, withdrawals and Binance Pay were read by a sync; with an [error], not all of them. */
+    suspend fun recordBinanceMoves(atMs: Long, error: String? = null) = edit {
+        if (error == null) {
+            it[Keys.BINANCE_MOVES] = atMs
+            it.remove(Keys.BINANCE_MOVES_ERROR)
+        } else {
+            it[Keys.BINANCE_MOVES_ERROR] = error
+        }
+    }
+
     /** A Binance sync that failed: the message shows until one works. */
     suspend fun recordBinanceError(error: String) = edit { it[Keys.BINANCE_LAST_ERROR] = error }
 
@@ -357,6 +397,42 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     suspend fun rereadAllAlerts() = edit {
         it.remove(Keys.ALERT_READING)
         it.remove(Keys.IMAP_REACHED)
+    }
+
+    /** Whether Binance's emails about card payments may be read. What was read before stays read. */
+    suspend fun setCardEmails(on: Boolean) = edit {
+        if (on) it[Keys.CARD_EMAILS] = true else it.remove(Keys.CARD_EMAILS)
+        it.remove(Keys.CARD_EMAILS_ERROR)
+    }
+
+    /** How far reading the card emails has got, for the next check to go on from if this one has to stop. */
+    suspend fun recordCardEmailsReached(sentAtMs: Long) = edit {
+        it[Keys.CARD_EMAILS_REACHED] = maxOf(sentAtMs, it[Keys.CARD_EMAILS_REACHED] ?: 0)
+    }
+
+    /** A check that read all the card emails; with an [error], one that had to stop. */
+    suspend fun recordCardEmails(atMs: Long, error: String? = null) = edit {
+        if (error == null) {
+            it[Keys.CARD_EMAILS_LAST] = atMs
+            it.remove(Keys.CARD_EMAILS_REACHED)
+            it.remove(Keys.CARD_EMAILS_ERROR)
+        } else {
+            it[Keys.CARD_EMAILS_ERROR] = error
+        }
+    }
+
+    /**
+     * Notes that a message is kept for review; false when it was already, in the last days. Checks read those days
+     * again, and one you dismissed shouldn't come back with each of them.
+     */
+    suspend fun keepForReview(fingerprint: String, today: LocalDate): Boolean {
+        var first = false
+        edit { prefs ->
+            val kept = prefs[Keys.KEPT_FOR_REVIEW].orEmpty().filter { it.substringBefore('|').toLong() > today.toEpochDay() - REVIEW_DAYS }
+            first = kept.none { it.substringAfter('|') == fingerprint }
+            if (first) prefs[Keys.KEPT_FOR_REVIEW] = (kept + "${today.toEpochDay()}|$fingerprint").toSet()
+        }
+        return first
     }
 
     /** The SMS inbox was read for everyone this version reads. */
@@ -456,6 +532,12 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         binanceWallets = walletsOf(this[Keys.BINANCE_WALLETS]),
         binanceLastOrders = this[Keys.BINANCE_LAST_ORDERS],
         binanceLastMatched = this[Keys.BINANCE_LAST_MATCHED],
+        binanceMovesMs = this[Keys.BINANCE_MOVES],
+        binanceMovesError = this[Keys.BINANCE_MOVES_ERROR],
+        cardEmails = this[Keys.CARD_EMAILS] ?: false,
+        cardEmailsLastMs = this[Keys.CARD_EMAILS_LAST],
+        cardEmailsReachedMs = this[Keys.CARD_EMAILS_REACHED],
+        cardEmailsError = this[Keys.CARD_EMAILS_ERROR],
         phoneExplained = this[Keys.PHONE_EXPLAINED] ?: false,
         menuExplained = this[Keys.MENU_EXPLAINED] ?: false,
         momoSim = this[Keys.MOMO_SIM],
@@ -475,6 +557,11 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             val name = part.substringBefore('=', "").takeIf { it.isNotBlank() } ?: return@mapNotNull null
             part.substringAfter('=').toLongOrNull()?.let { name to it }
         }.toMap()
+
+    private companion object {
+        /** Longer than any check reads back for emails that came late. */
+        const val REVIEW_DAYS = 7
+    }
 }
 
 /** Everything on Binance in USDT's smallest unit, as one sync read it at [atMs]. */

@@ -52,7 +52,7 @@ data class IndependenceInputs(
             settings: IndependenceSettings,
             today: LocalDate,
         ): IndependenceInputs {
-            val usual = Independence.usualFlow(everydayMoney(ledger), today, binance?.rate)
+            val usual = Independence.usualFlow(everydayMoney(ledger), today)
             val payments = ledger.planned.forMonth(YearMonth.from(today)).map { it.payment }.filter { it.monthly }
             return IndependenceInputs(
                 basis = IndependenceBasis(
@@ -75,18 +75,20 @@ data class IndependenceInputs(
             return ledger.rows
                 .filter { YearMonth.from(it.categorized.txn.date) in months && ledger.paysPlanned(it) }
                 .filter { row -> row.planned?.let { it.id in ids } ?: (row.entity.amountMinor in amounts) }
-                .sumOf { it.entity.amountMinor } / months.size
+                .map { it.inRwf.txn }
+                .filter { it.currency == LedgerRow.RWF }
+                .sumOf { it.amountMinor } / months.size
         }
 
         /**
          * Your transactions as a usual month sees them. A payment you make once isn't part of one. A bank
          * loan you pay every month is: that money is gone, also when it is filed under Loans, which otherwise
-         * counts as neither spending nor income because friends pay you back.
+         * counts as neither spending nor income because friends pay you back. Binance is in RWF.
          */
         private fun everydayMoney(ledger: Ledger): List<Categorized> {
-            if (ledger.planned.payments.isEmpty()) return ledger.categorized
+            if (ledger.planned.payments.isEmpty()) return ledger.inRwf
             return ledger.rows.mapNotNull { row ->
-                val c = row.categorized
+                val c = row.inRwf
                 when {
                     row.planned?.monthly == false -> null
                     c.category.type == CategoryType.LOAN && row.entity.direction == Direction.DEBIT && ledger.paysPlanned(row) ->
