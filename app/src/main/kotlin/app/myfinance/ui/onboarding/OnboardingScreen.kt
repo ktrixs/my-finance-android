@@ -100,8 +100,8 @@ private fun WelcomeStep() {
     SectionCard("Private by design") {
         Text(
             "Everything stays on this phone, in an encrypted database, behind a PIN. There is no account, " +
-                "no server and no ads. The app reads only MoMo's SMS, I&M's alert emails and, if you connect it, " +
-                "your Binance account.",
+                "no server and no ads. The app reads only SMS from MoMo and MoKash, I&M's alert emails and, if you " +
+                "connect it, your Binance account.",
             style = MaterialTheme.typography.bodyMedium,
         )
     }

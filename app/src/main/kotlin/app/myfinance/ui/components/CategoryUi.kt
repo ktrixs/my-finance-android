@@ -86,6 +86,7 @@ fun walletHue(type: Wallet): Hue = when (type) {
     Wallet.MOMO -> Hue.AQUA
     Wallet.MOMO_ADVANCE -> Hue.RED
     Wallet.IM_BANK -> Hue.BLUE
+    Wallet.MOKASH -> Hue.MAGENTA
     Wallet.BINANCE -> Hue.ORANGE
 }
 
@@ -93,6 +94,7 @@ fun walletIcon(type: Wallet): ImageVector = when (type) {
     Wallet.MOMO -> AppIcons.Smartphone
     Wallet.MOMO_ADVANCE -> AppIcons.CreditCard
     Wallet.IM_BANK -> AppIcons.AccountBalance
+    Wallet.MOKASH -> AppIcons.Savings
     Wallet.BINANCE -> AppIcons.CurrencyExchange
 }
 

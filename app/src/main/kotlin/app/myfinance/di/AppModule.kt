@@ -39,6 +39,7 @@ object AppModule {
     fun database(@ApplicationContext context: Context, file: DatabaseFile): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, DatabaseFile.NAME)
             .openHelperFactory { configuration -> DeferredOpenHelper(configuration, file::opener) }
+            .addMigrations(*AppDatabase.MIGRATIONS)
             .build()
 
     @Provides

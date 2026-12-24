@@ -95,9 +95,6 @@ interface TransactionDao {
     @Query("UPDATE transactions SET status = 'VOID' WHERE id = :id")
     suspend fun markVoid(id: Long)
 
-    @Query("SELECT EXISTS(SELECT 1 FROM transactions WHERE dedup_key = :key)")
-    suspend fun hasDedupKey(key: String): Boolean
-
     /**
      * I&M alerts saved from their subject alone, with no reference, description or balance, near a time:
      * see EarlierAlerts. Removed ones are included, so they stay removed once completed.
@@ -111,6 +108,18 @@ interface TransactionDao {
         """,
     )
     suspend fun alertsMissingDetails(walletId: Long, direction: Direction, amountMinor: Long, fromMs: Long, toMs: Long): List<TransactionEntity>
+
+    /** Whether an I&M alert of this amount was saved with its details around a time. Removed ones count. */
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM transactions
+            WHERE wallet_id = :walletId AND direction = :direction AND amount_minor = :amountMinor
+              AND template = 'IMBANK_EMAIL_ALERT' AND external_id IS NOT NULL AND occurred_at BETWEEN :fromMs AND :toMs
+        )
+        """,
+    )
+    suspend fun hasFullAlert(walletId: Long, direction: Direction, amountMinor: Long, fromMs: Long, toMs: Long): Boolean
 
     /** Shown transactions in some wallets, one direction, between two moments: where a P2P order's payment is. */
     @Query(

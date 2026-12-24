@@ -34,6 +34,7 @@ import app.myfinance.insights.PlannedPayment
 import app.myfinance.insights.PlannedPayments
 import app.myfinance.insights.SalaryPlan
 import app.myfinance.insights.Txn
+import app.myfinance.insights.UnnamedCharges
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Wallet
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +64,9 @@ data class LedgerRow(
     val planned: PlannedPayment? = null,
 ) {
     val id: Long get() = entity.id
+
+    /** What it cost on top, also where no message says so. */
+    val feeMinor: Long get() = categorized.txn.feeMinor
 }
 
 /** Everything the app knows, categorized: what the insights, budgets and lists are built from. */
@@ -280,11 +284,17 @@ class AnalyticsRepository @Inject constructor(
             settlements: List<LoanSettlementEntity> = emptyList(),
             settings: CategorizerSettings = CategorizerSettings(),
             planned: List<PlannedPaymentEntity> = emptyList(),
+            today: LocalDate = LocalDate.now(),
         ): Ledger {
             val walletById = wallets.associateBy { it.id }
-            val shown = txs.mapNotNull { e ->
+            val read = txs.mapNotNull { e ->
                 val wallet = walletById[e.walletId]?.takeIf { it.enabled } ?: return@mapNotNull null
                 Triple(e, wallet, toTxn(e, wallet.type))
+            }
+            val overdraft = OverdraftTracker.state(read.map { it.third }, today)
+            val charges = UnnamedCharges.of(read.map { it.third }, overdraft)
+            val shown = read.map { (e, wallet, txn) ->
+                Triple(e, wallet, charges[txn.id]?.let { txn.copy(feeMinor = txn.feeMinor + it, feeWorkedOut = true) } ?: txn)
             }
             val categorizer = Categorizer(rules.associate { it.matchKey to it.categoryKey }, settings, shown.map { it.third })
             val first = shown.map { (e, wallet, txn) -> LedgerRow(e, wallet, categorizer.categorize(txn)) }
@@ -297,9 +307,9 @@ class AnalyticsRepository @Inject constructor(
             val balances = rows.mapNotNull { row ->
                 val balance = row.entity.balanceAfterMinor ?: return@mapNotNull null
                 if (row.entity.currency != "RWF") return@mapNotNull null
-                BalancePoint(row.wallet.id, row.categorized.txn.at, balance)
+                val change = if (row.entity.direction == Direction.CREDIT) row.entity.amountMinor else -(row.entity.amountMinor + row.feeMinor)
+                BalancePoint(row.wallet.id, row.categorized.txn.at, balance, change)
             }
-            val overdraft = OverdraftTracker.state(rows.map { it.categorized.txn })
             return Ledger(rows, balances, loans, overdraft, book)
         }
 

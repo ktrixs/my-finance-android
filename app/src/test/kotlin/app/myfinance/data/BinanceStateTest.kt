@@ -86,8 +86,7 @@ class BinanceStateTest {
         assertEquals(listOf(Wallet.MOMO, Wallet.IM_BANK, Wallet.BINANCE), home.shares.map { it.type })
         val binanceCard = home.wallets.first { it.type == Wallet.BINANCE }
         assertEquals((421_823 * 100.0 / (momo + im + 421_823)).roundToInt(), binanceCard.sharePercent)
-        val shares = home.wallets.mapNotNull { it.sharePercent }.sum()
-        assertTrue("shares add up to $shares%", shares in 99..101)
+        assertEquals(100, home.wallets.mapNotNull { it.sharePercent }.sum())
         assertTrue(home.totalNote, home.totalNote.startsWith("MoMo + I&M + Binance"))
     }
 

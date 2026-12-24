@@ -107,7 +107,7 @@ private fun MomoAccessSection(granted: Boolean, otherWay: Boolean) {
         Text(
             (if (otherWay) "Without SMS reading, My Finance can read" else "My Finance reads") +
                 " MoMo's SMS from your messages app's notifications. It looks only at messages " +
-                "from M-Money; chats with people are skipped without being read or saved.",
+                "from M-Money and MoKash; chats with people are skipped without being read or saved.",
             style = MaterialTheme.typography.bodyMedium,
         )
         if (granted || !otherWay) StatusLine(granted, if (granted) "Notification access is on" else "Notification access is off")
@@ -159,7 +159,7 @@ private fun SmsSection(
     SectionCard("MoMo SMS") {
         Text(
             "My Finance reads MoMo's SMS as they arrive, and can read the ones already in your inbox. " +
-                "It looks only at messages from M-Money; chats with people are skipped without being read or saved.",
+                "It looks only at messages from M-Money and MoKash; chats with people are skipped without being read or saved.",
             style = MaterialTheme.typography.bodyMedium,
         )
         StatusLine(permissionGranted, if (permissionGranted) "SMS reading is allowed" else "SMS reading is not allowed yet")

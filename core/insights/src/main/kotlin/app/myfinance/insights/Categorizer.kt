@@ -1,6 +1,7 @@
 package app.myfinance.insights
 
 import app.myfinance.parser.Direction
+import app.myfinance.parser.ImBankNames
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
@@ -33,6 +34,8 @@ data class Categorized(
     val source: CategorySource,
     /** Who the money went to or came from, as rules store it; null when the message names no one. */
     val matchKey: String?,
+    /** Set to MoKash on MoMo's side of money moved to or from it, which MoMo's message can't always tell. */
+    val otherSide: Wallet? = null,
 )
 
 /** What the app knows besides your rules: your name, and which guesses it may make. */
@@ -53,9 +56,9 @@ data class CategorizerSettings(
 
 /**
  * Picks each transaction's category: your choice for that transaction first, then your rule for the
- * payee, then your own money moving, then your rule for a person however their name is spelled, then
- * your own money again when only its other side tells (see [OwnTransfers]), then what the app can tell
- * from the message, and last its guesses.
+ * payee, then your own money moving, MoKash's too, then your rule for a person however their name is spelled, then
+ * your own money again when only its other side tells (see [OwnTransfers]), then a payment that came back (see
+ * [GivenBack]), then what the app can tell from the message or from who pays your salary, and last its guesses.
  */
 class Categorizer(
     rules: Map<String, String> = emptyMap(),
@@ -66,12 +69,19 @@ class Categorizer(
      */
     history: List<Txn> = emptyList(),
 ) {
-    private val payeeRules = rules.filterKeys { PersonNames.nameOfRule(it) == null }
+    private val payeeRules = withPlainBankNames(rules.filterKeys { PersonNames.nameOfRule(it) == null })
     private val personRules = rules.mapNotNull { (key, category) -> PersonNames.nameOfRule(key)?.let { PersonNames.words(it) to category } }
     private val ownerWords = settings.ownerNames.map(PersonNames::words).filter { it.isNotEmpty() }
     private val ownTransfers: Set<Long> by lazy {
         OwnTransfers.find(history.filter { OwnTransfers.isBetweenBankAndMoMo(it) && mayBeOwn(it) }, ::isYours)
     }
+    private val employers: Employers by lazy { Employers(history.filter(::isPayroll)) }
+
+    /** The references of what you took out of MoKash. The same money reaches MoMo as received from yourself. */
+    private val takenOutOfMokash: Set<String> by lazy {
+        history.filter { it.template == Template.MOKASH_TAKEN_OUT }.mapNotNull { it.linkedReference }.toSet()
+    }
+    private val givenBack: Map<Long, Txn> by lazy { GivenBack.find(history) }
     private val notRiders: PersonIndex by lazy { PersonIndex(peopleNotRiders(history, settings.fareRangeMinor)) }
     private val riderCheck = HashMap<String, Boolean>()
 
@@ -92,10 +102,16 @@ class Categorizer(
                 return Categorized(txn, it, CategorySource.RULE, key)
             }
         }
+        withMokash(txn, key)?.let { return Categorized(txn, it, CategorySource.AUTO, key, otherSide = Wallet.MOKASH) }
         if (isOwnMoneyMoving(txn)) return Categorized(txn, Categories.TRANSFERS, CategorySource.AUTO, key)
         personRule(txn)?.let { return Categorized(txn, it, CategorySource.RULE, key) }
         if (txn.id in ownTransfers) return Categorized(txn, Categories.TRANSFERS, CategorySource.AUTO, key)
+        // A payment that came back takes itself off what was spent, rather than counting as money earned.
+        givenBack[txn.id]?.let { return Categorized(txn, categorize(it).category, CategorySource.AUTO, key) }
         val (category, sure) = BuiltInRules.categorize(txn)
+        if (category == Categories.FROM_PEOPLE) {
+            employers.categoryOf(txn)?.let { return Categorized(txn, it, CategorySource.AUTO, key) }
+        }
         if (category == Categories.SENT_PEOPLE && isFare(txn)) {
             return Categorized(txn, Categories.TRANSPORT, CategorySource.GUESS, key)
         }
@@ -103,6 +119,18 @@ class Categorizer(
     }
 
     fun categorizeAll(txns: List<Txn>): List<Categorized> = txns.map(::categorize)
+
+    /**
+     * MoMo's side of money moved to or from MoKash: saved, or back out of what you saved. What MoKash lends goes
+     * back to it, so that is neither spending nor income either.
+     */
+    private fun withMokash(t: Txn, payee: String?): Category? = when {
+        t.wallet != Wallet.MOMO || payee == null -> null
+        t.direction == Direction.CREDIT && t.reference in takenOutOfMokash -> Categories.SAVINGS
+        payee.startsWith("n:MOKASH SAVINGS") -> Categories.SAVINGS
+        payee.startsWith("n:MOKASH LOAN") -> Categories.TRANSFERS
+        else -> null
+    }
 
     /**
      * Money between your own accounts that names you: an I&M eKash transfer to or from your name (or
@@ -139,10 +167,18 @@ class Categorizer(
 
     /** What you placed somewhere else yourself is no transfer between your accounts, nor is what bought USDT. */
     private fun mayBeOwn(t: Txn): Boolean {
-        val placed = Categories.byKey(t.categoryOverride) ?: Categories.byKey(payeeRules[MatchKeys.of(t)])?.takeIf { fits(it, t) }
+        val placed = placedByYou(t)
         if (placed != null) return placed == Categories.TRANSFERS
         return t.conversionId == null && (isOwnMoneyMoving(t) || personRule(t) == null)
     }
+
+    /** Your pick for this transaction, or your rule for its payee. */
+    private fun placedByYou(t: Txn): Category? =
+        Categories.byKey(t.categoryOverride) ?: Categories.byKey(payeeRules[MatchKeys.of(t)])?.takeIf { fits(it, t) }
+
+    /** A salary paid into I&M, whose alert says so in words, unless you placed it somewhere else. */
+    private fun isPayroll(t: Txn): Boolean = t.template == Template.IMBANK_EMAIL_ALERT && t.direction == Direction.CREDIT &&
+        (placedByYou(t) ?: BuiltInRules.categorize(t).first) == Categories.SALARY
 
     /** Your rule for a person (someone you lend to), whichever way the message spells their name. */
     private fun personRule(t: Txn): Category? {
@@ -166,6 +202,24 @@ class Categorizer(
 
     companion object {
         internal const val IMBANK = "IMBANK"
+
+        /** What I&M's lines for a payment made on its website start with, as match keys hold it. */
+        private const val FROM_WEBSITE = "IB EKASH TO "
+
+        /**
+         * [rules] with one more for each made when the app still took I&M's typed reason, or its website's wording,
+         * for part of the name: the rule for "ANGEL RUSARO PAYEE" goes on for "ANGEL RUSARO".
+         */
+        private fun withPlainBankNames(rules: Map<String, String>): Map<String, String> = rules + rules.mapNotNull { (key, category) ->
+            val name = key.removePrefix(MatchKeys.NAME)
+            val fromWebsite = name.startsWith(FROM_WEBSITE)
+            val plain = when {
+                fromWebsite -> ImBankNames.withoutEmptyReason(name.removePrefix(FROM_WEBSITE))
+                name.endsWith("EE") -> ImBankNames.withoutEmptyReason(name)
+                else -> name
+            }
+            (MatchKeys.NAME + plain).takeIf { plain != name && it !in rules }?.let { it to category }
+        }
 
         /** How I&M speaks of money going to or coming from a phone: "MB EKASH TO ...", "MOMO", "MOBILE MONEY". */
         private val MOBILE_MONEY = Regex("""\b(?:E-?KASH|MOMO|MOBILE\s*MONEY|WALLET)\b""", RegexOption.IGNORE_CASE)
@@ -236,6 +290,8 @@ internal object BuiltInRules {
             }
             Template.MOMO_MERCHANT_PAYMENT -> Keywords.match(text, Direction.DEBIT)?.let { it to true }
                 ?: (Categories.OTHER to false)
+            Template.MOKASH_SAVED, Template.MOKASH_TAKEN_OUT -> Categories.TRANSFERS to true
+            Template.MOKASH_INTEREST -> Categories.OTHER_INCOME to true
             Template.IMBANK_EMAIL_ALERT, null -> generic(t, text)
         }
     }
@@ -246,19 +302,31 @@ internal object BuiltInRules {
             Keywords.match(text, Direction.CREDIT)?.let { return it to true }
             return if (t.counterparty != null) Categories.FROM_PEOPLE to true else Categories.OTHER_INCOME to false
         }
-        Keywords.match(text, Direction.DEBIT)?.let { return it to true }
+        // "SCHOOL FEES" typed as the reason of a transfer you made is no charge of the bank's.
+        val madeByYou = madeByYou(t)
+        Keywords.match(text, Direction.DEBIT, bankCharges = !madeByYou)?.let { return it to true }
         // "MB EKASH TO <name>" from I&M: money sent to someone's MoMo.
-        if (t.source == SourceChannel.EMAIL && t.counterparty != null) return Categories.SENT_PEOPLE to true
+        if (t.source == SourceChannel.EMAIL && t.counterparty != null && (madeByYou || t.description == null)) {
+            return Categories.SENT_PEOPLE to true
+        }
         return Categories.OTHER to false
     }
 
     /**
-     * The bank or network a MoMo transfer went to says where someone keeps their money, not what it was for: money
-     * sent to a friend "at AIRTEL" isn't airtime.
+     * The bank or network a transfer went to says where someone keeps their money, not what it was for: money
+     * sent to a friend "at AIRTEL", or by I&M's "MB MTN MOMO TO 250780000111", isn't airtime.
      */
-    private fun searchText(t: Txn): String =
-        listOfNotNull(t.counterparty, t.description, t.counterpartyBank.takeIf { t.template != Template.MOMO_BANK_TRANSFER })
-            .joinToString(" ") { MatchKeys.normalize(it) }
+    private fun searchText(t: Txn): String {
+        val alert = t.template == Template.IMBANK_EMAIL_ALERT
+        return listOfNotNull(t.counterparty, t.description, t.counterpartyBank.takeIf { t.template != Template.MOMO_BANK_TRANSFER })
+            .joinToString(" ") { MatchKeys.normalize(if (alert) it.replace(TO_A_PHONE, " ") else it) }
+    }
+
+    /** I&M starts a transfer made in its phone app with "MB", and one made on its website with "IB". */
+    private fun madeByYou(t: Txn): Boolean = t.description?.let(MADE_BY_YOU::containsMatchIn) == true
+
+    private val TO_A_PHONE = Regex("""^(?:MB|IB)\s+\w+\s+(?:MOMO|MONEY)\s+TO\s+\d+""", RegexOption.IGNORE_CASE)
+    private val MADE_BY_YOU = Regex("""^(?:\d+\s+)?(?:MB|IB)\s""", RegexOption.IGNORE_CASE)
 }
 
 /** Words in payee names and bank descriptions that give the category away. Whole words only. */
@@ -271,7 +339,9 @@ internal object Keywords {
             Categories.FEES,
             listOf(
                 "CHARGE", "CHARGES", "COMMISSION", "FEE", "FEES", "EXCISE", "LEDGER FEE", "SMS ALERT",
-                "MAINTENANCE", "SERVICE CHARGE", "STAMP DUTY",
+                "MAINTENANCE", "SERVICE CHARGE", "STAMP DUTY", "VAT COMPONENT",
+                // I&M's charge for sending to a phone by its number.
+                "MOBILE PAYMENT MTN", "MOBILE PAYMENT AIRTEL",
             ),
         ),
         Entry(Categories.CASH, listOf("ATM", "CASH WITHDRAWAL", "WITHDRAWAL")),
@@ -375,7 +445,7 @@ internal object Keywords {
             Categories.GIFTS,
             listOf(
                 "CHURCH", "EGLISE", "PARISH", "PAROISSE", "MOSQUE", "DONATION", "DONATIONS", "CHARITY", "FOUNDATION",
-                "OFFERING", "TITHE", "WEDDING", "UBUKWE", "INKUNGA",
+                "OFFERING", "TITHE", "WEDDING", "UBUKWE", "INKUNGA", "BIRTHDAY",
             ),
         ),
         Entry(
@@ -401,11 +471,18 @@ internal object Keywords {
     )
 
     private val debitIndex = Index(debit)
+    private val paymentIndex = Index(debit.filter { it.category != Categories.FEES })
     private val creditIndex = Index(credit)
 
-    /** [text] must already be normalized (see [MatchKeys.normalize]). */
-    fun match(text: String, direction: Direction): Category? =
-        (if (direction == Direction.DEBIT) debitIndex else creditIndex).match(text)
+    /**
+     * [text] must already be normalized (see [MatchKeys.normalize]). [bankCharges] tells whether the line can be one
+     * the bank wrote for a charge of its own; MoMo states its fees with the payment, never as a payment.
+     */
+    fun match(text: String, direction: Direction, bankCharges: Boolean = false): Category? = when {
+        direction == Direction.CREDIT -> creditIndex
+        bankCharges -> debitIndex
+        else -> paymentIndex
+    }.match(text)
 
     /** The words of [entries] by their first word, so a text is read once however many words there are. */
     private class Index(private val entries: List<Entry>) {

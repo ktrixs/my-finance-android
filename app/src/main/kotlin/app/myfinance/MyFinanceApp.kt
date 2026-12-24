@@ -12,6 +12,7 @@ import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ingest.imap.SyncScheduler
 import app.myfinance.lock.AppLock
 import app.myfinance.reminders.Reminders
+import app.myfinance.sms.SmsFeature
 import app.myfinance.widget.WidgetUpdater
 import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
@@ -30,6 +31,8 @@ class MyFinanceApp : Application(), Configuration.Provider {
     @Inject lateinit var settings: Lazy<SettingsRepository>
 
     @Inject lateinit var syncScheduler: Lazy<SyncScheduler>
+
+    @Inject lateinit var sms: Lazy<SmsFeature>
 
     @Inject lateinit var reminders: Lazy<Reminders>
 
@@ -69,8 +72,10 @@ class MyFinanceApp : Application(), Configuration.Provider {
                 syncScheduler.get().schedulePeriodic()
                 // Opening the app checks Gmail if the last check is old, or after an update that reads alerts better.
                 val stale = current.imapLastSyncMs?.let { System.currentTimeMillis() - it > STALE_AFTER_MS } ?: true
-                if (stale || !current.imapDetailsReread) syncScheduler.get().syncNow()
+                if (stale || !current.alertsUpToDate) syncScheduler.get().syncNow()
             }
+            // During setup you are asked before the inbox is read.
+            if (current.onboarded && !current.smsUpToDate) sms.get().catchUp()
             database.get().finishKey()
         }
     }

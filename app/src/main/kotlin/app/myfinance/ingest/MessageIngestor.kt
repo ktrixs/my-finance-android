@@ -6,6 +6,7 @@ import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.db.ReviewItemEntity
 import app.myfinance.data.db.TransactionDao
+import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletDao
 import app.myfinance.data.db.WalletEntity
 import app.myfinance.data.settings.SettingsRepository
@@ -34,6 +35,9 @@ sealed interface IngestOutcome {
     /** An alert saved earlier without its details, now read in full: the saved row got them. */
     data class Completed(val transactionId: Long) : IngestOutcome
 
+    /** An alert that had also been saved a second time, without its details: the copy is gone. */
+    data class Merged(val transactionId: Long) : IngestOutcome
+
     /** The same transaction was already saved (for example from both the SMS and its notification). */
     data object Duplicate : IngestOutcome
 
@@ -50,10 +54,24 @@ data class IngestSummary(
     val skipped: Int = 0,
     val review: Int = 0,
     val completed: Int = 0,
+    val merged: Int = 0,
 ) {
+    /** Whether anything in the ledger is different now. */
+    val changed: Boolean get() = saved > 0 || completed > 0 || merged > 0
+
+    operator fun plus(other: IngestSummary) = IngestSummary(
+        saved = saved + other.saved,
+        duplicates = duplicates + other.duplicates,
+        skipped = skipped + other.skipped,
+        review = review + other.review,
+        completed = completed + other.completed,
+        merged = merged + other.merged,
+    )
+
     operator fun plus(outcome: IngestOutcome) = when (outcome) {
         is IngestOutcome.Saved -> copy(saved = saved + 1)
         is IngestOutcome.Completed -> copy(completed = completed + 1)
+        is IngestOutcome.Merged -> copy(merged = merged + 1)
         IngestOutcome.Duplicate -> copy(duplicates = duplicates + 1)
         is IngestOutcome.Skipped -> copy(skipped = skipped + 1)
         IngestOutcome.NeedsReview -> copy(review = review + 1)
@@ -103,24 +121,16 @@ class MessageIngestor @Inject constructor(
                 tx.accountHolder?.let { if (it !in current.learnedNames) settings.learnAccountHolder(it) }
                 val walletId = walletId(tx.wallet, tx.currency)
                 val entity = TransactionMapper.toEntity(tx, walletId, message.channel, nowMs)
-                EarlierAlerts.complete(transactions, entity, message.receivedAt?.toInstant()?.toEpochMilli())
-                    ?.let {
-                        if (checkBudgets) widgets.get().refresh()
-                        return IngestOutcome.Completed(it)
-                    }
-                // One write, so that a payment started here never shows without the category chosen for it.
-                val id = db.withTransaction {
-                    transactions.insert(entity).also { if (it != -1L) payments.messageSaved(entity.copy(id = it)) }
+                // One write, so that a payment started here never shows without the category chosen for it, nor one
+                // alert as two rows.
+                val outcome = db.withTransaction {
+                    EarlierAlerts.settle(transactions, entity, message.receivedAt?.toInstant()?.toEpochMilli()) ?: save(entity)
                 }
-                if (id == -1L) {
-                    IngestOutcome.Duplicate
-                } else {
-                    if (checkBudgets) {
-                        budgets.checkSoon()
-                        widgets.get().refresh()
-                    }
-                    IngestOutcome.Saved(id)
+                if (checkBudgets && outcome != IngestOutcome.Duplicate) {
+                    budgets.checkSoon()
+                    widgets.get().refresh()
                 }
+                outcome
             }
             is ParseResult.Ignored -> {
                 if (result.reason == IgnoreReason.FAILED) payments.messageFailed(message.body, receivedAt(message, nowMs))
@@ -142,17 +152,33 @@ class MessageIngestor @Inject constructor(
         }
     }
 
+    private suspend fun save(entity: TransactionEntity): IngestOutcome {
+        val id = transactions.insert(entity)
+        if (id == -1L) return IngestOutcome.Duplicate
+        payments.messageSaved(entity.copy(id = id))
+        return IngestOutcome.Saved(id)
+    }
+
     /**
      * Imports a batch, then checks the budgets once rather than after every message. Saved [BATCH] at a time:
      * writing them together is much faster, and the screens catch up once per batch instead of once per message.
      */
     suspend fun ingestAll(messages: List<RawMessage>): IngestSummary {
-        val summary = messages.chunked(BATCH).fold(IngestSummary()) { before, batch ->
-            db.withTransaction { batch.fold(before) { summary, message -> summary + ingest(message, checkBudgets = false) } }
-        }
-        if (summary.saved > 0) budgets.checkSoon()
-        if (summary.saved > 0 || summary.completed > 0) widgets.get().refresh()
+        val summary = messages.chunked(BATCH).fold(IngestSummary()) { before, batch -> before + ingestSome(batch) }
+        finish(summary)
         return summary
+    }
+
+    /** Saves a part of a longer import in one write. Whoever imports calls [finish] at the end. */
+    suspend fun ingestSome(messages: List<RawMessage>): IngestSummary = db.withTransaction {
+        messages.fold(IngestSummary()) { summary, message -> summary + ingest(message, checkBudgets = false) }
+    }
+
+    /** Checks the budgets and the widget after an import that changed something. */
+    fun finish(summary: IngestSummary) {
+        if (!summary.changed) return
+        budgets.checkSoon()
+        widgets.get().refresh()
     }
 
     /**

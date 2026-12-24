@@ -45,7 +45,6 @@ import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.theme.AppTheme
 import java.time.LocalDate
-import kotlin.math.roundToInt
 
 /** The bar at the top of a screen: the background colour, tinted once the content scrolls under it. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -188,7 +187,7 @@ fun CategoryRankRow(
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    if (total.share > 0 && total.share < 0.005) "<1%" else "${(total.share * 100).roundToInt()}%",
+                    if (total.percent == 0 && total.amountMinor > 0) "<1%" else "${total.percent}%",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.width(32.dp),

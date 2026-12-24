@@ -61,7 +61,7 @@ class MigrationTest {
             })
         }
 
-        val room = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
+        val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addMigrations(*AppDatabase.MIGRATIONS).build()
         try {
             val wallets = room.wallets().all()
             assertEquals(listOf(Wallet.MOMO), wallets.map { it.type })
@@ -137,7 +137,7 @@ class MigrationTest {
             })
         }
 
-        val room = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
+        val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addMigrations(*AppDatabase.MIGRATIONS).build()
         try {
             val tx = room.transactions().allActive().single()
             assertEquals("loans", tx.categoryKey)
@@ -192,7 +192,7 @@ class MigrationTest {
             })
         }
 
-        val room = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
+        val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addMigrations(*AppDatabase.MIGRATIONS).build()
         try {
             val tx = room.transactions().allActive().single()
             assertEquals(1L, tx.plannedPaymentId)
@@ -251,7 +251,7 @@ class MigrationTest {
             })
         }
 
-        val room = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
+        val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addMigrations(*AppDatabase.MIGRATIONS).build()
         try {
             assertEquals("ALINE UWASE", room.transactions().allActive().single().counterparty)
             assertEquals(301_420_000L, room.balanceChecks().all().single().balanceMinor)
@@ -261,6 +261,59 @@ class MigrationTest {
             val started = StartedPaymentEntity(route = PayRoute.MOMO_NUMBER, digits = "0780000001", name = null, momoName = null, amountMinor = 5_000, startedAt = 10, utcOffsetSeconds = 7_200)
             room.startedPayments().insert(started)
             assertEquals(PaymentStatus.WAITING, room.startedPayments().unpaid(0, 20).single().status)
+        } finally {
+            room.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    /** Phones on 0.5.0 to 0.5.3 have version 6, where an I&M alert is known by its reference alone. */
+    @Test
+    fun `an update from version 6 gives I&M's alerts their new keys, and leaves everything else alone`() = runBlocking {
+        val name = "migration-test-6.db"
+        context.deleteDatabase(name)
+        val file = context.getDatabasePath(name).apply { parentFile?.mkdirs() }
+        fun alert(key: String, reference: String?, amount: Int, currency: String = "RWF", valueDate: String? = "2026-12-21", direction: String = "DEBIT") = ContentValues().apply {
+            put("wallet_id", 1)
+            put("direction", direction)
+            put("kind", "EXPENSE")
+            put("amount_minor", amount)
+            put("currency", currency)
+            put("fee_minor", 0)
+            put("occurred_at", 1_766_300_000_000)
+            put("utc_offset_seconds", 7_200)
+            put("source", "EMAIL")
+            put("template", "IMBANK_EMAIL_ALERT")
+            put("external_id", reference)
+            put("dedup_key", key)
+            put("value_date", valueDate)
+            put("status", "ACTIVE")
+            put("created_at", 1_766_300_000_000)
+        }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            createFromSchema(db, version = 6)
+            db.insertOrThrow("wallets", null, ContentValues().apply {
+                put("type", "IM_BANK")
+                put("currency", "RWF")
+                put("display_name", "I&M Bank")
+                put("enabled", 1)
+            })
+            db.insertOrThrow("transactions", null, alert("IM_BANK:id:2010/0220417", "2010 / 0220417", 15_000).apply { put("category_key", "groceries") })
+            db.insertOrThrow("transactions", null, alert("IM_BANK:id:2010/0220522", "2010 / 0220522", 1_250_50, "USD", null, "CREDIT"))
+            // One saved from its email's subject, and a MoMo payment whose key looks much the same.
+            db.insertOrThrow("transactions", null, alert("IM_BANK:h:0011", null, 2_000, valueDate = null))
+            db.insertOrThrow("transactions", null, alert("MOMO:id:32600000630", "32600000630", 3_500).apply { put("template", "MOMO_MERCHANT_PAYMENT") })
+        }
+
+        val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addMigrations(*AppDatabase.MIGRATIONS).build()
+        try {
+            val rows = room.transactions().everything()
+            assertEquals(
+                listOf("IM_BANK:id:2010/0220417:2026-12-21:D:15000", "IM_BANK:id:2010/0220522::C:1250.5", "IM_BANK:h:0011", "MOMO:id:32600000630"),
+                rows.map { it.dedupKey },
+            )
+            assertEquals("groceries", rows.first().categoryKey)
+            assertEquals("a row already changed stays as it is", rows.map { it.dedupKey }, rows.map(AlertKeys::of))
         } finally {
             room.close()
             context.deleteDatabase(name)

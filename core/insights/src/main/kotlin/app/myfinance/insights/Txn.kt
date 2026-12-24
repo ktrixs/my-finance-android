@@ -20,6 +20,7 @@ data class Txn(
     val template: Template?,
     val source: SourceChannel,
     val amountMinor: Long,
+    /** What it cost on top: as the message says, or as the balances show ([feeWorkedOut]). */
     val feeMinor: Long,
     val currency: String,
     /** Local time as the provider stated it (Kigali time for MoMo and I&M). */
@@ -52,6 +53,8 @@ data class Txn(
     val reference: String? = null,
     /** The other side's number, when the message quotes it: an I&M credit gives the TxId of the MoMo payment it came from. */
     val linkedReference: String? = null,
+    /** No message names the fee: it was worked out from the balances, see [UnnamedCharges]. */
+    val feeWorkedOut: Boolean = false,
 ) {
     val date: LocalDate get() = at.toLocalDate()
 
@@ -65,8 +68,11 @@ data class Txn(
  * each time one changes, so it goes over the letters once instead of using regular expressions.
  */
 object MatchKeys {
+    /** What a key made from a name starts with. */
+    internal const val NAME = "n:"
+
     fun of(txn: Txn): String? {
-        txn.counterparty?.let(::normalize)?.takeIf { it.isNotEmpty() }?.let { return "n:$it" }
+        txn.counterparty?.let(::normalize)?.takeIf { it.isNotEmpty() }?.let { return NAME + it }
         return txn.description?.let(::normalize)?.let(::withoutDates)?.takeIf { it.length >= 3 }?.let { "d:$it" }
     }
 

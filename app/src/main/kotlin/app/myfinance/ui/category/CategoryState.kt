@@ -50,7 +50,7 @@ object CategoryStateBuilder {
         val total = (summary.categories + summary.incomeCategories).firstOrNull { it.category.key == key }
         val inMonth = ledger.rows.filter { it.entity.currency == currency && it.categorized.txn.isIn(month) }
         val isFees = key == Categories.FEES.key
-        val rows: List<LedgerRow> = inMonth.filter { it.categorized.category.key == key || (isFees && it.entity.feeMinor > 0) }
+        val rows: List<LedgerRow> = inMonth.filter { it.categorized.category.key == key || (isFees && it.feeMinor > 0) }
         val spending = category.type == CategoryType.SPENDING
         val budget = budgets.firstOrNull { it.categoryKey == key && it.currency == currency }
         val average = if (spending) Analytics.averageMonthly(all, key, current, 3, currency) else null
@@ -76,7 +76,7 @@ object CategoryStateBuilder {
                 dayTotal = { day ->
                     day.sumOf { r ->
                         when {
-                            isFees && r.categorized.category.key != key -> r.entity.feeMinor
+                            isFees && r.categorized.category.key != key -> r.feeMinor
                             r.entity.direction == Direction.DEBIT -> r.entity.amountMinor
                             else -> -r.entity.amountMinor
                         }
@@ -86,8 +86,8 @@ object CategoryStateBuilder {
                 // In "Fees & charges", a payment that carried a fee is listed by its fee.
                 if (isFees && row.categorized.category.key != key) {
                     row.toItem(today = null).copy(
-                        title = "Fee · " + TxText.title(row.entity),
-                        signedMinor = -row.entity.feeMinor,
+                        title = (if (TxText.isInterest(row)) "Interest · " else "Fee · ") + TxText.title(row.entity),
+                        signedMinor = -row.feeMinor,
                         category = Categories.FEES,
                     )
                 } else {

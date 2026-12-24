@@ -35,6 +35,8 @@ class MomoSectionsTest {
 
         override suspend fun importInbox(): IngestSummary = error("not read here")
 
+        override suspend fun catchUp() = error("not read here")
+
         override suspend fun momoSim(cards: List<Int>): Int? = error("not read here")
     }
 

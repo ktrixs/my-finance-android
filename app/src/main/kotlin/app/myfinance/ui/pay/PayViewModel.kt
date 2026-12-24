@@ -86,7 +86,7 @@ class PayViewModel @Inject constructor(
         combine(payments.saved, payments.waiting, ::Pair),
         settings.settings,
     ) { (book, summaries), rules, (saved, waiting), s ->
-        PayData(summaries, book, rules, s.categorizerSettings(), saved, waiting, PlanSettings(s.salaryMinor, s.savePercent), s::codeWay)
+        PayData(summaries, book, rules, s.categorizerSettings(), saved, waiting, PlanSettings.of(s), s::codeWay)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

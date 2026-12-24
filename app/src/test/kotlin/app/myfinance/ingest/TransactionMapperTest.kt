@@ -69,6 +69,7 @@ class TransactionMapperTest {
     fun `wallets get readable names and their usual currency`() {
         assertEquals("MoMo", TransactionMapper.walletDisplayName(Wallet.MOMO, "RWF"))
         assertEquals("MoMo overdraft", TransactionMapper.walletDisplayName(Wallet.MOMO_ADVANCE, "RWF"))
+        assertEquals("MoKash", TransactionMapper.walletDisplayName(Wallet.MOKASH, "RWF"))
         assertEquals("I&M Bank", TransactionMapper.walletDisplayName(Wallet.IM_BANK, "RWF"))
         assertEquals("I&M Bank USD", TransactionMapper.walletDisplayName(Wallet.IM_BANK, "USD"))
         assertEquals("USDT", TransactionMapper.defaultCurrency(Wallet.BINANCE))

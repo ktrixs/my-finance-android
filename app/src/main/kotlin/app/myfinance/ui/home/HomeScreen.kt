@@ -27,6 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -115,6 +116,8 @@ data class HomeActions(
     val onOpenLoans: () -> Unit = {},
     val onOpenBinance: () -> Unit = {},
     val onPay: (PayeeKind) -> Unit = {},
+    /** The day the next salary comes; null goes back to the app's guess. */
+    val onSetPayday: (LocalDate?) -> Unit = {},
 )
 
 @Composable
@@ -130,7 +133,7 @@ fun HomeScreen(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel())
     HomeContent(
         state = state,
         momoAlertsOff = state.momoShown && !momoOn,
-        actions = actions.copy(onTurnOnMomo = { SystemSettings.openNotificationAccess(context) }),
+        actions = actions.copy(onTurnOnMomo = { SystemSettings.openNotificationAccess(context) }, onSetPayday = viewModel::setPayday),
     )
 }
 
@@ -148,6 +151,7 @@ fun HomeContent(state: HomeUiState, momoAlertsOff: Boolean, actions: HomeActions
     val scroll = TopAppBarDefaults.pinnedScrollBehavior()
     val list = rememberTabListState(Tab.HOME)
     val totalGone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    var pickingPayday by remember { mutableStateOf(false) }
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
@@ -198,7 +202,9 @@ fun HomeContent(state: HomeUiState, momoAlertsOff: Boolean, actions: HomeActions
                 }
             }
             state.safe?.let { safe ->
-                item("safe") { SafeToSpendCard(safe, state.today, actions.onOpenBudgets, Modifier.padding(horizontal = ScreenPadding)) }
+                item("safe") {
+                    SafeToSpendCard(safe, state.today, actions.onOpenBudgets, onPayday = { pickingPayday = true }, Modifier.padding(horizontal = ScreenPadding))
+                }
             }
             state.loans?.let { loans ->
                 item("loans") { LoansCard(loans, actions.onOpenLoans, Modifier.padding(horizontal = ScreenPadding)) }
@@ -218,7 +224,7 @@ fun HomeContent(state: HomeUiState, momoAlertsOff: Boolean, actions: HomeActions
                 is BankNotice.Failed -> item("bank") {
                     NoticeCard(
                         title = "Can't read your I&M emails",
-                        text = notice.message + " Check the app password in Settings.",
+                        text = notice.message,
                         action = "Open Settings",
                         onAction = actions.onOpenSettings,
                         icon = AppIcons.Error,
@@ -232,7 +238,7 @@ fun HomeContent(state: HomeUiState, momoAlertsOff: Boolean, actions: HomeActions
                 item("review") {
                     NoticeCard(
                         title = "${state.reviewCount} alert${if (state.reviewCount == 1) "" else "s"} to look at",
-                        text = "These came from MoMo or I&M in a layout the app doesn't know yet.",
+                        text = "These came from MoMo, MoKash or I&M in a layout the app doesn't know yet.",
                         action = "Review",
                         onAction = actions.onOpenReview,
                         icon = AppIcons.Info,
@@ -316,6 +322,14 @@ fun HomeContent(state: HomeUiState, momoAlertsOff: Boolean, actions: HomeActions
                 }
             }
         }
+    }
+    val safe = state.safe
+    if (pickingPayday && safe != null) {
+        val set = { date: LocalDate? ->
+            actions.onSetPayday(date)
+            pickingPayday = false
+        }
+        PaydayPicker(safe, state.today, onPick = set, onForget = { set(null) }, onDismiss = { pickingPayday = false })
     }
 }
 
@@ -417,10 +431,10 @@ private fun MoneyCard(state: HomeUiState, onOpen: (WalletCardUi) -> Unit, modifi
         )
         if (inBar.size >= 2) {
             val colors = AppTheme.colors
-            val total = inBar.sumOf { it.rwfMinor }.toFloat()
+            val percents = state.wallets.associate { it.type to it.sharePercent }
             ShareBar(
                 inBar.map { walletColor(it.type, colors) to it.rwfMinor },
-                "Share of your total: " + inBar.joinToString(", ") { "${walletName(it.type)} ${((it.rwfMinor / total) * 100).roundToInt()}%" },
+                "Share of your total: " + inBar.joinToString(", ") { "${walletName(it.type)} ${shareText(percents[it.type] ?: 0)}" },
                 Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
             )
         }
@@ -435,6 +449,7 @@ private fun walletColor(type: Wallet, colors: AppColors): Color = when (type) {
     Wallet.MOMO -> colors.walletMomo
     Wallet.IM_BANK -> colors.walletBank
     Wallet.BINANCE -> colors.walletBinance
+    Wallet.MOKASH -> colors.walletMokash
     Wallet.MOMO_ADVANCE -> colors.critical
 }
 
@@ -442,6 +457,7 @@ private fun walletName(type: Wallet) = when (type) {
     Wallet.MOMO -> "MoMo"
     Wallet.IM_BANK -> "I&M Bank"
     Wallet.BINANCE -> "Binance"
+    Wallet.MOKASH -> "MoKash"
     Wallet.MOMO_ADVANCE -> "Overdraft"
 }
 
@@ -483,7 +499,7 @@ private fun WalletRow(card: WalletCardUi, onClick: (() -> Unit)?) {
             }
             card.sharePercent?.let { percent ->
                 Text(
-                    if (percent < 1) "under 1%" else "$percent%",
+                    shareText(percent),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -491,6 +507,8 @@ private fun WalletRow(card: WalletCardUi, onClick: (() -> Unit)?) {
         }
     }
 }
+
+private fun shareText(percent: Int) = if (percent < 1) "under 1%" else "$percent%"
 
 /** What friends owe you and what you owe them, from the loans you marked. */
 @Composable
@@ -526,10 +544,11 @@ private fun LoansCard(card: LoansCardUi, onClick: () -> Unit, modifier: Modifier
  * the month's saving are set aside; or how far short the money is.
  */
 @Composable
-private fun SafeToSpendCard(safe: SafeToSpend, today: LocalDate, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+private fun SafeToSpendCard(safe: SafeToSpend, today: LocalDate, onOpen: () -> Unit, onPayday: () -> Unit, modifier: Modifier = Modifier) {
     val short = safe.shortMinor > 0
     val until = SafeText.until(safe, today)
-    AppCard(modifier, onClick = onOpen) {
+    // The payday's line below is as tall as a finger needs, so it brings most of the space under it.
+    AppCard(modifier, onClick = onOpen, contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             HueAvatar(if (short) AppIcons.Warning else AppIcons.Today, if (short) Hue.RED else Hue.GREEN, size = 40.dp)
             Spacer(Modifier.width(14.dp))
@@ -570,6 +589,8 @@ private fun SafeToSpendCard(safe: SafeToSpend, today: LocalDate, onOpen: () -> U
             Spacer(Modifier.height(12.dp))
             SafeBar(safe)
         }
+        // The whole card opens Budgets; this line is the payday's own.
+        TextButton(onClick = onPayday, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 8.dp)) { Text(paydayAction(safe)) }
     }
 }
 

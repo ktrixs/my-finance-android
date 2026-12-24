@@ -5,6 +5,7 @@ import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.TxStatus
 import app.myfinance.data.db.WalletDao
+import app.myfinance.insights.MatchKeys
 import app.myfinance.parser.Direction
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
@@ -31,9 +32,9 @@ data class OrdersApplied(
 /**
  * Puts Binance P2P orders in the ledger. Each completed USDT order becomes one Binance entry, once: a buy adds
  * the USDT that arrived (after any fee), a sale takes away what left. The MoMo or I&M payment that paid the
- * seller, or the money the buyer paid you, is linked to it, so that payment counts as saved rather than spent,
- * or as your savings coming back rather than income. A buy or sale you had already typed in is taken over
- * rather than counted twice, keeping your note and category.
+ * seller, or the money the buyer paid you, is linked to it, in as many parts as it came in, so that it counts as
+ * saved rather than spent, or as your savings coming back rather than income. A buy or sale you had already typed
+ * in is taken over rather than counted twice, keeping your note and category.
  */
 class BinanceOrders(
     private val transactions: TransactionDao,
@@ -63,7 +64,8 @@ class BinanceOrders(
                 if (existing.conversionId != existing.id) matched++
                 continue
             }
-            val payment = if (order.fiat == "RWF") payment(order, payingIds, ownTransfers) else null
+            val payments = if (order.fiat == "RWF") payments(order, payingIds, ownTransfers) else emptyList()
+            val payment = payments.firstOrNull()
             // A buy you typed in for this payment ("Bought USDT"), or one typed in by hand near the order.
             val typed = payment?.conversionId?.let { typedEntry(it, binanceId, order) }
                 ?: if (existing == null) typedNear(order, binanceId) else null
@@ -100,7 +102,7 @@ class BinanceOrders(
             }
             if (payment != null && (payment.conversionId == null || payment.conversionId == typed?.id)) {
                 transactions.setConversion(entryId, payment.id)
-                transactions.setConversion(payment.id, entryId)
+                payments.forEach { transactions.setConversion(it.id, entryId) }
                 matched++
             }
         }
@@ -110,20 +112,41 @@ class BinanceOrders(
     /**
      * The MoMo or I&M money that went with an order: for a buy, a payment of the order's total; for a sale, money
      * in of that total. It must not already go with another synced order, nor be your own money moving. The
-     * closest in time wins.
+     * closest in time wins. Without a payment of the total, it can have come in parts: see [parts]. The largest
+     * comes first; empty when nothing fits.
      */
-    private suspend fun payment(order: P2pOrder, payingIds: List<Long>, ownTransfers: Set<Long>): TransactionEntity? {
-        if (payingIds.isEmpty()) return null
+    private suspend fun payments(order: P2pOrder, payingIds: List<Long>, ownTransfers: Set<Long>): List<TransactionEntity> {
+        if (payingIds.isEmpty()) return emptyList()
         val total = order.totalPrice.setScale(0, RoundingMode.HALF_UP).toLong()
-        if (total <= 0) return null
+        if (total <= 0) return emptyList()
         val direction = if (order.buy) Direction.DEBIT else Direction.CREDIT
-        return transactions.inWindow(payingIds, direction, order.createdAtMs - BEFORE_MS, order.createdAtMs + AFTER_MS)
-            .filter { it.currency == "RWF" && abs(it.amountMinor - total) <= ROUNDING_RWF }
+        val near = transactions.inWindow(payingIds, direction, order.createdAtMs - BEFORE_MS, order.createdAtMs + AFTER_MS)
             // MoMo's old message for a bank deposit names no sender: it may just as well be a buyer paying you.
-            .filter { it.template == Template.MOMO_BANK_DEPOSIT || (it.kind != TxKind.INTERNAL_TRANSFER && it.id !in ownTransfers) }
+            .filter { it.currency == "RWF" && (it.template == Template.MOMO_BANK_DEPOSIT || (it.kind != TxKind.INTERNAL_TRANSFER && it.id !in ownTransfers)) }
+        val whole = near.filter { abs(it.amountMinor - total) <= ROUNDING_RWF }
             .filter { tx -> tx.conversionId == null || transactions.byId(tx.conversionId)?.source == SourceChannel.MANUAL }
             .minByOrNull { abs(it.occurredAt - order.createdAtMs) }
+        if (whole != null) return listOf(whole)
+        return parts(near.filter { it.conversionId == null }, total, order.createdAtMs).sortedByDescending { it.amountMinor }
     }
+
+    /**
+     * Payments to or from one person that together come to [total]: MoMo's limits, or a careful buyer who tries a
+     * little first, split an order's money. The fewest parts win, then the closest in time.
+     */
+    private fun parts(near: List<TransactionEntity>, total: Long, atMs: Long): List<TransactionEntity> = near
+        .filter { !it.counterparty.isNullOrBlank() && it.amountMinor < total }
+        .groupBy { MatchKeys.normalize(it.counterparty!!) }
+        .values
+        .flatMap { fromOne -> sumsTo(fromOne.sortedBy { abs(it.occurredAt - atMs) }.take(MOST_PARTS), total) }
+        .minWithOrNull(compareBy({ it.size }, { found -> found.maxOf { abs(it.occurredAt - atMs) } }))
+        .orEmpty()
+
+    /** Every choice of two or more of [payments] that comes to [total]. */
+    private fun sumsTo(payments: List<TransactionEntity>, total: Long): List<List<TransactionEntity>> =
+        (1 until (1 shl payments.size)).filter { Integer.bitCount(it) >= 2 }
+            .map { choice -> payments.filterIndexed { i, _ -> choice and (1 shl i) != 0 } }
+            .filter { chosen -> abs(chosen.sumOf { it.amountMinor } - total) <= ROUNDING_RWF }
 
     /** The entry a payment is linked to, when it is a buy (or sale) you typed in that this order is. */
     private suspend fun typedEntry(id: Long, binanceId: Long, order: P2pOrder): TransactionEntity? =
@@ -181,6 +204,9 @@ class BinanceOrders(
 
         /** Binance's total can carry decimals the payment rounded away. */
         private const val ROUNDING_RWF = 1L
+
+        /** Payments to one person looked at for the parts of an order: every choice of them is tried. */
+        private const val MOST_PARTS = 8
 
         /** A typed-in amount counts as this order within 2%, or 0.01 USDT for tiny ones. */
         private const val MIN_GAP_MINOR = 10_000L

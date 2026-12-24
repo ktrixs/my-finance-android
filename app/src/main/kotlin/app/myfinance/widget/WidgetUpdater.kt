@@ -90,9 +90,9 @@ class WidgetUpdater @Inject constructor(
             budgets = analytics.budgetsNow(),
             reviewCount = 0,
             today = LocalDate.now(),
-            bank = BankLink(current.imapEmail, current.imapLastSyncMs, current.imapLastError, detailsReread = current.imapDetailsReread),
+            bank = BankLink(current.imapEmail, current.imapLastSyncMs, current.imapLastError, detailsReread = current.alertsUpToDate),
             binance = withTimeoutOrNull(BINANCE_WAIT_MS) { binance.state.filterNotNull().first() },
-            plan = PlanSettings(current.salaryMinor, current.savePercent),
+            plan = PlanSettings.of(current),
         )
         val content = WidgetContent.from(home, current.hideAmounts, LocalDateTime.now())
         ids.forEach { id -> manager.updateAppWidget(id, WidgetViews.build(context, content, manager.getAppWidgetOptions(id))) }

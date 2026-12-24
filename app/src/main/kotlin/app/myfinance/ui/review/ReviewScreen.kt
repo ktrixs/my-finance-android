@@ -64,7 +64,7 @@ fun ReviewScreen(onBack: () -> Unit, viewModel: ReviewViewModel = hiltViewModel(
         ) {
             item {
                 Text(
-                    "These alerts came from MoMo or I&M, but the app doesn't know their layout yet, so they are " +
+                    "These alerts came from MoMo, MoKash or I&M, but the app doesn't know their layout yet, so they are " +
                         "not in your totals. They stay on this phone. Send the text to the developer to have the " +
                         "layout added, then dismiss it.",
                     style = MaterialTheme.typography.bodyMedium,

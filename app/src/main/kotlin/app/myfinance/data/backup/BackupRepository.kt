@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.room.withTransaction
 import app.myfinance.BuildConfig
 import app.myfinance.data.AnalyticsRepository
+import app.myfinance.data.db.AlertKeys
 import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.db.TxStatus
 import app.myfinance.insights.PlannedPayments
@@ -178,8 +179,10 @@ class BackupRepository @Inject constructor(
             var updated = 0
             // Row ids differ between phones too: USDT buys name their other side by id, so remember the mapping.
             val txIds = HashMap<Long, Long>()
-            for (tx in data.transactions) {
-                val walletId = walletIds[tx.walletId] ?: continue
+            for (saved in data.transactions) {
+                val walletId = walletIds[saved.walletId] ?: continue
+                // A backup made before v0.5.4 has I&M's alerts under their old keys.
+                val tx = saved.copy(dedupKey = AlertKeys.of(saved))
                 val here = db.transactions().findByDedupKey(tx.dedupKey)
                 if (here == null) {
                     val newId = db.transactions().insert(

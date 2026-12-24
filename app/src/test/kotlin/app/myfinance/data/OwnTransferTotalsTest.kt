@@ -102,6 +102,15 @@ class OwnTransferTotalsTest {
     }
 
     @Test
+    fun `a payment you file under an income category comes off what came in, as it does in Insights`() {
+        fun income(ledger: Ledger) = Analytics.month(ledger.categorized, december, "RWF", today).incomeMinor
+        val back = data.leftBank("DIANE UMUTONI").copy(id = 200_009, dedupKey = "sample:200009", categoryKey = Categories.OTHER_INCOME.key)
+        val ledger = data.ledgerWithToday(data.arrivedOnMomo, data.leftBank("SAMPLE OWNER MOMO TOP UP"), back)
+        assertEquals(income(known) - 50_000, income(ledger))
+        assertEquals(activity(known).inMinor - 50_000, activity(ledger).inMinor)
+    }
+
+    @Test
     fun `a friend's 50,000 the same day is still spending`() {
         val friend = data.leftBank("DIANE UMUTONI").copy(id = 200_008, dedupKey = "sample:200008")
         val state = activity(data.ledgerWithToday(data.arrivedOnMomo, data.leftBank("SAMPLE OWNER MOMO TOP UP"), friend))

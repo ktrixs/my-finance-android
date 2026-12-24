@@ -6,6 +6,8 @@ import app.myfinance.data.Money
 import app.myfinance.data.MoneyShare
 import app.myfinance.data.MoneyTotal
 import app.myfinance.data.WalletSummary
+import app.myfinance.data.settings.AppSettings
+import app.myfinance.ingest.imap.ImapProblem
 import app.myfinance.insights.Analytics
 import app.myfinance.insights.BalanceHistory
 import app.myfinance.insights.BinanceBook
@@ -14,6 +16,7 @@ import app.myfinance.insights.BudgetMath
 import app.myfinance.insights.BudgetStatus
 import app.myfinance.insights.CategoryTotal
 import app.myfinance.insights.Comparison
+import app.myfinance.insights.FoundSalary
 import app.myfinance.insights.Insight
 import app.myfinance.insights.InsightWriter
 import app.myfinance.insights.MonthSummary
@@ -21,6 +24,7 @@ import app.myfinance.insights.OverdraftState
 import app.myfinance.insights.RecurringDetector
 import app.myfinance.insights.RecurringPayment
 import app.myfinance.insights.SafeToSpend
+import app.myfinance.insights.wholePercents
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.TxItem
@@ -32,7 +36,6 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /** What tapping a card on Home does. */
 enum class CardAction { NONE, CONNECT_BANK, OPEN_BINANCE }
@@ -77,8 +80,22 @@ sealed interface BankNotice {
     data class Failed(val message: String) : BankNotice
 }
 
-/** What your plan says, for safe to spend: the salary you set and the share it saves. */
-data class PlanSettings(val salaryMinor: Long? = null, val savePercent: Int = 0)
+/** What your plan says, for safe to spend: the salary you set, the share it saves, and the next payday if you set it. */
+data class PlanSettings(
+    val salaryMinor: Long? = null,
+    val savePercent: Int = 0,
+    val nextPayday: LocalDate? = null,
+    val paydaySetOn: LocalDate? = null,
+) {
+    /** The payday you set, until it has passed or a [salary] came in after you set it. */
+    fun payday(salary: FoundSalary?, today: LocalDate): LocalDate? =
+        nextPayday?.takeIf { it.isAfter(today) && (salary == null || paydaySetOn == null || !salary.lastDate.isAfter(paydaySetOn)) }
+
+    companion object {
+        fun of(settings: AppSettings) =
+            PlanSettings(settings.salaryMinor, settings.savePercent, settings.nextPayday, settings.nextPaydaySetOn)
+    }
+}
 
 /** The words of the safe-to-spend card. */
 object SafeText {
@@ -113,14 +130,14 @@ data class HomeUiState(
     val loading: Boolean = true,
     val today: LocalDate = LocalDate.now(),
     /**
-     * Everything you have in RWF: MoMo and I&M as their latest alerts state, Binance at your USDT rate, less
-     * what the overdraft owes. Null before any account has a balance.
+     * Everything you have in RWF: MoMo, I&M and MoKash as their latest messages state, Binance at your USDT rate,
+     * less what the overdraft owes. Null before any account has a balance.
      */
     val totalMinor: Long? = null,
     val totalNote: String = "",
     /** The accounts in the total, for the bar that shows each one's share. */
     val shares: List<MoneyShare> = emptyList(),
-    /** The RWF total at the end of each of the last 30 days. */
+    /** The total in RWF at the end of each of the last 30 days. */
     val trend: List<Long?> = emptyList(),
     val wallets: List<WalletCardUi> = emptyList(),
     val bankNotice: BankNotice? = null,
@@ -179,14 +196,18 @@ object HomeStateBuilder {
                 (if (owed > 0) " − overdraft" else "") +
                 (if (missing.isNotEmpty()) " · " + missing.joinToString(" · ") else latest?.let { " · " + asOf(it, today, zone) } ?: "")
         }
-        val positive = shares.filter { it.rwfMinor > 0 }.sumOf { it.rwfMinor }
-        val shareOf = { minor: Long? -> minor?.takeIf { positive > 0 && it > 0 }?.let { ((it * 100.0) / positive).roundToInt() } }
-        val wallets = summaries.map { card(it, overdraft, bank, imAlerts, binance, today, zone) }
-            .map { card -> card.copy(sharePercent = if (card.type == Wallet.BINANCE) shareOf(card.rwfMinor) else shareOf(card.amountMinor.takeIf { card.type in MoneyTotal.RWF_WALLETS })) }
+        val percents = shares.map { it.type }.zip(wholePercents(shares.map { it.rwfMinor })).toMap()
+        val wallets = summaries.map { summary ->
+            val card = card(summary, overdraft, bank, imAlerts, binance, today, zone)
+            card.copy(sharePercent = percents[card.type]?.takeIf { shares.any { it.type == card.type && it.rwfMinor > 0 } })
+        }
         val bankNotice = when {
             summaries.none { it.wallet.type == Wallet.IM_BANK } -> null
             bank.email == null -> BankNotice.NotConnected
-            bank.error != null -> BankNotice.Failed(bank.error)
+            // A refused password needs you. A connection that failed or dropped is tried again.
+            bank.error != null -> BankNotice.Failed(
+                bank.error + if (bank.error == ImapProblem.WRONG_PASSWORD) " Check the app password in Settings." else " The app tries again by itself.",
+            )
             else -> null
         }
 
@@ -226,11 +247,12 @@ object HomeStateBuilder {
     }
 
     /**
-     * The total at the end of each of the last 30 days: what MoMo and I&M stated, plus Binance at today's rate.
+     * The total at the end of each of the last 30 days: what MoMo, I&M and MoKash stated, less what the overdraft
+     * owed then, plus Binance at today's rate.
      */
     private fun trend(ledger: Ledger, binance: BinanceState?, today: LocalDate): List<Long?> {
         val from = today.minusDays(29)
-        val rwf = BalanceHistory.daily(ledger.balances, from, today)
+        val rwf = BalanceHistory.daily(ledger.balances, from, today, ledger.overdraft.history)
         val rate = binance?.rate ?: return rwf
         val txns = ledger.rows.map { it.categorized.txn }
         val usdt = BinanceBook.daily(txns, binance.allChecks, from, today)
@@ -304,6 +326,7 @@ object HomeStateBuilder {
         Wallet.MOMO -> "MoMo"
         Wallet.IM_BANK -> "I&M"
         Wallet.MOMO_ADVANCE -> "Overdraft"
+        Wallet.MOKASH -> "MoKash"
         Wallet.BINANCE -> "Binance"
     }
 

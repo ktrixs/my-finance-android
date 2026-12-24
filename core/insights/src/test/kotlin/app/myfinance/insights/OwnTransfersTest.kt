@@ -163,16 +163,16 @@ class OwnTransfersTest {
 
     @Test
     fun `an I&M credit that quotes your MoMo payment is that payment arriving`() {
-        val sent = txn(day, 280_000, Template.MOMO_BANK_TRANSFER, "J M SAVINGS", fee = 20).copy(counterpartyBank = "IMBANK", reference = "32602282630")
-        val arrived = bankLine("EKASH 32602282630 FROM ALICE UWASE", 280_000, Direction.CREDIT).copy(counterparty = "ALICE UWASE", linkedReference = "32602282630")
+        val sent = txn(day, 280_000, Template.MOMO_BANK_TRANSFER, "J M SAVINGS", fee = 20).copy(counterpartyBank = "IMBANK", reference = "32600000630")
+        val arrived = bankLine("EKASH 32600000630 FROM ALICE UWASE", 280_000, Direction.CREDIT).copy(counterparty = "ALICE UWASE", linkedReference = "32600000630")
         val other = bankLine("EKASH 32602282631 FROM ALICE UWASE", 280_000, Direction.CREDIT).copy(counterparty = "ALICE UWASE", linkedReference = "32602282631")
         assertEquals(listOf(Categories.TRANSFERS, Categories.TRANSFERS, Categories.FROM_PEOPLE), categories(sent, arrived, other))
     }
 
     @Test
     fun `so is one that MoMo calls a bill paid to eKash`() {
-        val sent = txn(day, 50_000, Template.MOMO_BILL_PAYMENT, "eKash", fee = 20).copy(reference = "32602282630")
-        val arrived = bankLine("EKASH 32602282630 FROM J M SAVINGS", 50_000, Direction.CREDIT).copy(counterparty = "J M SAVINGS", linkedReference = "32602282630")
+        val sent = txn(day, 50_000, Template.MOMO_BILL_PAYMENT, "eKash", fee = 20).copy(reference = "32600000630")
+        val arrived = bankLine("EKASH 32600000630 FROM J M SAVINGS", 50_000, Direction.CREDIT).copy(counterparty = "J M SAVINGS", linkedReference = "32600000630")
         val another = txn(day, 50_000, Template.MOMO_BILL_PAYMENT, "eKash", fee = 20).copy(reference = "32602282631")
         assertEquals(listOf(Categories.TRANSFERS, Categories.TRANSFERS, Categories.OTHER), categories(sent, arrived, another))
     }

@@ -33,9 +33,12 @@ data class UsdtBuy(
     val paymentId: Long,
     val usdtTxId: Long,
     val paidFrom: Wallet,
+    /** Everything paid for it. */
     val rwfMinor: Long,
     val usdtMinor: Long,
     val at: LocalDateTime,
+    /** Every payment that paid for it: a seller can be paid in parts. [paymentId] is one of them. */
+    val paymentIds: List<Long> = listOf(paymentId),
 ) {
     /** RWF per USDT this buy paid. */
     val rate: BigDecimal get() = BigDecimal(rwfMinor).divide(BinanceBook.usdt(usdtMinor), 2, RoundingMode.HALF_UP)
@@ -46,9 +49,12 @@ data class UsdtSale(
     val paymentId: Long,
     val usdtTxId: Long,
     val paidTo: Wallet,
+    /** Everything that came in for it. */
     val rwfMinor: Long,
     val usdtMinor: Long,
     val at: LocalDateTime,
+    /** Every payment that came in for it: a buyer can pay in parts. [paymentId] is one of them. */
+    val paymentIds: List<Long> = listOf(paymentId),
 )
 
 /** The Binance balance and where it comes from. */
@@ -77,55 +83,66 @@ object BinanceBook {
         val check = checks.maxWithOrNull(compareBy<BalanceCheck> { it.at }.thenBy { it.id })
         // An entry dated at or before the check is already in the balance you read.
         val after = if (check == null) entries else entries.filter { it.at.isAfter(check.at) }
-        val net = after.sumOf { if (it.direction == Direction.CREDIT) it.amountMinor else -(it.amountMinor + it.feeMinor) }
         val asOf = listOfNotNull(check?.at, after.maxOfOrNull { it.at }).maxOrNull()
-        return BinanceBalance((check?.balanceMinor ?: 0L) + net, check, after.size, asOf)
+        return BinanceBalance((check?.balanceMinor ?: 0L) + net(after), check, after.size, asOf)
     }
 
     /**
-     * The balance at the end of each day from [from] to [to]: the check and entries known by then. Null for
-     * days before anything was recorded.
+     * The balance at the end of each day from [from] to [to]: the check and entries known by then. Before the
+     * first check it is what that check leaves once the entries in between are taken back. Null for days before
+     * anything was recorded.
      */
     fun daily(txns: List<Txn>, checks: List<BalanceCheck>, from: LocalDate, to: LocalDate): List<Long?> {
         val entries = txns.filter { it.wallet == Wallet.BINANCE && it.currency == CURRENCY }
         if (entries.isEmpty() && checks.isEmpty()) return List((to.toEpochDay() - from.toEpochDay() + 1).coerceAtLeast(0).toInt()) { null }
+        val first = checks.minWithOrNull(compareBy<BalanceCheck> { it.at }.thenBy { it.id })
         val days = ArrayList<Long?>()
         var day = from
         while (!day.isAfter(to)) {
             val end = day.plusDays(1).atStartOfDay()
-            val known = entries.filter { it.at.isBefore(end) }
-            val checked = checks.filter { it.at.isBefore(end) }
-            days += if (known.isEmpty() && checked.isEmpty()) null else balance(known, checked).usdtMinor
+            days += if (first != null && !first.at.isBefore(end)) {
+                val between = entries.filter { !it.at.isBefore(end) && !it.at.isAfter(first.at) }
+                (first.balanceMinor - net(between)).coerceAtLeast(0)
+            } else {
+                val known = entries.filter { it.at.isBefore(end) }
+                val checked = checks.filter { it.at.isBefore(end) }
+                if (known.isEmpty() && checked.isEmpty()) null else balance(known, checked).usdtMinor
+            }
             day = day.plusDays(1)
         }
         return days
     }
 
-    /**
-     * Buys paid from MoMo or I&M: a Binance credit and an RWF debit that point at each other. Newest first.
-     */
-    fun buys(txns: List<Txn>): List<UsdtBuy> {
-        val byId = txns.associateBy { it.id }
-        return txns.mapNotNull { usdt ->
-            if (usdt.wallet != Wallet.BINANCE || usdt.direction != Direction.CREDIT) return@mapNotNull null
-            val payment = usdt.conversionId?.let(byId::get) ?: return@mapNotNull null
-            if (payment.direction != Direction.DEBIT || payment.currency != "RWF" || payment.conversionId != usdt.id) return@mapNotNull null
-            if (usdt.amountMinor <= 0) return@mapNotNull null
-            UsdtBuy(payment.id, usdt.id, payment.wallet, payment.amountMinor, usdt.amountMinor, usdt.at)
-        }.sortedByDescending { it.at }
-    }
+    /** What [entries] added to the balance, their fees taken off. */
+    private fun net(entries: List<Txn>): Long =
+        entries.sumOf { if (it.direction == Direction.CREDIT) it.amountMinor else -(it.amountMinor + it.feeMinor) }
 
     /**
-     * Sales paid out to MoMo or I&M: a Binance debit and an RWF credit that point at each other. Newest first.
+     * Buys paid from MoMo or I&M: a Binance credit and an RWF debit that point at each other, with any other payment
+     * that points at the same credit. Newest first.
      */
-    fun sales(txns: List<Txn>): List<UsdtSale> {
-        val byId = txns.associateBy { it.id }
+    fun buys(txns: List<Txn>): List<UsdtBuy> = exchanged(txns, Direction.CREDIT) { usdt, main, all ->
+        UsdtBuy(main.id, usdt.id, main.wallet, all.sumOf { it.amountMinor }, usdt.amountMinor, usdt.at, all.map { it.id })
+    }.sortedByDescending { it.at }
+
+    /** Sales paid out to MoMo or I&M: a Binance debit and the RWF credits that go with it, in the same way. Newest first. */
+    fun sales(txns: List<Txn>): List<UsdtSale> = exchanged(txns, Direction.DEBIT) { usdt, main, all ->
+        UsdtSale(main.id, usdt.id, main.wallet, all.sumOf { it.amountMinor }, usdt.amountMinor, usdt.at, all.map { it.id })
+    }.sortedByDescending { it.at }
+
+    /**
+     * Every Binance entry that way ([direction]) that was exchanged for RWF: the payment it points at, and all the
+     * payments that point back at it, oldest first.
+     */
+    private fun <T> exchanged(txns: List<Txn>, direction: Direction, make: (usdt: Txn, main: Txn, all: List<Txn>) -> T): List<T> {
+        val payments = txns.filter { it.conversionId != null && it.wallet != Wallet.BINANCE && it.currency == "RWF" && it.direction != direction }
+            .groupBy { it.conversionId }
         return txns.mapNotNull { usdt ->
-            if (usdt.wallet != Wallet.BINANCE || usdt.direction != Direction.DEBIT) return@mapNotNull null
-            val payment = usdt.conversionId?.let(byId::get) ?: return@mapNotNull null
-            if (payment.direction != Direction.CREDIT || payment.currency != "RWF" || payment.conversionId != usdt.id) return@mapNotNull null
-            UsdtSale(payment.id, usdt.id, payment.wallet, payment.amountMinor, usdt.amountMinor, usdt.at)
-        }.sortedByDescending { it.at }
+            if (usdt.wallet != Wallet.BINANCE || usdt.direction != direction || usdt.amountMinor <= 0) return@mapNotNull null
+            val all = payments[usdt.id]?.sortedWith(compareBy<Txn> { it.at }.thenBy { it.id }) ?: return@mapNotNull null
+            val main = all.firstOrNull { it.id == usdt.conversionId } ?: return@mapNotNull null
+            make(usdt, main, all)
+        }
     }
 
     /**

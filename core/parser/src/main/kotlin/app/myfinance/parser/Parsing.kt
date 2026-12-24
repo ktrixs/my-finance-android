@@ -23,7 +23,8 @@ class ParserEngine(private val parsers: List<MessageParser>) {
             ?: ParseResult.Ignored(IgnoreReason.NOT_SUPPORTED_PROVIDER)
 
     companion object {
-        fun default(): ParserEngine = ParserEngine(listOf(MomoSmsParser(), ImBankEmailParser()))
+        /** MoKash goes before MoMo, which claims every message about RWF. */
+        fun default(): ParserEngine = ParserEngine(listOf(MokashSmsParser(), MomoSmsParser(), ImBankEmailParser()))
     }
 }
 

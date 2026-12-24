@@ -26,7 +26,7 @@ class PeopleAndGuessesTest {
         txn(day(n), amount, Template.MOMO_RECEIVED, from, direction = Direction.CREDIT)
     private fun imbank(n: Int, amount: Long, name: String, direction: Direction = Direction.DEBIT) = txn(
         day(n), amount, Template.IMBANK_EMAIL_ALERT, name, direction = direction, wallet = Wallet.IM_BANK,
-        source = SourceChannel.EMAIL, description = if (direction == Direction.DEBIT) "MB EKASH TO $name PFZ" else "EKASH 32602282630 FROM $name",
+        source = SourceChannel.EMAIL, description = if (direction == Direction.DEBIT) "MB EKASH TO $name PFZ" else "EKASH 32600000630 FROM $name",
     )
 
     @ParameterizedTest(name = "{0} = {1}")

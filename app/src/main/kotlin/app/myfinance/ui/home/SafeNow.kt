@@ -46,17 +46,19 @@ object SafeNow {
         recurring: List<RecurringPayment>,
         gone: Long,
     ): SafeToSpend? {
-        // Spendable money is MoMo and I&M less what the overdraft owes; Binance is savings.
-        val accounts = MoneyTotal.stated(summaries).ifEmpty { return null }
+        // Spendable money is MoMo and I&M less what the overdraft owes; Binance and MoKash are savings.
+        val accounts = MoneyTotal.stated(summaries, MoneyTotal.SPENDABLE).ifEmpty { return null }
+        val salary = SalaryPlanner.findSalary(all, today, CURRENCY)
         return SafeToSpendCalculator.compute(
             availableMinor = accounts.sumOf { it.balanceMinor!! } - MoneyTotal.of(summaries, ledger.overdraft, binance = null).owedMinor - gone,
             all = all,
             planned = planned,
             recurring = recurring,
-            salary = SalaryPlanner.findSalary(all, today, CURRENCY),
+            salary = salary,
             monthlySaveMinor = plan.salaryMinor?.let { SalaryPlanner.saving(it, plan.savePercent) } ?: 0L,
             today = today,
             currency = CURRENCY,
+            nextPayday = plan.payday(salary, today),
         )
     }
 }

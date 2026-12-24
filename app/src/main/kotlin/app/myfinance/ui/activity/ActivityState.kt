@@ -18,6 +18,7 @@ enum class WalletFilter(val label: String, val types: Set<Wallet>?) {
     ALL("All accounts", null),
     MOMO("MoMo", setOf(Wallet.MOMO, Wallet.MOMO_ADVANCE)),
     IM_BANK("I&M Bank", setOf(Wallet.IM_BANK)),
+    MOKASH("MoKash", setOf(Wallet.MOKASH)),
     BINANCE("Binance", setOf(Wallet.BINANCE)),
 }
 
@@ -68,7 +69,9 @@ object ActivityStateBuilder {
             days = groupByDay(rows, today),
             count = rows.size,
             outMinor = rwf.sumOf { it.spendingMinor() }.coerceAtLeast(0),
-            inMinor = rwf.filter { it.categorized.category.type == CategoryType.INCOME }.sumOf { it.entity.amountMinor },
+            inMinor = rwf.filter { it.categorized.category.type == CategoryType.INCOME }
+                .sumOf { if (it.entity.direction == Direction.CREDIT) it.entity.amountMinor else -it.entity.amountMinor }
+                .coerceAtLeast(0),
             binanceShown = Wallet.BINANCE in shownTypes,
         )
     }

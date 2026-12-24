@@ -43,7 +43,7 @@ object CsvExport {
             text(TxText.kind(row)),
             text(row.planned?.name),
             number(amount),
-            number(Money.fromMinor(e.feeMinor, e.currency)),
+            number(Money.fromMinor(row.feeMinor, e.currency)),
             text(e.currency),
             e.balanceAfterMinor?.let { number(Money.fromMinor(it, e.currency)) }.orEmpty(),
             text(e.counterparty?.let(Names::display)),

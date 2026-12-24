@@ -3,11 +3,11 @@ package app.myfinance.ingest
 import java.util.Locale
 
 /**
- * Decides which notifications can carry a MoMo alert and pulls their text out. Kept free of
+ * Decides which notifications can carry an alert from MoMo or MoKash and pulls their text out. Kept free of
  * Android types so it can be tested on the JVM; [MomoNotificationListener] feeds it.
  */
 object NotificationText {
-    /** SMS apps whose notifications show the MoMo SMS. The phone's default SMS app is always accepted too. */
+    /** SMS apps whose notifications show MoMo's SMS. The phone's default SMS app is always accepted too. */
     val SMS_APP_PACKAGES = setOf(
         "com.google.android.apps.messaging", // Google Messages
         "com.samsung.android.messaging", // Samsung Messages
@@ -25,16 +25,25 @@ object NotificationText {
     fun isSmsApp(packageName: String, defaultSmsPackage: String?): Boolean =
         packageName == defaultSmsPackage || packageName in SMS_APP_PACKAGES
 
+    /** The savings account inside MoMo writes under its own name. */
+    private val MOKASH_SENDER = Regex("""^\s*mo-?kash\s*$""", RegexOption.IGNORE_CASE)
+
     /** True for the conversation MoMo writes in ("M-Money"), not for MTN's promotions or people. */
     fun isMomoSender(name: String?): Boolean = name != null && MOMO_SENDER.matches(name.trim())
+
+    /** True for the conversation MoKash writes in. */
+    fun isMokashSender(name: String?): Boolean = name != null && MOKASH_SENDER.matches(name.trim())
+
+    /** Whose messages the app reads: MoMo's and MoKash's, and nobody else's. */
+    fun isReadSender(name: String?): Boolean = isMomoSender(name) || isMokashSender(name)
 
     /** One message as an SMS app's notification lists it. */
     data class Line(val sender: String?, val text: String, val timeMs: Long?)
 
     /**
-     * The MoMo messages a notification carries. Messaging-style notifications list each message with its
-     * sender; others carry one text, where the big text is the untruncated one. Only messages from the
-     * MoMo sender are returned, so chats with people never reach the parser.
+     * The messages from MoMo or MoKash a notification carries. Messaging-style notifications list each message
+     * with its sender; others carry one text, where the big text is the untruncated one. Only messages from
+     * those two are returned, so chats with people never reach the parser.
      */
     fun momoMessages(
         title: String?,
@@ -48,10 +57,10 @@ object NotificationText {
             val conversation = conversationTitle ?: title
             return lines.filter { line ->
                 val sender = line.sender ?: conversation
-                isMomoSender(sender) && line.text.isNotBlank()
+                isReadSender(sender) && line.text.isNotBlank()
             }.map { it.copy(sender = it.sender ?: conversation) }
         }
-        if (!isMomoSender(title)) return emptyList()
+        if (!isReadSender(title)) return emptyList()
         val body = bigText?.takeIf { it.isNotBlank() } ?: text?.takeIf { it.isNotBlank() } ?: return emptyList()
         return listOf(Line(title, body, null))
     }

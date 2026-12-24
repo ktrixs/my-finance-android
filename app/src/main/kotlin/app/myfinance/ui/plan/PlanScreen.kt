@@ -288,12 +288,14 @@ fun PlanContent(
                         "Essentials",
                         "Rent, food, transport, bills: they come first",
                         plan.lines.filter { it.group == PlanGroup.ESSENTIAL },
+                        shareLeftOver = plan.leftOverMinor > 0,
                         onOpenCategory,
                     )
                     PlanLinesCard(
                         "Flexible",
                         "Spending you choose: it shares what essentials leave",
                         plan.lines.filter { it.group == PlanGroup.FLEXIBLE },
+                        shareLeftOver = plan.fit == PlanFit.TRIMMED && plan.leftOverMinor > 0,
                         onOpenCategory,
                     )
                     Text(
@@ -520,14 +522,16 @@ private fun fitText(plan: SalaryPlan): String {
         PlanFit.TRIMMED -> {
             val flexibleUsual = roughMoneyText(plan.flexibleUsualMinor, "RWF")
             "You usually spend about $usual a month, $gap more than this. " +
-                (
-                    if (plan.flexibleMinor > 0) {
+                when {
+                    plan.flexibleMinor > 0 ->
                         "Essentials keep what they usually take, and flexible spending gets what's left: " +
                             "${moneyText(plan.flexibleMinor, "RWF")}, down from about $flexibleUsual."
-                    } else {
+                    plan.leftOverMinor > 0 ->
+                        "Essentials keep what they usually take. All flexible spending, usually about $flexibleUsual, " +
+                            "shares the ${moneyText(plan.leftOverMinor, "RWF")} left over."
+                    else ->
                         "Essentials keep what they usually take, which leaves nothing for flexible spending (usually about $flexibleUsual)."
-                    }
-                    ) +
+                } +
                 if (plan.flexibleMinor * 2 < plan.flexibleUsualMinor) " ${roomHelp(plan)}" else ""
         }
         PlanFit.TIGHT ->
@@ -555,7 +559,14 @@ private fun roomHelp(plan: SalaryPlan): String =
 private data class Segment(val name: String, val minor: Long, val color: Color)
 
 @Composable
-private fun PlanLinesCard(title: String, subtitle: String, lines: List<PlanLine>, onOpenCategory: (Category) -> Unit = {}) {
+private fun PlanLinesCard(
+    title: String,
+    subtitle: String,
+    lines: List<PlanLine>,
+    /** Whether a line without an amount of its own still has the left-over to draw on. */
+    shareLeftOver: Boolean,
+    onOpenCategory: (Category) -> Unit = {},
+) {
     if (lines.isEmpty()) return
     AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 16.dp)) {
         Column(Modifier.padding(horizontal = 20.dp)) {
@@ -589,9 +600,18 @@ private fun PlanLinesCard(title: String, subtitle: String, lines: List<PlanLine>
                     )
                 }
                 Spacer(Modifier.width(8.dp))
+                val fromLeftOver = shareLeftOver && line.planMinor == 0L
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(moneyText(line.planMinor, "RWF"), style = MaterialTheme.typography.titleSmall)
-                    if (cut >= 500) {
+                    if (fromLeftOver) {
+                        Text(
+                            "From the left over",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(moneyText(line.planMinor, "RWF"), style = MaterialTheme.typography.titleSmall)
+                    }
+                    if (cut >= 500 && !fromLeftOver) {
                         Text(
                             "${moneyText(cut, "RWF")} less",
                             style = MaterialTheme.typography.bodySmall,

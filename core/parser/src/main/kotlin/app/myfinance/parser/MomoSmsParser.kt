@@ -107,7 +107,7 @@ class MomoSmsParser : MessageParser {
     private fun received(body: String, ctx: ParserContext): ParsedTransaction? =
         RECEIVED.find(body)?.let { credit(Template.MOMO_RECEIVED, it, ctx) }
 
-    // 4. TransactionId: 32602282630 Your payment of 280000 RWF to JEAN MUGISHA at IMBANK with token
+    // 4. TransactionId: 32600000630 Your payment of 280000 RWF to JEAN MUGISHA at IMBANK with token
     //    and ET Id: SUCCESSFUL at 2026-12-14T08:46:32.415+02:00.Fee: 20 RWF. Balance 10585 RWF.
     //    The bank can take several words ("at EQUITY BANK", "at BANK OF KIGALI") or be left out, and
     //    ", Additional Fee: 20 RWF for SMS and USSD" can follow the fee; it is added to it.

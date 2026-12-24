@@ -22,7 +22,7 @@ import javax.inject.Singleton
 /** A wallet with the figure its card shows. */
 data class WalletSummary(
     val wallet: WalletEntity,
-    /** The balance the provider last stated (MoMo SMS, I&M alert). */
+    /** The balance the provider last stated (an SMS from MoMo or MoKash, an I&M alert). */
     val balanceMinor: Long?,
     val balanceAt: Long?,
     /** Money in minus money out, for Binance, whose entries are typed in by hand. */
@@ -71,7 +71,7 @@ class LedgerRepository @Inject constructor(
         val balanceBy = balances.associateBy { it.walletId }
         val overdraftBy = overdrafts.associateBy { it.walletId }
         val netBy = nets.associateBy { it.walletId }
-        wallets.filter { it.enabled }.map { wallet ->
+        wallets.filter { it.enabled }.sortedBy { ORDER.indexOf(it.type) }.map { wallet ->
             WalletSummary(
                 wallet = wallet,
                 balanceMinor = balanceBy[wallet.id]?.valueMinor,
@@ -143,4 +143,9 @@ class LedgerRepository @Inject constructor(
 
     /** Hides a transaction from lists and totals. It stays in the database, so the same alert is not saved again. */
     suspend fun remove(id: Long) = transactionDao.markVoid(id)
+
+    private companion object {
+        /** How accounts follow each other wherever they are listed: money to spend, then savings, then what is owed. */
+        val ORDER = listOf(Wallet.MOMO, Wallet.IM_BANK, Wallet.MOKASH, Wallet.BINANCE, Wallet.MOMO_ADVANCE)
+    }
 }
