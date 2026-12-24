@@ -151,6 +151,67 @@ object AppIcons {
         }
     }
 
+    val SimCard: ImageVector by lazy {
+        materialIcon(name = "Rounded.SimCard") {
+            materialPath(pathFillType = EvenOdd) {
+                moveTo(18.0f, 2.0f)
+                horizontalLineToRelative(-7.17f)
+                curveToRelative(-0.53f, 0.0f, -1.04f, 0.21f, -1.42f, 0.59f)
+                lineTo(4.6f, 7.42f)
+                curveToRelative(-0.37f, 0.37f, -0.6f, 0.88f, -0.6f, 1.4f)
+                verticalLineTo(20.0f)
+                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                horizontalLineToRelative(12.0f)
+                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                verticalLineTo(4.0f)
+                curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                close()
+                moveTo(8.0f, 19.0f)
+                curveToRelative(-0.55f, 0.0f, -1.0f, -0.45f, -1.0f, -1.0f)
+                reflectiveCurveToRelative(0.45f, -1.0f, 1.0f, -1.0f)
+                reflectiveCurveToRelative(1.0f, 0.45f, 1.0f, 1.0f)
+                reflectiveCurveToRelative(-0.45f, 1.0f, -1.0f, 1.0f)
+                close()
+                moveTo(16.0f, 19.0f)
+                curveToRelative(-0.55f, 0.0f, -1.0f, -0.45f, -1.0f, -1.0f)
+                reflectiveCurveToRelative(0.45f, -1.0f, 1.0f, -1.0f)
+                reflectiveCurveToRelative(1.0f, 0.45f, 1.0f, 1.0f)
+                reflectiveCurveToRelative(-0.45f, 1.0f, -1.0f, 1.0f)
+                close()
+                moveTo(8.0f, 15.0f)
+                curveToRelative(-0.55f, 0.0f, -1.0f, -0.45f, -1.0f, -1.0f)
+                verticalLineToRelative(-2.0f)
+                curveToRelative(0.0f, -0.55f, 0.45f, -1.0f, 1.0f, -1.0f)
+                reflectiveCurveToRelative(1.0f, 0.45f, 1.0f, 1.0f)
+                verticalLineToRelative(2.0f)
+                curveToRelative(0.0f, 0.55f, -0.45f, 1.0f, -1.0f, 1.0f)
+                close()
+                moveTo(12.0f, 19.0f)
+                curveToRelative(-0.55f, 0.0f, -1.0f, -0.45f, -1.0f, -1.0f)
+                verticalLineToRelative(-2.0f)
+                curveToRelative(0.0f, -0.55f, 0.45f, -1.0f, 1.0f, -1.0f)
+                reflectiveCurveToRelative(1.0f, 0.45f, 1.0f, 1.0f)
+                verticalLineToRelative(2.0f)
+                curveToRelative(0.0f, 0.55f, -0.45f, 1.0f, -1.0f, 1.0f)
+                close()
+                moveTo(12.0f, 13.0f)
+                curveToRelative(-0.55f, 0.0f, -1.0f, -0.45f, -1.0f, -1.0f)
+                reflectiveCurveToRelative(0.45f, -1.0f, 1.0f, -1.0f)
+                reflectiveCurveToRelative(1.0f, 0.45f, 1.0f, 1.0f)
+                reflectiveCurveToRelative(-0.45f, 1.0f, -1.0f, 1.0f)
+                close()
+                moveTo(16.0f, 15.0f)
+                curveToRelative(-0.55f, 0.0f, -1.0f, -0.45f, -1.0f, -1.0f)
+                verticalLineToRelative(-2.0f)
+                curveToRelative(0.0f, -0.55f, 0.45f, -1.0f, 1.0f, -1.0f)
+                reflectiveCurveToRelative(1.0f, 0.45f, 1.0f, 1.0f)
+                verticalLineToRelative(2.0f)
+                curveToRelative(0.0f, 0.55f, -0.45f, 1.0f, -1.0f, 1.0f)
+                close()
+            }
+        }
+    }
+
     val Smartphone: ImageVector by lazy {
         materialIcon(name = "Rounded.Smartphone") {
             materialPath {

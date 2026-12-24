@@ -14,6 +14,17 @@ import app.myfinance.pay.NewPayment
 import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.PhoneNumbers
+import app.myfinance.pay.SimCard
+
+/** The SIM card a code went out on, in a phone where it could have been another. */
+@Immutable
+data class SimUsed(
+    val card: SimCard,
+    /** The other one, as long as it wasn't tried for this payment. */
+    val other: SimCard?,
+    /** MoMo's messages come in on [card], so MoMo is on it. */
+    val sure: Boolean,
+)
 
 /** A payment whose code the app opened, or is about to, and what MoMo's message said about it. */
 @Immutable
@@ -41,7 +52,7 @@ data class StartedUi(
     val code: String get() = MtnCodes.code(route, digits, amountMinor, filledIn)
 
     /** With less filled in, for when MTN refuses [code]; null when that is as sure as it gets. */
-    val surer: FilledIn? get() = filledIn.less.takeIf { filledIn > CodeWay.sure(route) }
+    val surer: FilledIn? get() = CodeWay.surer(route, filledIn)
 
     /** What MoMo's message says about it. */
     @Immutable
@@ -82,18 +93,18 @@ data class StartedUi(
                     balanceMinor = row?.entity?.balanceAfterMinor,
                     name = row?.entity?.counterparty?.let { KnownPayee(payment.route.to, null, momoName = it).name },
                     category = row?.categorized?.category,
-                    less = less(payment.id, filledIn, way),
+                    less = less(filledIn, way),
                 )
             }
             val payee = KnownPayee(payment.route.to, payment.digits, payment.name, payment.momoName ?: row?.entity?.counterparty)
             return build(payment.id, payment.status, payment.route, payee, payment.amountMinor, filledIn, payment.startedAt, paid)
         }
 
-        /** Only what just worked says anything about going one step further. */
-        private fun less(payment: Long, filledIn: FilledIn, way: CodeWay): LessToType? = when {
+        /** Offered after a payment that went the way such payments go now. */
+        private fun less(filledIn: FilledIn, way: CodeWay): LessToType? = when {
             way.trial == CodeWay.NOT_USED -> LessToType(way.filledIn, chosen = true)
             way.filledIn != filledIn -> null
-            else -> way.nextAfter(payment)?.let { LessToType(it, chosen = false) }
+            else -> way.more?.let { LessToType(it, chosen = false) }
         }
 
         private fun build(

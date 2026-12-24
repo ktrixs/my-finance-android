@@ -45,7 +45,8 @@ object MtnCodes {
         require(amount in 1..MOST) { "Not an amount to pay" }
         val start = start(route)
         return when (filledIn) {
-            FilledIn.NOTHING -> "$start#"
+            FilledIn.NOTHING -> "*182#"
+            FilledIn.KIND -> "$start#"
             FilledIn.PAYEE -> "$start*$to#"
             FilledIn.ALL -> "$start*$to*$amount#"
         }

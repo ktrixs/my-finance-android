@@ -10,11 +10,11 @@ class MtnCodesTest {
     private fun codes(route: PayRoute, to: String, amount: Long) = FilledIn.entries.map { MtnCodes.code(route, to, amount, it) }
 
     @Test
-    fun `writes the codes for each kind of payment, from MTN's own menu to all of it filled in`() {
-        assertEquals(listOf("*182*1*1#", "*182*1*1*0780000001#", "*182*1*1*0780000001*5000#"), codes(PayRoute.MOMO_NUMBER, "0780000001", 5_000))
-        assertEquals(listOf("*182*1*2#", "*182*1*2*0730000001#", "*182*1*2*0730000001*5000#"), codes(PayRoute.EKASH_NUMBER, "0730000001", 5_000))
-        assertEquals(listOf("*182*1*2#", "*182*1*2*12345678002#", "*182*1*2*12345678002*50000#"), codes(PayRoute.EKASH_ACCOUNT, "12345678002", 50_000))
-        assertEquals(listOf("*182*8*1#", "*182*8*1*05234#", "*182*8*1*05234*1200#"), codes(PayRoute.MOMO_PAY, "05234", 1_200))
+    fun `writes the codes for each kind of payment, from MTN's whole menu to all of it filled in`() {
+        assertEquals(listOf("*182#", "*182*1*1#", "*182*1*1*0780000001#", "*182*1*1*0780000001*5000#"), codes(PayRoute.MOMO_NUMBER, "0780000001", 5_000))
+        assertEquals(listOf("*182#", "*182*1*2#", "*182*1*2*0730000001#", "*182*1*2*0730000001*5000#"), codes(PayRoute.EKASH_NUMBER, "0730000001", 5_000))
+        assertEquals(listOf("*182#", "*182*1*2#", "*182*1*2*12345678002#", "*182*1*2*12345678002*50000#"), codes(PayRoute.EKASH_ACCOUNT, "12345678002", 50_000))
+        assertEquals(listOf("*182#", "*182*8*1#", "*182*8*1*05234#", "*182*8*1*05234*1200#"), codes(PayRoute.MOMO_PAY, "05234", 1_200))
     }
 
     @Test

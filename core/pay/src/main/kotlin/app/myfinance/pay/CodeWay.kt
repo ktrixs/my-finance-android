@@ -1,54 +1,66 @@
 package app.myfinance.pay
 
-/** How much of a payment its code tells MTN. Whatever is left out, MTN's window asks for. */
+/** How much of a payment its code tells MTN. Whatever is left out is yours to choose or type in MTN's window. */
 enum class FilledIn {
-    /** Nothing: MTN's own menu, which asks who gets it, how much and for your PIN. */
+    /** Nothing: MTN's whole menu, where you first choose what to do. */
     NOTHING,
 
-    /** Who gets it: MTN asks how much and for your PIN. */
+    /** What kind of payment it is: MTN asks who gets it, how much and for your PIN. */
+    KIND,
+
+    /** Who gets it too: MTN asks how much and for your PIN. */
     PAYEE,
 
     /** Who gets it and how much: MTN only asks for your PIN. */
     ALL;
 
     val less: FilledIn get() = entries[(ordinal - 1).coerceAtLeast(0)]
-    val more: FilledIn get() = entries[(ordinal + 1).coerceAtMost(entries.lastIndex)]
 }
 
 /**
  * How much the app fills in for the payments of one route.
  *
- * MTN doesn't take every code. Its refusal names no reason, and it comes in a window that this app can't read. So a
- * route starts with the code MTN itself tells people to dial ([sure]), and fills in more only when you ask for it, on
- * [trial]: it stays that way once MoMo says that such a payment went through, and otherwise the next one goes the way
- * that worked before.
+ * It starts with everything, so that only the PIN is left to type. MTN may refuse a code one day: its menus change, or
+ * are out of order. Its refusal names no reason, and it comes in a window that this app can't read. So it is for you to
+ * say, and then the app goes back to a code that MTN itself tells people to dial ([sure]). Once a payment went through
+ * that way, more can be filled in again on [trial]: it stays if MoMo says that such a payment went through, and
+ * otherwise the next one goes the way that worked before.
  */
 data class CodeWay(
-    val filledIn: FilledIn,
-    /** The most that is worth a try; MTN refused what is beyond it. */
+    /** What MTN takes, as far as anyone can tell. */
+    val works: FilledIn,
+    /** The most that is worth a try. */
     val most: FilledIn,
-    /** The payment that was the first to have this much filled in, or [NOT_USED]; null once it is known to work. */
+    /** The payment that was the first to have [most] filled in, or [NOT_USED]; null when nothing is being tried out. */
     val trial: Long? = null,
 ) {
-    /** What the app could fill in next time, now that [payment] went through this way; null when that is all. */
-    fun nextAfter(payment: Long): FilledIn? = filledIn.more.takeIf { (trial == null || trial == payment) && filledIn < most }
+    /** How much the next payment has filled in. */
+    val filledIn: FilledIn get() = if (trial == null) works else most
+
+    /** What the app can fill in from now on, to save you typing; null when this is all, or already being tried out. */
+    val more: FilledIn? get() = most.takeIf { trial == null && most > works }
 
     /** You want to type less: from the next payment on, [more] is filled in. */
-    fun trying(more: FilledIn): CodeWay = if (more > filledIn && more <= most) CodeWay(more, most, NOT_USED) else this
+    fun trying(): CodeWay = if (more == null) this else copy(trial = NOT_USED)
 
     /** You would rather go on like this. */
-    fun enough(): CodeWay = copy(most = filledIn)
+    fun enough(): CodeWay = CodeWay(works, works)
 
     /** [payment] is about to be opened this way. */
     fun usedFor(payment: Long): CodeWay = if (trial == NOT_USED) copy(trial = payment) else this
 
     /** How the payment on [trial] ended. Not knowing counts as no, so that the next one isn't refused as well. */
-    fun tried(wentThrough: Boolean): CodeWay = if (wentThrough) copy(trial = null) else copy(filledIn = filledIn.less, trial = null)
+    fun tried(wentThrough: Boolean): CodeWay = if (wentThrough) CodeWay(most, most) else copy(trial = null)
 
-    /** MTN refused a code that had [what] filled in: nothing goes that way anymore. */
-    fun refused(what: FilledIn): CodeWay = if (filledIn < what) this else CodeWay(what.less, what.less)
+    /**
+     * MTN refused a code with [what] filled in, and one with [instead] is opened. Something that was only a try isn't
+     * tried again, though a little less may be. Something that worked until now may only be out of order, so that can
+     * be tried again once a payment went through without it.
+     */
+    fun refused(what: FilledIn, instead: FilledIn): CodeWay =
+        if (what > works) CodeWay(works, maxOf(works, what.less)) else CodeWay(instead, most)
 
-    fun format(): String = listOfNotNull(filledIn, most, trial).joinToString(",")
+    fun format(): String = listOfNotNull(works, most, trial).joinToString(",")
 
     companion object {
         /** On trial, with no payment opened yet. */
@@ -58,20 +70,24 @@ data class CodeWay(
          * As much as can be filled in without a doubt. "Dial *182*8*1*CODE# and follow the prompts", says MTN about
          * shops; for sending money, MTN and Airtel only ever name the menus.
          */
-        fun sure(route: PayRoute): FilledIn = if (route == PayRoute.MOMO_PAY) FilledIn.PAYEE else FilledIn.NOTHING
+        fun sure(route: PayRoute): FilledIn = if (route == PayRoute.MOMO_PAY) FilledIn.PAYEE else FilledIn.KIND
 
-        /**
-         * How a route starts out. For an MTN number a code with everything in it isn't worth a try: MTN refused it at
-         * once on the first line it was used on (December 2026), and took the same payment by its menu.
-         */
-        fun startOf(route: PayRoute) = CodeWay(sure(route), if (route == PayRoute.MOMO_NUMBER) FilledIn.PAYEE else FilledIn.ALL)
+        /** What to open when MTN refuses a code with [refused] filled in; null when nothing is surer than that. */
+        fun surer(route: PayRoute, refused: FilledIn): FilledIn? = when {
+            refused > sure(route) -> sure(route)
+            refused > FilledIn.NOTHING -> FilledIn.NOTHING
+            else -> null
+        }
+
+        /** How every route starts out. */
+        val START = CodeWay(FilledIn.ALL, FilledIn.ALL)
 
         /** Reads what [format] wrote; null when it isn't that. */
         fun parse(text: String): CodeWay? {
             val parts = text.split(',')
-            val filledIn = named(parts[0]) ?: return null
+            val works = named(parts[0]) ?: return null
             val most = parts.getOrNull(1)?.let(::named) ?: return null
-            return CodeWay(filledIn, most, parts.getOrNull(2)?.toLongOrNull())
+            return CodeWay(works, most, parts.getOrNull(2)?.toLongOrNull())
         }
 
         private fun named(name: String): FilledIn? = FilledIn.entries.firstOrNull { it.name == name }

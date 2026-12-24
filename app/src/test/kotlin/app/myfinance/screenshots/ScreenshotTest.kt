@@ -81,10 +81,12 @@ import app.myfinance.data.BinanceStateBuilder
 import app.myfinance.data.db.PaymentStatus
 import app.myfinance.pay.FilledIn
 import app.myfinance.pay.KnownPayee
+import app.myfinance.pay.MomoSim
 import app.myfinance.pay.Opened
 import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.Sim
+import app.myfinance.pay.SimCard
 import app.myfinance.ui.binance.AddBinanceContent
 import app.myfinance.ui.binance.AddBinanceUiState
 import app.myfinance.ui.binance.BalanceFields
@@ -116,6 +118,7 @@ import app.myfinance.ui.pay.PayForm
 import app.myfinance.ui.pay.PayUi
 import app.myfinance.ui.pay.ReadyContent
 import app.myfinance.ui.pay.ReadyUi
+import app.myfinance.ui.pay.SimUsed
 import app.myfinance.ui.pay.StartedContent
 import app.myfinance.ui.pay.StartedUi
 import app.myfinance.ui.plan.PlanBasis
@@ -647,9 +650,13 @@ class ScreenshotTest {
 
     private fun aline() = data.payData().people.first { it.digits == "0780000001" }
 
+    /** Two SIM cards, both MTN's, with MoMo on the second. */
+    private val sims = listOf(SimCard(id = 3, slot = 1, name = "Work", mtn = true), SimCard(id = 7, slot = 2, name = "MTN Rwandacell", mtn = true))
+    private val knownSim = MomoSim.among(sims, chosen = null, messages = 7)
+
     @Composable
-    private fun Paying(form: PayForm, payData: PayData = data.payData(), sim: Sim = Sim.FINE) =
-        PayContent(form, PayUi.build(form, payData, payAt), sim = sim, today = data.today, zone = data.offset)
+    private fun Paying(form: PayForm, payData: PayData = data.payData(), sim: Sim = Sim.FINE, momoSim: MomoSim = MomoSim()) =
+        PayContent(form, PayUi.build(form, payData, payAt, momoSim), sim = sim, today = data.today, zone = data.offset)
 
     @Test fun pay() = shoot("16-pay") { Paying(PayForm()) }
 
@@ -681,13 +688,30 @@ class ScreenshotTest {
 
     @Test fun payMyBank() = shoot("16-pay-bank") { Paying(PayForm(PayeeKind.BANK, amountText = "50000")) }
 
+    @Test fun payFromOneOfTwoSims() = shoot("16-pay-two-sims") { Paying(PayForm(picked = aline(), amountText = "5000"), momoSim = knownSim) }
+
+    @Test fun payFromOneOfTwoSimsDark() =
+        shoot("16-pay-two-sims-dark", dark = true) { Paying(PayForm(picked = aline(), amountText = "5000"), momoSim = knownSim) }
+
+    /** Both SIM cards are MTN's and the app can't see MoMo's messages: only the owner knows which one MoMo is on. */
+    @Test fun payWhichSim() = shoot("16-pay-which-sim") { Paying(PayForm(), momoSim = MomoSim.among(sims, null, null)) }
+
+    @Test fun payWhichSimDark() = shoot("16-pay-which-sim-dark", dark = true) { Paying(PayForm(), momoSim = MomoSim.among(sims, null, null)) }
+
+    @Test fun payChangingSim() {
+        still("16-pay-change-sim") { Paying(PayForm(), momoSim = knownSim) }
+        compose.onNodeWithText("Change").performClick()
+        compose.onNodeWithText("MoMo's messages come in here").assertIsDisplayed()
+        save("16-pay-change-sim", picture())
+    }
+
     @Test fun payMyBankFirst() = shoot("16-pay-bank-first") { Paying(PayForm(PayeeKind.BANK), data.payData(saved = emptyList())) }
 
     private fun startedPayment(
         status: PaymentStatus = PaymentStatus.WAITING,
         paid: StartedUi.Paid? = null,
         minutesAgo: Int = 0,
-        filledIn: FilledIn = FilledIn.NOTHING,
+        filledIn: FilledIn = FilledIn.ALL,
     ) = StartedUi(
         id = 1, status = status, route = PayRoute.MOMO_NUMBER, name = "Aline", to = "0780 000 001", nameAtMtn = "Aline Uwase", amountMinor = 5_000,
         digits = "0780000001", filledIn = filledIn, startedAt = System.currentTimeMillis() - minutesAgo * 60_000L, paid = paid,
@@ -695,41 +719,53 @@ class ScreenshotTest {
 
     private val paidInFull = StartedUi.Paid(
         txId = 1, amountMinor = 5_000, feeMinor = 100, balanceMinor = 597_200, name = "Aline Uwase", category = Categories.SENT_PEOPLE,
-        less = StartedUi.LessToType(FilledIn.PAYEE, chosen = false),
     )
 
-    /** What there is to read before MTN's window opens, all of it in sight on a small phone. */
+    /** Before the first payment, with a reason for what Android is about to ask. */
     @Test fun payReady() {
-        still("16-pay-ready") { ReadyContent(ReadyUi(startedPayment(), asksForCalls = false)) }
+        still("16-pay-ready") { ReadyContent(ReadyUi(startedPayment(), asksForCalls = true, severalSims = true)) }
         compose.onNodeWithText("Type your MoMo PIN there").assertIsDisplayed()
     }
 
-    @Test fun payReadyDark() = still("16-pay-ready-dark", dark = true) { ReadyContent(ReadyUi(startedPayment(), asksForCalls = false)) }
+    @Test fun payReadyDark() =
+        still("16-pay-ready-dark", dark = true) { ReadyContent(ReadyUi(startedPayment(), asksForCalls = true, severalSims = true)) }
 
-    @Test fun payReadyAsking() = still("16-pay-ready-asking") {
-        val shop = startedPayment(filledIn = FilledIn.PAYEE).copy(
-            route = PayRoute.MOMO_PAY, name = "Hillview Market", to = "052341", nameAtMtn = "Hillview Market", digits = "052341", amountMinor = 18_400,
-        )
-        ReadyContent(ReadyUi(shop, asksForCalls = true))
+    /** The first time by MTN's menu: all there is to paste and type there is in sight on a small phone. */
+    @Test fun payReadyForMenu() {
+        still("16-pay-ready-menu") { ReadyContent(ReadyUi(startedPayment(filledIn = FilledIn.KIND), asksForCalls = false)) }
+        compose.onNodeWithText("Type your MoMo PIN there").assertIsDisplayed()
     }
 
+    /** Only the PIN is left to type. MTN may refuse the code, and the way out is in sight below its window. */
     @Test fun payWaiting() {
         still("16-pay-waiting") { StartedContent(startedPayment(), Opened.DIALLED) }
         compose.onNodeWithText("Type your MoMo PIN there").assertIsDisplayed()
-        compose.onNodeWithText("Open the menu again").assertIsDisplayed()
+        compose.onNodeWithText("Open MTN's menu").assertIsDisplayed()
+        compose.onNodeWithText("Open the code again").assertIsDisplayed()
     }
 
     @Test fun payWaitingDark() = still("16-pay-waiting-dark", dark = true) { StartedContent(startedPayment(), Opened.DIALLED) }
 
-    /** Less to type, which MTN may refuse: the way back is in sight below its window. */
-    @Test fun payTryingLess() {
-        still("16-pay-trying-less") { StartedContent(startedPayment(filledIn = FilledIn.PAYEE), Opened.DIALLED) }
-        compose.onNodeWithText("Open MTN's menu").assertIsDisplayed()
+    /** It went out on the SIM card you chose, and MoMo's messages don't say that it is the right one. */
+    private val chosenSim = SimUsed(sims[0], other = sims[1], sure = false)
+
+    @Test fun payOnOtherSim() {
+        still("16-pay-other-sim") { StartedContent(startedPayment(), Opened.DIALLED, chosenSim, severalSims = true) }
+        compose.onNodeWithText("Use SIM 2 instead").assertIsDisplayed()
     }
 
-    @Test fun payTryingLessDark() = still("16-pay-trying-less-dark", dark = true) {
-        StartedContent(startedPayment(filledIn = FilledIn.PAYEE), Opened.DIALLED)
+    @Test fun payOnOtherSimDark() =
+        still("16-pay-other-sim-dark", dark = true) { StartedContent(startedPayment(), Opened.DIALLED, chosenSim, severalSims = true) }
+
+    @Test fun payByMenu() {
+        still("16-pay-menu") { StartedContent(startedPayment(filledIn = FilledIn.KIND), Opened.DIALLED) }
+        compose.onNodeWithText("Type your MoMo PIN there").assertIsDisplayed()
+        compose.onNodeWithText("Open the menu again").assertIsDisplayed()
     }
+
+    @Test fun payByMenuDark() = still("16-pay-menu-dark", dark = true) { StartedContent(startedPayment(filledIn = FilledIn.KIND), Opened.DIALLED) }
+
+    @Test fun payByWholeMenu() = still("16-pay-whole-menu") { StartedContent(startedPayment(filledIn = FilledIn.NOTHING), Opened.DIALLED) }
 
     /** No message for minutes: what may have happened is in sight, instead of steps that are over. */
     @Test fun payLate() {
@@ -741,23 +777,29 @@ class ScreenshotTest {
 
     /** A code for another phone has to stay readable, however long it takes. */
     @Test fun payNowhereLate() {
-        still("16-pay-nowhere") { StartedContent(startedPayment(minutesAgo = 3, filledIn = FilledIn.PAYEE), Opened.NOWHERE) }
-        compose.onNodeWithText("*182*1*1*0780000001#").assertIsDisplayed()
+        still("16-pay-nowhere") { StartedContent(startedPayment(minutesAgo = 3), Opened.NOWHERE) }
+        compose.onNodeWithText("*182*1*1*0780000001*5000#").assertIsDisplayed()
         compose.onNodeWithText("Nothing from MoMo yet").assertDoesNotExist()
         compose.onNodeWithText("Open MTN's menu").assertDoesNotExist()
     }
 
     @Test fun payInDialer() = still("16-pay-in-dialer") {
-        StartedContent(startedPayment(), Opened.IN_DIALER, momoReadable = false, opensByItself = false)
+        StartedContent(startedPayment(), Opened.IN_DIALER, severalSims = true, momoReadable = false, opensByItself = false)
     }
 
     @Test fun payPaid() = shoot("16-pay-paid") { StartedContent(startedPayment(PaymentStatus.PAID, paidInFull)) }
 
     @Test fun payPaidDark() = shoot("16-pay-paid-dark", dark = true) { StartedContent(startedPayment(PaymentStatus.PAID, paidInFull)) }
 
+    @Test fun payPaidByMenu() = shoot("16-pay-paid-by-menu") {
+        val less = StartedUi.LessToType(FilledIn.ALL, chosen = false)
+        StartedContent(startedPayment(PaymentStatus.PAID, paidInFull.copy(less = less), filledIn = FilledIn.KIND))
+    }
+
     /** Ten times as much was typed in MTN's window, and less typing was chosen for the next time. */
     @Test fun payPaidOtherAmount() = shoot("16-pay-paid-other-amount") {
-        StartedContent(startedPayment(PaymentStatus.PAID, paidInFull.copy(amountMinor = 50_000, less = StartedUi.LessToType(FilledIn.PAYEE, chosen = true))))
+        val less = StartedUi.LessToType(FilledIn.ALL, chosen = true)
+        StartedContent(startedPayment(PaymentStatus.PAID, paidInFull.copy(amountMinor = 50_000, less = less), filledIn = FilledIn.KIND))
     }
 
     @Test fun payFailed() = still("16-pay-failed") { StartedContent(startedPayment(PaymentStatus.FAILED)) }

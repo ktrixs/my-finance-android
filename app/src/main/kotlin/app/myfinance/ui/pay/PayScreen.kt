@@ -1,6 +1,7 @@
 package app.myfinance.ui.pay
 
 import android.Manifest.permission.CALL_PHONE
+import android.Manifest.permission.READ_PHONE_STATE
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
@@ -94,10 +95,12 @@ import app.myfinance.parser.Direction
 import app.myfinance.pay.AfterPayment
 import app.myfinance.pay.BankAccounts
 import app.myfinance.pay.KnownPayee
+import app.myfinance.pay.MomoSim
 import app.myfinance.pay.Network
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.PhoneNumbers
 import app.myfinance.pay.Sim
+import app.myfinance.pay.SimCard
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingColumn
@@ -128,6 +131,7 @@ import kotlinx.coroutines.withContext
 /** What the parts of the form do. Every action defaults to doing nothing, for previews and screenshots. */
 data class PayActions(
     val onBack: () -> Unit = {},
+    val onSim: (SimCard) -> Unit = {},
     val onKind: (PayeeKind) -> Unit = {},
     val onQuery: (String) -> Unit = {},
     val onContacts: () -> Unit = {},
@@ -150,6 +154,7 @@ data class PayActions(
 fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSettings: () -> Unit, viewModel: PayViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val started by viewModel.started.collectAsStateWithLifecycle()
+    val simUsed by viewModel.simUsed.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
@@ -161,6 +166,7 @@ fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSetti
     var opensByItself by remember { mutableStateOf(viewModel.missingPermissions.isEmpty()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         sim = viewModel.sim
+        viewModel.lookAtSims()
         readable = momoReadable()
         opensByItself = viewModel.missingPermissions.isEmpty()
     }
@@ -170,6 +176,7 @@ fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSetti
     }
     // Allowed or not, the payment goes on: without the permission the code opens in the dialer.
     val askThenPay = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { viewModel.pay() }
+    val askForSims = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { viewModel.payOrExplain() }
     val askAgain = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         opensByItself = viewModel.missingPermissions.isEmpty()
         // Android no longer asks once you said no twice: only its own settings can change it then.
@@ -189,12 +196,15 @@ fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSetti
             is PayPage.Started -> StartedContent(
                 shown.payment,
                 opened = viewModel.opened,
+                sim = simUsed,
+                severalSims = viewModel.severalSims,
                 momoReadable = readable,
                 opensByItself = opensByItself,
                 actions = StartedActions(
                     onBack = onBack,
                     onOpenAgain = viewModel::openAgain,
                     onOpenSurer = viewModel::openSurer,
+                    onOpenOnOtherSim = viewModel::openOnOtherSim,
                     onNotPaid = viewModel::notPaid,
                     onTypeLess = viewModel::typeLess,
                     onOpenTransaction = onOpenTransaction,
@@ -219,6 +229,7 @@ fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSetti
                 state,
                 PayActions(
                     onBack = onBack,
+                    onSim = viewModel::chooseSim,
                     onKind = viewModel::setKind,
                     onQuery = viewModel::setQuery,
                     onContacts = {
@@ -242,7 +253,9 @@ fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSetti
                     onNote = viewModel::setNote,
                     onPay = {
                         focus.clearFocus()
-                        viewModel.payOrExplain()
+                        // Calls are allowed, but not yet a look at the SIM cards: a second one came later. To Android both are
+                        // one permission, so it says yes without asking you again.
+                        if (viewModel.missingPermissions == listOf(READ_PHONE_STATE)) askForSims.launch(READ_PHONE_STATE) else viewModel.payOrExplain()
                     },
                 ),
                 sim = sim,
@@ -299,8 +312,9 @@ fun PayContent(
             when (sim) {
                 Sim.FINE -> Unit
                 Sim.MISSING -> SimNotice("No SIM card is ready", "MTN's codes need your MTN SIM in this phone, and flight mode off.")
-                Sim.OTHER -> SimNotice("This SIM isn't MTN Rwanda's", "These codes only work on an MTN Rwanda line with MoMo.")
+                Sim.OTHER -> SimNotice("This phone has no MTN Rwanda SIM", "These codes only work on an MTN Rwanda line with MoMo.")
             }
+            if (state.sim.cards.size > 1) SimChoice(state.sim, actions.onSim)
             if (form.kind == PayeeKind.BANK) {
                 AccountsCard(form, state, actions, onForget = { forgetting = it })
             } else {
@@ -367,6 +381,49 @@ private fun SimNotice(title: String, text: String) {
         Column {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Which of the phone's SIM cards pays: one line with a way to change it, or a question when only you can tell. */
+@Composable
+private fun SimChoice(sim: MomoSim, onChoose: (SimCard) -> Unit) {
+    var changing by rememberSaveable { mutableStateOf(false) }
+    val card = sim.card
+    if (card != null && !changing) {
+        Row(Modifier.fillMaxWidth().arrives().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(AppIcons.SimCard, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "From ${PayText.sim(card)}",
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = { changing = true }) { Text("Change", Modifier.semantics { contentDescription = "Change the SIM" }) }
+        }
+        return
+    }
+    AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 14.dp)) {
+        SectionHeader("Which SIM is your MoMo on?", Modifier.padding(horizontal = 20.dp), subtitle = "MTN refuses every payment from a SIM without MoMo.")
+        Spacer(Modifier.height(6.dp))
+        sim.cards.forEach { option ->
+            Row(
+                Modifier.fillMaxWidth().selectable(option == card, role = Role.RadioButton) {
+                    changing = false
+                    onChoose(option)
+                }.padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(PayText.sim(option), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    if (option == sim.messagesOn) {
+                        Text("MoMo's messages come in here", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                RadioButton(selected = option == card, onClick = null)
+            }
         }
     }
 }

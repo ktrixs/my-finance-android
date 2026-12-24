@@ -28,6 +28,7 @@ import app.myfinance.pay.FilledIn
 import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.KnownPayees
 import app.myfinance.pay.MoMoFees
+import app.myfinance.pay.MomoSim
 import app.myfinance.pay.MtnCodes
 import app.myfinance.pay.Network
 import app.myfinance.pay.NewPayment
@@ -100,7 +101,7 @@ class PayData(
     /** Payments opened from the app that MoMo has said nothing about yet, the last one first. */
     val waiting: List<StartedPaymentEntity> = emptyList(),
     val plan: PlanSettings = PlanSettings(),
-    val codeWay: (PayRoute) -> CodeWay = CodeWay::startOf,
+    val codeWay: (PayRoute) -> CodeWay = { CodeWay.START },
 ) {
     val txns: List<Txn> = ledger.rows.filter { it.wallet.type == Wallet.MOMO }.map { it.categorized.txn }
     val categorizer = Categorizer(rules.associate { it.matchKey to it.categoryKey }, settings, ledger.rows.map { it.categorized.txn })
@@ -126,7 +127,7 @@ class PayData(
 }
 
 /** What is still missing before the payment can be opened. */
-enum class Missing { PAYEE, DIGITS, AMOUNT }
+enum class Missing { SIM, PAYEE, DIGITS, AMOUNT }
 
 /** The category a payment will get. */
 @Immutable
@@ -147,11 +148,13 @@ data class PayUiState(
     /** MoMo's balance as its last message stated it, and when. */
     val momoMinor: Long? = null,
     val momoAt: Long? = null,
+    /** The SIM card it goes out on, where there is more than one. */
+    val sim: MomoSim = MomoSim(),
     /** Who gets it: picked, or typed in full. */
     val payee: KnownPayee? = null,
     val network: Network? = null,
     /** How much of it the code will tell MTN; its window asks for the rest. */
-    val filledIn: FilledIn = FilledIn.NOTHING,
+    val filledIn: FilledIn = FilledIn.ALL,
     /** Who to choose from, while no one is chosen. */
     val choices: List<KnownPayee> = emptyList(),
     /** How many more there are to show. */
@@ -198,7 +201,7 @@ object PayUi {
     private val KIGALI: ZoneOffset = ZoneOffset.ofHours(2)
 
     /** [now] is the time in Kigali. */
-    fun build(form: PayForm, data: PayData, now: LocalDateTime): PayUiState {
+    fun build(form: PayForm, data: PayData, now: LocalDateTime, sim: MomoSim = MomoSim()): PayUiState {
         val today = now.toLocalDate()
         val payee = payee(form, data)
         val digits = payee?.digits
@@ -208,6 +211,7 @@ object PayUi {
         val tooLarge = amount != null && amount > MtnCodes.MOST
         val fee = amount?.let { MoMoFees.estimate(route, it, data.txns, today) }
         val missing = when {
+            sim.unknown -> Missing.SIM
             payee == null -> Missing.PAYEE
             digits == null || !MtnCodes.fits(route, digits) -> Missing.DIGITS
             amount == null || tooLarge -> Missing.AMOUNT
@@ -235,6 +239,7 @@ object PayUi {
             kind = form.kind,
             momoMinor = data.momoMinor,
             momoAt = data.momoAt,
+            sim = sim,
             payee = payee,
             network = network,
             filledIn = data.codeWay(route).filledIn,

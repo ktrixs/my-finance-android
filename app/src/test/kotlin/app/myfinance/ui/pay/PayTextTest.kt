@@ -42,6 +42,7 @@ class PayTextTest {
         assertEquals("Type the number of Diane K.", PayText.missing(PayUiState(payee = diane.copy(digits = null), missing = Missing.DIGITS)))
         assertEquals("Add your account first", PayText.missing(PayUiState(kind = PayeeKind.BANK, missing = Missing.PAYEE)))
         assertEquals("MoMo sends at most 10,000,000 RWF at a time", PayText.missing(PayUiState(payee = diane, tooLarge = true, missing = Missing.AMOUNT)))
+        assertEquals("Choose the SIM your MoMo is on", PayText.missing(PayUiState(payee = diane, missing = Missing.SIM)))
         assertNull(PayText.missing(PayUiState(payee = diane, missing = null)))
     }
 

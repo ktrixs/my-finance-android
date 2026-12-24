@@ -16,6 +16,7 @@ import app.myfinance.pay.CodeOpener
 import app.myfinance.pay.CodeWay
 import app.myfinance.pay.FilledIn
 import app.myfinance.pay.KnownPayee
+import app.myfinance.pay.MomoSim
 import app.myfinance.pay.Network
 import app.myfinance.pay.NewPayment
 import app.myfinance.pay.Opened
@@ -23,12 +24,14 @@ import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.PaymentsRepository
 import app.myfinance.pay.PhoneNumbers
 import app.myfinance.pay.Sim
+import app.myfinance.pay.SimCard
 import app.myfinance.sms.SmsFeature
 import app.myfinance.ui.home.PlanSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -88,11 +91,19 @@ class PayViewModel @Inject constructor(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val state: StateFlow<PayUiState> = combine(snapshotFlow { form }, data.filterNotNull(), ::Pair)
+    /** Which SIM card your MoMo is on, as far as the app can tell; null until it has looked. */
+    private val sims = MutableStateFlow<MomoSim?>(null)
+
+    val state: StateFlow<PayUiState> = combine(snapshotFlow { form }, data.filterNotNull(), sims.filterNotNull(), ::Triple)
         .conflate()
-        .map { (form, data) -> build(form, data) }
+        .map { (form, data, sim) -> build(form, data, sim) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PayUiState(kind = form.kind))
+
+    /** The SIM card the code went out on; null on a phone where there is nothing to choose. */
+    val simUsed: StateFlow<SimUsed?> = combine(sims.filterNotNull(), savedState.getStateFlow(OTHER_SIM_TRIED, false)) { sim, tried ->
+        sim.card?.takeIf { sim.cards.size > 1 }?.let { SimUsed(it, sim.other.takeUnless { tried }, sim.sure) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** How much of the started payment its last code told MTN, kept by name for when Android closes the app meanwhile. */
     private val filledIn: Flow<FilledIn?> = savedState.getStateFlow<String?>(FILLED_IN, null).map { name -> FilledIn.entries.firstOrNull { it.name == name } }
@@ -109,9 +120,11 @@ class PayViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val sim: Sim get() = opener.sim
+    val severalSims: Boolean get() = opener.severalSims
 
     init {
         viewModelScope.launch { settleTrials() }
+        lookAtSims()
         // Paying someone again, or paying a loan back: filled in from it, unless you were quicker.
         val again = savedState.get<Long>("tx")?.takeIf { it > 0 }
         val loan = savedState.get<String>("loan")
@@ -199,6 +212,25 @@ class PayViewModel @Inject constructor(
         }
     }
 
+    /** Looks which SIM cards are in the phone: they can be switched off or swapped while this page is open. */
+    fun lookAtSims() {
+        viewModelScope.launch { momoSim() }
+    }
+
+    private suspend fun momoSim(): MomoSim {
+        val cards = withContext(Dispatchers.Default) { opener.cards }
+        val messages = if (cards.size > 1) sms.momoSim(cards.map { it.id }) else null
+        return MomoSim.among(cards, settings.current().momoSim, messages).also { sims.value = it }
+    }
+
+    /** You said which SIM card your MoMo is on. */
+    fun chooseSim(card: SimCard) {
+        viewModelScope.launch {
+            settings.setMomoSim(card.id)
+            momoSim()
+        }
+    }
+
     /** What to ask Android for before the next code, once the reason was given; empty when there is nothing to ask. */
     val missingPermissions: List<String> get() = opener.missingPermissions
 
@@ -213,15 +245,19 @@ class PayViewModel @Inject constructor(
         val s = settings.current()
         val filledIn = s.codeWay(payment.route).filledIn
         val asksForCalls = missingPermissions.isNotEmpty() && !s.phoneExplained
-        if (asksForCalls || (filledIn == FilledIn.NOTHING && !s.menuExplained)) {
-            ready = ReadyUi(StartedUi.of(payment, filledIn), asksForCalls)
+        if (asksForCalls || (filledIn <= FilledIn.KIND && !s.menuExplained)) {
+            ready = ReadyUi(StartedUi.of(payment, filledIn), asksForCalls, severalSims)
         } else {
             start(payment)
         }
     }
 
     /** Opens MTN's window, with everything read that there was to read. */
-    fun pay() = openOnce { newPayment()?.let { start(it) } }
+    fun pay() = openOnce {
+        val payment = newPayment()
+        // Allowed to look at the SIM cards by now, the app may have to ask which one it is. The form does.
+        if (payment == null) ready = null else start(payment)
+    }
 
     /** Back to the form from what there was to read. */
     fun notYet() {
@@ -231,9 +267,11 @@ class PayViewModel @Inject constructor(
     /** The payment as filled in; null while something is missing, or when it was started a moment ago. */
     private suspend fun newPayment(): NewPayment? {
         val known = data.value?.takeIf { (savedState[STARTED] ?: NONE) == NONE } ?: return null
-        // From the form itself: the screen's state can be a letter behind.
+        // From the form itself, and the phone as it is now: the screen's state can be a letter or a SIM card behind.
         val typed = form
-        return withContext(Dispatchers.Default) { build(typed, known) }.payment
+        val sim = momoSim()
+        sim.card?.let { settings.dialOn(it.id) }
+        return withContext(Dispatchers.Default) { build(typed, known, sim) }.payment
     }
 
     /** Saves [payment] as started and opens its code. */
@@ -241,7 +279,8 @@ class PayViewModel @Inject constructor(
         val id = payments.start(payment)
         settings.changeCodeWay(payment.route) { it.usedFor(id) }
         val filledIn = settings.current().codeWay(payment.route).filledIn
-        if (filledIn == FilledIn.NOTHING) settings.setMenuExplained()
+        if (filledIn <= FilledIn.KIND) settings.setMenuExplained()
+        savedState[OTHER_SIM_TRIED] = false
         dial(StartedUi.of(payment, filledIn))
         savedState[STARTED] = id
     }
@@ -253,8 +292,19 @@ class PayViewModel @Inject constructor(
     fun openSurer() = openOnce {
         val payment = started.value ?: return@openOnce
         val surer = payment.surer ?: return@openOnce
-        settings.changeCodeWay(payment.route) { it.refused(payment.filledIn) }
+        settings.changeCodeWay(payment.route) { it.refused(payment.filledIn, surer) }
         reopen(payment.copy(filledIn = surer))
+    }
+
+    /** MTN refused the code, and that may be for want of MoMo on the SIM card: opens it on the other one, and stays with that. */
+    fun openOnOtherSim() = openOnce {
+        val payment = started.value ?: return@openOnce
+        val other = simUsed.value?.other ?: return@openOnce
+        settings.setMomoSim(other.id)
+        settings.dialOn(other.id)
+        momoSim()
+        savedState[OTHER_SIM_TRIED] = true
+        reopen(payment.copy(filledIn = settings.current().codeWay(payment.route).filledIn))
     }
 
     private suspend fun reopen(payment: StartedUi) {
@@ -264,16 +314,15 @@ class PayViewModel @Inject constructor(
 
     private fun dial(payment: StartedUi) {
         // Each time: something else may have been copied since.
-        if (payment.filledIn == FilledIn.NOTHING) opener.copy(payment.digits, hidden = payment.kind == PayeeKind.BANK)
-        opened = opener.open(payment.code)
+        if (payment.filledIn <= FilledIn.KIND) opener.copy(payment.digits, hidden = payment.kind == PayeeKind.BANK)
+        opened = opener.open(payment.code, sims.value?.card)
         savedState[FILLED_IN] = payment.filledIn.name
     }
 
     /** Whether there should be one thing less to type in MTN's window from the next payment on, if MTN takes that. */
     fun typeLess(yes: Boolean) {
-        val payment = started.value ?: return
-        val less = payment.paid?.less?.takeIf { !it.chosen } ?: return
-        viewModelScope.launch { settings.changeCodeWay(payment.route) { if (yes) it.trying(less.filledIn) else it.enough() } }
+        val payment = started.value?.takeIf { it.paid?.less?.chosen == false } ?: return
+        viewModelScope.launch { settings.changeCodeWay(payment.route) { if (yes) it.trying() else it.enough() } }
     }
 
     /**
@@ -312,12 +361,13 @@ class PayViewModel @Inject constructor(
     }
 
     /** One at a time: what sorts the payment keeps notes as it goes. */
-    private fun build(form: PayForm, data: PayData): PayUiState =
-        synchronized(data) { PayUi.build(form, data, PayUi.inKigali(System.currentTimeMillis())) }
+    private fun build(form: PayForm, data: PayData, sim: MomoSim): PayUiState =
+        synchronized(data) { PayUi.build(form, data, PayUi.inKigali(System.currentTimeMillis()), sim) }
 
     private companion object {
         const val STARTED = "started"
         const val FILLED_IN = "filledIn"
+        const val OTHER_SIM_TRIED = "otherSimTried"
         const val NONE = 0L
         const val MAX_QUERY = 40
     }

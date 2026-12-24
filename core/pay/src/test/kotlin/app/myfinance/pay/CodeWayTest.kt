@@ -5,76 +5,85 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 class CodeWayTest {
-    private val menu = CodeWay.startOf(PayRoute.EKASH_NUMBER)
+    /** What is left after MTN refused a code with everything in it, for an MTN number. */
+    private val menu = CodeWay.START.refused(FilledIn.ALL, CodeWay.surer(PayRoute.MOMO_NUMBER, FilledIn.ALL)!!)
 
     @Test
-    fun `starts with the codes MTN names itself`() {
-        fun first(route: PayRoute, to: String) = MtnCodes.code(route, to, 5_000, CodeWay.startOf(route).filledIn)
-        assertEquals("*182*1*1#", first(PayRoute.MOMO_NUMBER, "0780000001"))
-        assertEquals("*182*1*2#", first(PayRoute.EKASH_NUMBER, "0730000001"))
-        assertEquals("*182*1*2#", first(PayRoute.EKASH_ACCOUNT, "12345678002"))
-        assertEquals("*182*8*1*05234#", first(PayRoute.MOMO_PAY, "05234"))
+    fun `leaves only the PIN to type, for every kind of payment`() {
+        fun first(route: PayRoute, to: String) = MtnCodes.code(route, to, 5_000, CodeWay.START.filledIn)
+        assertEquals("*182*1*1*0780000001*5000#", first(PayRoute.MOMO_NUMBER, "0780000001"))
+        assertEquals("*182*1*2*0730000001*5000#", first(PayRoute.EKASH_NUMBER, "0730000001"))
+        assertEquals("*182*1*2*12345678002*5000#", first(PayRoute.EKASH_ACCOUNT, "12345678002"))
+        assertEquals("*182*8*1*05234*5000#", first(PayRoute.MOMO_PAY, "05234"))
+        assertNull(CodeWay.START.more)
+        assertEquals(CodeWay.START, CodeWay.START.usedFor(payment = 7), "nothing on trial")
     }
 
     @Test
-    fun `fills in one thing more at a time, and only once the last one is known to work`() {
-        assertEquals(FilledIn.PAYEE, menu.nextAfter(payment = 7))
-        val asked = menu.trying(FilledIn.PAYEE)
-        assertEquals(FilledIn.PAYEE, asked.filledIn)
-        assertEquals(asked, asked.trying(FilledIn.PAYEE), "tapped twice")
-        assertNull(asked.nextAfter(payment = 7), "already asked for")
+    fun `always has something surer to open, down to MTN's whole menu`() {
+        fun down(route: PayRoute, to: String) =
+            generateSequence(CodeWay.START.filledIn) { CodeWay.surer(route, it) }.map { MtnCodes.code(route, to, 5_000, it) }.toList()
+        assertEquals(listOf("*182*1*1*0780000001*5000#", "*182*1*1#", "*182#"), down(PayRoute.MOMO_NUMBER, "0780000001"))
+        assertEquals(listOf("*182*1*2*0730000001*5000#", "*182*1*2#", "*182#"), down(PayRoute.EKASH_NUMBER, "0730000001"))
+        assertEquals(listOf("*182*8*1*05234*5000#", "*182*8*1*05234#", "*182#"), down(PayRoute.MOMO_PAY, "05234"))
+        assertEquals(FilledIn.KIND, CodeWay.surer(PayRoute.EKASH_NUMBER, FilledIn.PAYEE))
+    }
 
+    @Test
+    fun `goes by MTN's menu once MTN refused more than that, and can try again when that worked`() {
+        assertEquals(FilledIn.KIND, menu.filledIn)
+        assertEquals(FilledIn.ALL, menu.more, "it may only have been out of order")
+
+        val asked = menu.trying()
+        assertEquals(FilledIn.ALL, asked.filledIn)
+        assertEquals(asked, asked.trying(), "tapped twice")
+        assertNull(asked.more, "already asked for")
         val used = asked.usedFor(payment = 8)
-        assertNull(used.nextAfter(payment = 7))
-        assertEquals(FilledIn.ALL, used.nextAfter(payment = 8), "it was the one to go through")
-        assertEquals(FilledIn.ALL, used.trying(FilledIn.ALL).filledIn)
+        assertNull(used.more)
         assertEquals(used, used.usedFor(payment = 9), "the first one stays the one to go by")
-
-        val works = used.tried(wentThrough = true)
-        assertEquals(CodeWay(FilledIn.PAYEE, FilledIn.ALL), works)
-        assertEquals(works, works.usedFor(payment = 9))
-        val all = works.trying(FilledIn.ALL).usedFor(10).tried(wentThrough = true)
-        assertNull(all.nextAfter(payment = 11), "nothing left to fill in")
+        assertEquals(CodeWay.START, used.tried(wentThrough = true))
     }
 
     @Test
     fun `goes back to what worked when a try didn't go through`() {
-        val used = menu.trying(FilledIn.PAYEE).usedFor(payment = 8)
-        assertEquals(menu, used.tried(wentThrough = false))
-        assertEquals(FilledIn.PAYEE, menu.nextAfter(payment = 9), "who knows why, so it may be offered again")
+        val after = menu.trying().usedFor(payment = 8).tried(wentThrough = false)
+        assertEquals(menu, after)
+        assertEquals(FilledIn.ALL, after.more, "who knows why, so it may be offered again")
     }
 
     @Test
-    fun `never offers again what MTN refused`() {
-        val refused = menu.trying(FilledIn.PAYEE).usedFor(payment = 8).refused(FilledIn.PAYEE)
-        assertEquals(CodeWay(FilledIn.NOTHING, FilledIn.NOTHING), refused)
-        assertNull(refused.nextAfter(payment = 8))
-        assertEquals(refused, refused.refused(FilledIn.ALL), "an older payment tells nothing new")
-        assertEquals(refused, refused.trying(FilledIn.PAYEE))
+    fun `tries a little less when MTN refused a try, until nothing is left to try`() {
+        fun CodeWay.refusedAtOnce(): CodeWay {
+            val used = trying().usedFor(payment = 8)
+            return used.refused(used.filledIn, CodeWay.surer(PayRoute.MOMO_NUMBER, used.filledIn)!!)
+        }
+        val once = menu.refusedAtOnce()
+        assertEquals(CodeWay(FilledIn.KIND, FilledIn.PAYEE), once)
+        val twice = once.refusedAtOnce()
+        assertEquals(CodeWay(FilledIn.KIND, FilledIn.KIND), twice)
+        assertNull(twice.more)
+        assertEquals(twice, twice.trying())
+    }
 
-        val shop = CodeWay.startOf(PayRoute.MOMO_PAY).trying(FilledIn.ALL).refused(FilledIn.ALL)
-        assertEquals(CodeWay(FilledIn.PAYEE, FilledIn.PAYEE), shop)
+    @Test
+    fun `comes back from MTN's whole menu to only the PIN, after a day on which MTN refused everything`() {
+        val whole = menu.refused(FilledIn.KIND, CodeWay.surer(PayRoute.MOMO_NUMBER, FilledIn.KIND)!!)
+        assertEquals(FilledIn.NOTHING, whole.filledIn)
+        assertNull(CodeWay.surer(PayRoute.MOMO_NUMBER, whole.filledIn))
+        assertEquals(FilledIn.ALL, whole.more)
+        assertEquals(CodeWay.START, whole.trying().usedFor(payment = 8).tried(wentThrough = true))
     }
 
     @Test
     fun `offers nothing more once you said it is fine like this`() {
-        assertNull(menu.enough().nextAfter(payment = 7))
-        val number = menu.trying(FilledIn.PAYEE).usedFor(payment = 8).tried(wentThrough = true)
-        assertEquals(CodeWay(FilledIn.PAYEE, FilledIn.PAYEE), number.enough())
-    }
-
-    @Test
-    fun `doesn't offer an MTN number the code that MTN refused`() {
-        val number = CodeWay.startOf(PayRoute.MOMO_NUMBER).trying(FilledIn.PAYEE).usedFor(payment = 8)
-        assertEquals(FilledIn.PAYEE, number.filledIn)
-        assertNull(number.nextAfter(payment = 8))
+        assertNull(menu.enough().more)
+        assertEquals(CodeWay(FilledIn.KIND, FilledIn.KIND), menu.enough())
     }
 
     @Test
     fun `is kept as text`() {
-        val trying = menu.trying(FilledIn.PAYEE)
-        for (way in listOf(menu, trying, trying.usedFor(payment = 42))) assertEquals(way, CodeWay.parse(way.format()))
-        assertEquals("PAYEE,ALL,42", trying.usedFor(payment = 42).format())
+        for (way in listOf(menu, menu.trying(), menu.trying().usedFor(payment = 42))) assertEquals(way, CodeWay.parse(way.format()))
+        assertEquals("KIND,ALL,42", menu.trying().usedFor(payment = 42).format())
         for (text in listOf("", "PAYEE", "PAYEE,SOME", "HALF,ALL,1")) assertNull(CodeWay.parse(text), text)
     }
 }

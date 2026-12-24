@@ -13,9 +13,12 @@ import android.os.Build
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
+import android.telephony.SubscriptionInfo
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,13 +27,15 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowSubscriptionManager
+import org.robolectric.shadows.ShadowSubscriptionManager.SubscriptionInfoBuilder
 import org.robolectric.shadows.ShadowTelephonyManager
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 /** Which way a code goes, by what the phone has and what you allowed. The code itself is made up. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26, 36], application = Application::class)
+@Config(sdk = [26, 29, 36], application = Application::class)
 class PhoneCodeOpenerTest {
     private val context: Application = RuntimeEnvironment.getApplication()
     private val phone = shadowOf(context.getSystemService(TelephonyManager::class.java))
@@ -65,18 +70,41 @@ class PhoneCodeOpenerTest {
         )
     }
 
-    /** A SIM card's line, as the phone lists it for calls. */
-    private fun line(id: String, operator: String): PhoneAccountHandle {
-        val handle = PhoneAccountHandle(ComponentName("phone", "phone.Lines"), id)
-        val account = PhoneAccount.builder(handle, id).setCapabilities(PhoneAccount.CAPABILITY_CALL_PROVIDER).build()
+    private val cards = mutableListOf<SimCard>()
+
+    /** Puts a SIM card in the next slot of a phone for two, along with the line the phone lists for calls on it. */
+    private fun card(id: Int, name: String, operator: String): PhoneAccountHandle {
+        val serial = "8925010000000$id"
+        // What Android names the line after: the card's serial number, and its own number for the card since Android 11.
+        val handle = PhoneAccountHandle(ComponentName("phone", "phone.Lines"), if (Build.VERSION.SDK_INT >= 30) "$id" else serial)
+        val account = PhoneAccount.builder(handle, name).setCapabilities(PhoneAccount.CAPABILITY_CALL_PROVIDER).build()
         // Android itself turns a SIM card's line on; an app can't.
         ReflectionHelpers.callInstanceMethod<Unit>(account, "setIsEnabled", ClassParameter.from(Boolean::class.javaPrimitiveType, true))
         context.getSystemService(TelecomManager::class.java).registerPhoneAccount(account)
         val manager = Shadow.newInstanceOf(TelephonyManager::class.java)
         Shadow.extract<ShadowTelephonyManager>(manager).setSimOperator(operator)
         phone.setTelephonyManagerForHandle(handle, manager)
+        phone.setTelephonyManagerForSubscriptionId(id, manager)
+        if (Build.VERSION.SDK_INT >= 30) phone.setPhoneAccountHandleSubscriptionId(handle, id)
+
+        cards += SimCard(id, slot = cards.size + 1, name, mtn = if (operator.isEmpty()) null else operator == MTN)
+        infos += SubscriptionInfoBuilder.newBuilder().setId(id).setIccId(serial.takeIf { Build.VERSION.SDK_INT < 29 }.orEmpty())
+            .setSimSlotIndex(infos.size).setDisplayName(name).buildSubscriptionInfo()
+        // Android lists them in no order that means anything.
+        shadowOf(context.getSystemService(SubscriptionManager::class.java)).setActiveSubscriptionInfoList(infos.reversed())
         return handle
     }
+
+    private val infos = mutableListOf<SubscriptionInfo>()
+
+    /** The card for calls, chosen in the phone's settings. On Android 10 it is all there is to tell two cards apart by. */
+    private fun callsGoOutOn(id: Int, line: PhoneAccountHandle) {
+        ShadowSubscriptionManager.setDefaultVoiceSubscriptionId(id)
+        telecom.setUserSelectedOutgoingPhoneAccount(line)
+    }
+
+    private val lastLine: PhoneAccountHandle?
+        get() = telecom.allOutgoingCalls.last().extras.getParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE)
 
     @Test
     fun `copies what MTN's menu asks for, and keeps an account out of what Android shows`() {
@@ -98,7 +126,7 @@ class PhoneCodeOpenerTest {
         shadowOf(context).grantPermissions(CALL_PHONE)
         assertEquals(emptyList<String>(), opener.missingPermissions)
 
-        assertEquals(Opened.DIALLED, opener.open(code))
+        assertEquals(Opened.DIALLED, opener.open(code, null))
         val call = telecom.onlyOutgoingCall
         assertEquals("the # is part of the code", Uri.fromParts("tel", code, null), call.address)
         assertEquals(code, call.address.schemeSpecificPart)
@@ -108,7 +136,7 @@ class PhoneCodeOpenerTest {
     @Test
     fun `puts the code in the dialer without that permission`() {
         withDialer()
-        assertEquals(Opened.IN_DIALER, opener.open(code))
+        assertEquals(Opened.IN_DIALER, opener.open(code, null))
         val shown = shadowOf(context).nextStartedActivity
         assertEquals(Intent.ACTION_DIAL, shown.action)
         assertEquals(code, shown.data!!.schemeSpecificPart)
@@ -119,7 +147,7 @@ class PhoneCodeOpenerTest {
     fun `says so when nothing can dial`() {
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_TELEPHONY, false)
         shadowOf(context).grantPermissions(CALL_PHONE)
-        assertEquals(Opened.NOWHERE, opener.open(code))
+        assertEquals(Opened.NOWHERE, opener.open(code, null))
         assertEquals(Sim.MISSING, opener.sim)
         assertEquals("nothing to ask for", emptyList<String>(), opener.missingPermissions)
     }
@@ -138,26 +166,75 @@ class PhoneCodeOpenerTest {
     }
 
     @Test
-    fun `dials on MTN's line of two`() {
-        sims(AIRTEL, MTN)
+    fun `dials on the card it is told to, also when both are MTN's`() {
+        sims(MTN, MTN)
         assertEquals(listOf(CALL_PHONE, READ_PHONE_STATE), opener.missingPermissions)
+        assertEquals("not without asking", emptyList<SimCard>(), opener.cards)
+        assertTrue(opener.severalSims)
         shadowOf(context).grantPermissions(CALL_PHONE, READ_PHONE_STATE)
-        line("first", AIRTEL)
-        val mtn = line("second", MTN)
+        val lines = listOf(card(3, "Work", MTN), card(7, "MTN Rwandacell", MTN))
+        callsGoOutOn(7, lines[1])
+        assertEquals(cards, opener.cards)
 
-        assertEquals(Opened.DIALLED, opener.open(code))
-        assertEquals(mtn, telecom.onlyOutgoingCall.extras.getParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE))
+        for ((card, line) in cards.zip(lines).reversed()) {
+            assertEquals(Opened.DIALLED, opener.open(code, card))
+            assertEquals("on ${card.name}", line, lastLine)
+        }
+        opener.open(code, null)
+        assertNull("never a guess between the two", lastLine)
     }
 
     @Test
-    fun `leaves the line to Android when you only allowed calls`() {
+    fun `dials on MTN's card when only one is`() {
+        sims(AIRTEL, MTN)
+        shadowOf(context).grantPermissions(CALL_PHONE, READ_PHONE_STATE)
+        card(3, "Airtel", AIRTEL)
+        val mtn = card(7, "MTN Rwandacell", MTN)
+        callsGoOutOn(7, mtn)
+        assertEquals(listOf(false, true), opener.cards.map { it.mtn })
+
+        opener.open(code, null)
+        assertEquals(mtn, lastLine)
+        opener.open(code, SimCard(9, 1, "taken out since", mtn = true))
+        assertEquals(mtn, lastLine)
+    }
+
+    /** It then asks you, with every call. */
+    @Test
+    @Config(sdk = [29])
+    fun `leaves two cards to Android 10 when it has none for calls`() {
+        sims(MTN, MTN)
+        shadowOf(context).grantPermissions(CALL_PHONE, READ_PHONE_STATE)
+        card(3, "Work", MTN)
+        card(7, "MTN Rwandacell", MTN)
+        assertEquals(emptyList<SimCard>(), opener.cards)
+        assertEquals(Opened.DIALLED, opener.open(code, null))
+        assertNull(lastLine)
+    }
+
+    @Test
+    fun `leaves the card to Android when you only allowed calls`() {
         sims(AIRTEL, MTN)
         shadowOf(context).grantPermissions(CALL_PHONE)
-        line("first", AIRTEL)
-        line("second", MTN)
+        card(3, "Airtel", AIRTEL)
+        card(7, "MTN Rwandacell", MTN)
 
-        assertEquals(Opened.DIALLED, opener.open(code))
-        assertNull(telecom.onlyOutgoingCall.extras.getParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE))
+        assertEquals(Opened.DIALLED, opener.open(code, null))
+        assertNull(lastLine)
+    }
+
+    @Test
+    fun `says so when neither card is MTN's`() {
+        sims(AIRTEL, AIRTEL)
+        shadowOf(context).grantPermissions(CALL_PHONE, READ_PHONE_STATE)
+        val airtel = card(3, "Airtel", AIRTEL)
+        callsGoOutOn(3, airtel)
+        card(4, "", "")
+        assertEquals("one that doesn't say whose it is", Sim.FINE, opener.sim)
+        assertEquals(listOf(false, null), opener.cards.map { it.mtn })
+        infos.removeAt(1)
+        card(5, "Airtel 2", AIRTEL)
+        assertEquals(Sim.OTHER, opener.sim)
     }
 
     private companion object {

@@ -26,29 +26,33 @@ dedup key per transaction). Alerts from MoMo or I&M in an unknown layout go to a
 
 ## Paying from the app
 
-The app doesn't pay. It opens MTN's own `*182#` window at the right place, with as much of the payment filled in as MTN
-takes. MTN asks for the rest, shows who gets it and asks for the PIN, all in a window the app can't see into.
+The app doesn't pay. It dials MTN's own `*182#` code for the payment, with who gets it and how much already filled in.
+MTN shows the name and asks for the PIN, in a window the app can't see into.
 
-| To | Starts with | With more filled in |
+| To | Dials | If MTN refuses that |
 |---|---|---|
-| An MTN number | `*182*1*1#` | `*182*1*1*NUMBER#` |
-| An Airtel number, by eKash | `*182*1*2#` | `*182*1*2*NUMBER#`, then `*182*1*2*NUMBER*AMOUNT#` |
-| Your own bank account, by eKash | `*182*1*2#` | `*182*1*2*ACCOUNT#`, then `*182*1*2*ACCOUNT*AMOUNT#` |
-| A shop, by MoMoPay | `*182*8*1*CODE#` | `*182*8*1*CODE*AMOUNT#` |
+| An MTN number | `*182*1*1*NUMBER*AMOUNT#` | `*182*1*1#` |
+| An Airtel number, by eKash | `*182*1*2*NUMBER*AMOUNT#` | `*182*1*2#` |
+| Your own bank account, by eKash | `*182*1*2*ACCOUNT*AMOUNT#` | `*182*1*2#` |
+| A shop, by MoMoPay | `*182*8*1*CODE*AMOUNT#` | `*182*8*1*CODE#` |
 
-The codes a payment starts with are the ones MTN and Airtel tell people to dial. Those with more in them are what
-people pass on and what other apps in Rwanda open (December 2026), and MTN doesn't take them all:
-`*182*1*1*NUMBER*AMOUNT#` was refused at once, with an error that names no reason, while MTN's menu took the same
-payment. All codes are in `MtnCodes`, so that a changed menu is one place to follow.
+The codes on the left are what people pass on and what other apps in Rwanda open (December 2026). Those on the right
+are the ones MTN and Airtel tell people to dial, and if they fail too there is MTN's whole menu, `*182#`. All codes are
+in `MtnCodes`, so that a changed menu is one place to follow.
 
-The app can't see a refusal, so it doesn't guess (`CodeWay`):
+With two SIM cards, the right one matters (`MomoSim`). MTN's codes open on any of its lines, but on a line without MoMo
+MTN refuses every payment at once, with an error that names no reason. So the app never just takes the first card. It
+dials on the one the person chose, or else on the one that MoMo's messages come in on, or else on the only one that is
+MTN's. The Pay page says which card that is, and asks when nothing tells.
 
-- What the code leaves out is for the person to type. The app copies the number or account to paste, and shows what to
-  do before MTN's window covers it: on a page of its own the first time, under the Pay button from then on.
-- Once a payment went through, the app offers to fill in one thing more the next time. That stays if MoMo's message
-  says that payment went through too, and otherwise the next one goes the way that worked before.
-- While a payment waits, "Did MTN refuse it?" opens the surer code for the same payment, and nothing tries the refused
-  one again.
+The app can't see a refusal, so it is for the person to say (`CodeWay`):
+
+- While a payment waits, "Did MTN refuse it?" opens the same payment on the other SIM card, if MoMo may be on that one,
+  or else a code with less filled in.
+- What a code leaves out is to be typed in MTN's window. The app copies the number or account to paste, and shows what
+  to do before that window covers it: on a page of its own the first time, under the Pay button from then on.
+- Later payments of that kind start the same way. After one went through, the app offers to fill in everything again.
+  That stays if MoMo's message says that payment went through too, and otherwise the next one goes the way that worked.
 
 What happens with a payment:
 

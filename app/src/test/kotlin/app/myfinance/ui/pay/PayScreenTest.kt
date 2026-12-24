@@ -41,6 +41,7 @@ import app.myfinance.pay.Opened
 import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PaymentsRepository
 import app.myfinance.pay.Sim
+import app.myfinance.pay.SimCard
 import app.myfinance.sms.SmsFeature
 import app.myfinance.ui.theme.MyFinanceTheme
 import java.io.File
@@ -88,16 +89,22 @@ class PayScreenTest {
         db, ParserEngine.default(), settings, db.wallets(), db.transactions(), db.reviewItems(), budgets, payments,
     ) { error("The widget has no part in this") }
 
-    /** A phone that opens codes in its dialer until calls are allowed. */
+    /** A phone that opens codes in its dialer until calls are allowed. It has one SIM card, unless there are [cards]. */
     private class Phone : CodeOpener {
         var callsAllowed = false
         val codes = mutableListOf<String>()
+
+        /** The slot of the SIM card that each of [codes] went out on; null where the phone was left to choose. */
+        val slots = mutableListOf<Int?>()
         val copied = mutableListOf<String>()
         override val missingPermissions: List<String> get() = if (callsAllowed) emptyList() else listOf(CALL_PHONE)
         override val sim = Sim.FINE
+        override var cards = emptyList<SimCard>()
+        override val severalSims: Boolean get() = cards.size > 1
 
-        override fun open(code: String): Opened {
+        override fun open(code: String, card: SimCard?): Opened {
             codes += code
+            slots += card?.slot
             return if (callsAllowed) Opened.DIALLED else Opened.IN_DIALER
         }
 
@@ -107,11 +114,16 @@ class PayScreenTest {
     }
 
     private val phone = Phone()
+
+    /** The SIM card MoMo's messages come in on, when the app can see that. */
+    private var messagesOn: SimCard? = null
     private val sms = object : SmsFeature {
         override val available = true
         override val permissions = emptyList<String>()
 
         override suspend fun importInbox(): IngestSummary = error("Nothing is imported here")
+
+        override suspend fun momoSim(cards: List<Int>): Int? = messagesOn?.id?.takeIf { it in cards }
     }
     private var closed = 0
     private var transaction: Long? = null
@@ -140,10 +152,19 @@ class PayScreenTest {
         waitFor("How much, in RWF", description = true)
     }
 
-    /** As someone who allowed calls and paid by MTN's menu before: MTN's window opens straight away. */
+    /** As someone who allowed calls and paid by MTN's menu before: nothing is left to explain. */
     private fun knowsTheWay() {
         phone.callsAllowed = true
         runBlocking { settings.setMenuExplained() }
+    }
+
+    /** As after MTN refused more than [works] and took that: numbers are paid that way until you want to type less. */
+    private fun works(works: FilledIn, route: PayRoute = PayRoute.MOMO_NUMBER) =
+        runBlocking { settings.changeCodeWay(route) { CodeWay(works, FilledIn.ALL) } }
+
+    private fun waitForCodes(count: Int) = compose.waitUntil(WAIT_MS) {
+        compose.waitForIdle()
+        phone.codes.size == count
     }
 
     private fun fillIn(kind: String, digits: String, amount: String) {
@@ -193,11 +214,12 @@ class PayScreenTest {
         type("Number or name", "0780000001")
         typeAmount("5000")
         waitFor("First time: check the name MTN shows before you type your PIN.")
-        compose.onNodeWithText("Next, MTN asks for the number, how much and your PIN. The number gets copied for you to paste.").assertIsDisplayed()
+        compose.onNodeWithText("Next, MTN asks for your PIN. This app never sees it.").assertIsDisplayed()
         tapPay("Pay 5,000 RWF")
 
         waitFor("What to do in MTN's window")
-        compose.onNodeWithText("Paste the number").assertIsDisplayed()
+        compose.onNodeWithText("Type your MoMo PIN there").assertIsDisplayed()
+        compose.onNodeWithText("Type the amount").assertDoesNotExist()
         compose.onNodeWithText("Android asks something first").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
         waitFor("Pay 5,000 RWF")
@@ -214,14 +236,15 @@ class PayScreenTest {
             compose.activity.onRequestPermissionsResult(asked.requestCode, asked.requestedPermissions, intArrayOf(PackageManager.PERMISSION_DENIED))
         }
         waitFor("Tap call in your dialer")
-        assertEquals("MTN's own menu, whatever you answer", listOf("*182*1*1#"), phone.codes)
-        assertEquals(listOf("0780000001"), phone.copied)
-        assertTrue("explained once", runBlocking { settings.current() }.let { it.phoneExplained && it.menuExplained })
+        assertEquals("all of it, whatever you answer", listOf("*182*1*1*0780000001*5000#"), phone.codes)
+        assertEquals("nothing to paste", emptyList<String>(), phone.copied)
+        assertTrue("explained once", runBlocking { settings.current() }.phoneExplained)
 
         receive { "*165*S*5000 RWF transferred to Aline U. (2507XXXXXXXX) at $it .Fee: 100RWF. Balance: 7400RWF.Dial *182*1*3# and send money abroad *EN#" }
         waitFor("Paid")
         compose.onNodeWithText("7,400 RWF").assertIsDisplayed()
         compose.onNodeWithText("to Aline U.").assertIsDisplayed()
+        compose.onNodeWithText("Type less next time?").assertDoesNotExist()
         compose.onNodeWithText("Open the payment").performClick()
         assertEquals(runBlocking { analytics.snapshot() }.rows.single().id, transaction)
         compose.onNodeWithText("Done").performClick()
@@ -229,26 +252,20 @@ class PayScreenTest {
     }
 
     @Test
-    fun `goes straight to MTN's window once there is nothing new to read`() {
+    fun `goes straight to MTN's window when there is nothing to read first`() {
         phone.callsAllowed = true
         fillIn("NUMBER", "0780000001", "1000")
-        tapPay("Pay 1,000 RWF")
-        waitFor("What to do in MTN's window")
-        compose.onNodeWithText("Android asks something first").assertDoesNotExist()
-        compose.onNodeWithText("Open MTN's window").performClick()
-        waitFor("Finish in MTN's window")
-
-        compose.onNodeWithText("I didn't pay").performClick()
-        tapPay("Pay 1,000 RWF")
-        waitFor("Finish in MTN's window")
-        assertEquals(List(2) { "*182*1*1#" }, phone.codes)
-
-        compose.onNodeWithText("Open the menu again").performClick()
-        compose.waitUntil(WAIT_MS) {
-            compose.waitForIdle()
-            phone.codes.size == 3
+        repeat(2) {
+            tapPay("Pay 1,000 RWF")
+            waitFor("Finish in MTN's window")
+            compose.onNodeWithText("I didn't pay").performClick()
         }
-        assertEquals("something else may have been copied since", List(3) { "0780000001" }, phone.copied)
+        tapPay("Pay 1,000 RWF")
+        waitFor("Open the code again")
+        compose.onNodeWithText("Open the code again").performClick()
+        waitForCodes(4)
+        assertEquals(List(4) { "*182*1*1*0780000001*1000#" }, phone.codes)
+        assertEquals("one SIM card, nothing to choose", List(4) { null }, phone.slots)
     }
 
     @Test
@@ -268,7 +285,7 @@ class PayScreenTest {
         fillIn("NUMBER", "0730000001", "20000")
         tapPay("Pay 20,000 RWF")
         waitFor("Finish in MTN's window")
-        assertEquals("to Airtel by eKash", listOf("*182*1*2#"), phone.codes)
+        assertEquals("to Airtel by eKash", listOf("*182*1*2*0730000001*20000#"), phone.codes)
 
         compose.onNodeWithText("I didn't pay").performClick()
         waitFor("Pay 20,000 RWF")
@@ -281,7 +298,6 @@ class PayScreenTest {
     fun `a payment that failed can be tried again`() {
         phone.callsAllowed = true
         fillIn("SHOP", "052341", "1200")
-        compose.onNodeWithText("Next, MTN asks how much and for your PIN. This app never sees it.").assertIsDisplayed()
         tapPay("Pay 1,200 RWF")
         waitFor("Finish in MTN's window")
         receive {
@@ -291,18 +307,20 @@ class PayScreenTest {
         waitFor("It didn't go through")
         compose.onNodeWithText("Try again").performClick()
         waitFor("Finish in MTN's window")
-        assertEquals(List(2) { "*182*8*1*052341#" }, phone.codes)
-        assertEquals("nothing to paste", emptyList<String>(), phone.copied)
+        assertEquals(List(2) { "*182*8*1*052341*1200#" }, phone.codes)
         assertEquals("the same payment, not a second one", PaymentStatus.WAITING, runBlocking { db.startedPayments().byId(1) }!!.status)
         assertEquals(null, runBlocking { db.startedPayments().byId(2) })
     }
 
+    /** Whatever the reason: this app never learns it, so that is for you to say. */
     @Test
-    fun `takes less typing once you ask for that, and stays so when it works`() {
+    fun `lets MTN ask how much when it refuses the whole code of a shop, and then offers less to type again`() {
         phone.callsAllowed = true
         fillIn("SHOP", "052341", "1200")
         tapPay("Pay 1,200 RWF")
-        waitFor("Finish in MTN's window")
+        waitFor("Did MTN refuse it?")
+        compose.onNodeWithText("Open it without the amount").performScrollTo().performClick()
+        waitFor("Type the amount")
         shopPaid(1_200)
         waitFor("Type less next time?")
         compose.onNodeWithText("Try it next time").performScrollTo().performClick()
@@ -317,13 +335,17 @@ class PayScreenTest {
             waitFor("Paid")
             compose.onNodeWithText("Type less next time?").assertDoesNotExist()
         }
-        assertEquals(listOf("*182*8*1*052341#", "*182*8*1*052341*1300#", "*182*8*1*052341*1400#"), phone.codes)
-        assertEquals(CodeWay(FilledIn.ALL, FilledIn.ALL), way(PayRoute.MOMO_PAY).tried(wentThrough = true))
+        assertEquals(
+            listOf("*182*8*1*052341*1200#", "*182*8*1*052341#", "*182*8*1*052341*1300#", "*182*8*1*052341*1400#"),
+            phone.codes,
+        )
+        assertEquals(CodeWay(FilledIn.ALL, FilledIn.ALL), way(PayRoute.MOMO_PAY))
     }
 
     @Test
     fun `stays with the way it works when you say so`() {
         knowsTheWay()
+        works(FilledIn.KIND)
         fillIn("NUMBER", "0780000001", "1000")
         tapPay("Pay 1,000 RWF")
         waitFor("Finish in MTN's window")
@@ -346,11 +368,9 @@ class PayScreenTest {
     }
 
     @Test
-    fun `goes back to MTN's menu for good when MTN refuses more than that`() {
+    fun `goes down to MTN's whole menu when MTN refuses more than that`() {
         knowsTheWay()
-        runBlocking { settings.changeCodeWay(PayRoute.MOMO_NUMBER) { it.trying(FilledIn.PAYEE) } }
         fillIn("NUMBER", "0780000001", "1000")
-        waitFor("Next, MTN asks how much and for your PIN. This app never sees it.")
         tapPay("Pay 1,000 RWF")
         waitFor("Did MTN refuse it?")
         assertEquals("only what is needed is copied", emptyList<String>(), phone.copied)
@@ -358,43 +378,147 @@ class PayScreenTest {
         compose.onNodeWithText("Open MTN's menu").performScrollTo().performClick()
         waitFor("Paste the number")
         compose.onNodeWithText("The code: *182*1*1#").assertExists()
-        compose.onNodeWithText("Open MTN's menu").assertDoesNotExist()
-        assertEquals(listOf("*182*1*1*0780000001#", "*182*1*1#"), phone.codes)
-        assertEquals(listOf("0780000001"), phone.copied)
+        compose.onNodeWithText("Choose Send money").assertDoesNotExist()
+        compose.onNodeWithText("Open MTN's whole menu").performScrollTo().performClick()
+        waitFor("Choose Send money")
+        compose.onNodeWithText("Then to another MTN number.").assertExists()
+        compose.onNodeWithText("Open the menu again").assertExists()
+        compose.onNodeWithText("MTN may have trouble right now, or can't pay this number. Try later, or call MTN on 100.").assertExists()
+        assertEquals(listOf("*182*1*1*0780000001*1000#", "*182*1*1#", "*182#"), phone.codes)
+        assertEquals("something else may have been copied since", List(2) { "0780000001" }, phone.copied)
 
         sent(1_000)
-        waitFor("Paid")
-        compose.onNodeWithText("Type less next time?").assertDoesNotExist()
+        waitFor("Type less next time?")
         assertEquals("one payment, however often it was opened", null, runBlocking { db.startedPayments().byId(2) })
         assertEquals(PaymentStatus.PAID, runBlocking { db.startedPayments().byId(1) }!!.status)
-        assertEquals("not offered again", CodeWay(FilledIn.NOTHING, FilledIn.NOTHING), way(PayRoute.MOMO_NUMBER))
+        assertEquals("the next one goes that way too", FilledIn.NOTHING, way(PayRoute.MOMO_NUMBER).filledIn)
+        assertEquals("the others don't", CodeWay.START, way(PayRoute.EKASH_NUMBER))
     }
 
     /** You see MTN refuse it and just start over, which tells the app nothing. */
     @Test
-    fun `never lets MTN refuse the same thing twice`() {
+    fun `never lets MTN refuse the same try twice`() {
         knowsTheWay()
-        runBlocking { settings.changeCodeWay(PayRoute.MOMO_NUMBER) { it.trying(FilledIn.PAYEE) } }
+        works(FilledIn.KIND)
+        fun trying() = runBlocking { settings.changeCodeWay(PayRoute.MOMO_NUMBER) { it.trying() } }
+        val byMenu = "Next, MTN asks for the number, how much and your PIN. The number gets copied for you to paste."
+        trying()
         fillIn("NUMBER", "0780000001", "1000")
+        waitFor("Next, MTN asks for your PIN. This app never sees it.")
         tapPay("Pay 1,000 RWF")
         waitFor("Did MTN refuse it?")
         compose.onNodeWithText("I didn't pay").performClick()
-        waitFor("Next, MTN asks for the number, how much and your PIN. The number gets copied for you to paste.")
+        waitFor(byMenu)
         tapPay("Pay 1,000 RWF")
         waitFor("Paste the number")
-        assertEquals(listOf("*182*1*1*0780000001#", "*182*1*1#"), phone.codes)
+        assertEquals(listOf("*182*1*1*0780000001*1000#", "*182*1*1#"), phone.codes)
 
-        runBlocking { settings.changeCodeWay(PayRoute.MOMO_NUMBER) { it.trying(FilledIn.PAYEE) } }
+        trying()
         fillIn("NUMBER", "0780000001", "2000")
         tapPay("Pay 2,000 RWF")
         waitFor("Did MTN refuse it?")
         fillIn("NUMBER", "0780000001", "3000")
-        waitFor("Next, MTN asks for the number, how much and your PIN. The number gets copied for you to paste.")
+        waitFor(byMenu)
     }
+
+    @Test
+    fun `asks which SIM card MoMo is on when only you know, and remembers it`() {
+        phone.callsAllowed = true
+        phone.cards = listOf(work, private)
+        fillIn("NUMBER", "0780000001", "1000")
+        waitFor("Which SIM is your MoMo on?")
+        compose.onNodeWithText("Choose the SIM your MoMo is on").assertIsDisplayed()
+        compose.onNodeWithText("Pay 1,000 RWF").assertIsNotEnabled()
+        compose.onNodeWithText("SIM 2, MTN Rwandacell").performClick()
+        waitFor("From SIM 2, MTN Rwandacell")
+        tapPay("Pay 1,000 RWF")
+        waitFor("The code: *182*1*1*0780000001*1000#\nDialled on SIM 2, MTN Rwandacell")
+
+        fillIn("NUMBER", "0780000001", "2000")
+        waitFor("From SIM 2, MTN Rwandacell")
+        compose.onNodeWithText("Which SIM is your MoMo on?").assertDoesNotExist()
+        tapPay("Pay 2,000 RWF")
+        waitFor("Finish in MTN's window")
+        assertEquals(listOf(2, 2), phone.slots)
+    }
+
+    @Test
+    fun `pays from the SIM card that MoMo's messages come in on, unless you say otherwise`() {
+        phone.callsAllowed = true
+        phone.cards = listOf(work, private)
+        messagesOn = private
+        fillIn("NUMBER", "0780000001", "1000")
+        waitFor("From SIM 2, MTN Rwandacell")
+        tapPay("Pay 1,000 RWF")
+        waitFor("Did MTN refuse it?")
+        compose.onNodeWithText("Open MTN's menu").assertExists()
+        compose.onNodeWithText("Use SIM 1 instead").assertDoesNotExist()
+        compose.onNodeWithText("I didn't pay").performClick()
+
+        waitFor("Change")
+        compose.onNodeWithText("Change").performClick()
+        compose.onNodeWithText("MoMo's messages come in here").assertIsDisplayed()
+        compose.onNodeWithText("SIM 1, Work").performClick()
+        waitFor("From SIM 1, Work")
+        tapPay("Pay 1,000 RWF")
+        waitFor("Use SIM 2 instead")
+        assertEquals(listOf(2, 1), phone.slots)
+    }
+
+    /** What happened on the first phone with two of MTN's SIM cards: a payment from the one without MoMo is refused. */
+    @Test
+    fun `goes on with the other SIM card after a refusal, and stays with it`() {
+        phone.callsAllowed = true
+        phone.cards = listOf(work, private)
+        runBlocking { settings.setMomoSim(work.id) }
+        fillIn("NUMBER", "0780000001", "1000")
+        waitFor("From SIM 1, Work")
+        tapPay("Pay 1,000 RWF")
+        waitFor("MTN says no at once when a SIM has no MoMo. This went out on SIM 1, Work.")
+        compose.onNodeWithText("Use SIM 2 instead").performScrollTo().performClick()
+        waitFor("The code: *182*1*1*0780000001*1000#\nDialled on SIM 2, MTN Rwandacell")
+        compose.onNodeWithText("Use SIM 1 instead").assertDoesNotExist()
+        compose.onNodeWithText("Open MTN's menu").assertExists()
+        sent(1_000)
+        waitFor("Paid")
+
+        fillIn("NUMBER", "0780000001", "2000")
+        waitFor("From SIM 2, MTN Rwandacell")
+        tapPay("Pay 2,000 RWF")
+        waitFor("Finish in MTN's window")
+        assertEquals(listOf(1, 2, 2), phone.slots)
+        assertEquals("one payment, on whichever card", 2_000L, runBlocking { db.startedPayments().byId(2) }?.amountMinor)
+    }
+
+    @Test
+    fun `what MTN refused on one SIM card says nothing about the other`() {
+        knowsTheWay()
+        phone.cards = listOf(work, private)
+        messagesOn = work
+        fillIn("NUMBER", "0780000001", "1000")
+        tapPay("Pay 1,000 RWF")
+        waitFor("Did MTN refuse it?")
+        compose.onNodeWithText("Open MTN's menu").performScrollTo().performClick()
+        waitForCodes(2)
+        compose.onNodeWithText("I didn't pay").performClick()
+        waitFor("Next, MTN asks for the number, how much and your PIN. The number gets copied for you to paste.")
+
+        messagesOn = private
+        fillIn("NUMBER", "0780000001", "2000")
+        waitFor("From SIM 2, MTN Rwandacell")
+        tapPay("Pay 2,000 RWF")
+        waitFor("Finish in MTN's window")
+        assertEquals("*182*1*1*0780000001*2000#", phone.codes.last())
+        assertEquals(listOf(1, 1, 2), phone.slots)
+    }
+
+    private val work = SimCard(id = 3, slot = 1, name = "Work", mtn = true)
+    private val private = SimCard(id = 7, slot = 2, name = "MTN Rwandacell", mtn = true)
 
     @Test
     fun `another amount typed in MTN's window is the one that counts`() {
         knowsTheWay()
+        works(FilledIn.KIND)
         fillIn("NUMBER", "0780000001", "1000")
         tapPay("Pay 1,000 RWF")
         waitFor("Finish in MTN's window")
@@ -417,8 +541,11 @@ class PayScreenTest {
         typeAmount("50000")
         compose.onNodeWithText("Fee").assertExists()
         tapPay("Move 50,000 RWF")
+        waitFor("Open MTN's menu")
+        assertEquals(listOf("*182*1*2*20000000123*50000#"), phone.codes)
+        compose.onNodeWithText("Open MTN's menu").performScrollTo().performClick()
         waitFor("Paste your account number")
-        assertEquals(listOf("*182*1*2#"), phone.codes)
+        assertEquals("*182*1*2#", phone.codes.last())
         assertEquals(listOf("20000000123, hidden"), phone.copied)
 
         receive {
@@ -441,7 +568,7 @@ class PayScreenTest {
         compose.onNode(hasText("You already paid Aline Uwase this amount", substring = true)).assertIsDisplayed()
         tapPay("Pay 7,500 RWF")
         waitFor("Finish in MTN's window")
-        assertEquals("*182*1*1#" to "0780000001", phone.codes.single() to phone.copied.single())
+        assertEquals("*182*1*1*0780000001*7500#", phone.codes.single())
     }
 
     private companion object {

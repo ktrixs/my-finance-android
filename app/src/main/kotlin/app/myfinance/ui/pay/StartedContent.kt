@@ -71,6 +71,7 @@ import app.myfinance.data.db.PaymentStatus
 import app.myfinance.pay.FilledIn
 import app.myfinance.pay.Opened
 import app.myfinance.pay.PayeeKind
+import app.myfinance.pay.SimCard
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.CardGap
@@ -88,6 +89,7 @@ data class StartedActions(
     val onBack: () -> Unit = {},
     val onOpenAgain: () -> Unit = {},
     val onOpenSurer: () -> Unit = {},
+    val onOpenOnOtherSim: () -> Unit = {},
     val onNotPaid: () -> Unit = {},
     val onTypeLess: (yes: Boolean) -> Unit = {},
     val onOpenTransaction: (Long) -> Unit = {},
@@ -100,6 +102,8 @@ data class StartedActions(
 fun StartedContent(
     payment: StartedUi,
     opened: Opened? = null,
+    sim: SimUsed? = null,
+    severalSims: Boolean = false,
     momoReadable: Boolean = true,
     opensByItself: Boolean = true,
     actions: StartedActions = StartedActions(),
@@ -138,11 +142,11 @@ fun StartedContent(
                         PaidCard(shown)
                         shown.paid?.less?.let { less ->
                             if (less.chosen) {
-                                Note("Less to type now", PayText.lessNextTime(less.filledIn), AppIcons.CheckCircle)
+                                Note("Less to type now", PayText.lessNextTime(shown.kind, less.filledIn), AppIcons.CheckCircle)
                             } else {
                                 NoticeCard(
                                     "Type less next time?",
-                                    PayText.typeLess(shown.kind, less.filledIn),
+                                    PayText.typeLess(shown.kind, shown.filledIn, less.filledIn),
                                     action = "Try it next time",
                                     onAction = { actions.onTypeLess(true) },
                                     icon = AppIcons.Bolt,
@@ -173,14 +177,9 @@ fun StartedContent(
                                 MaterialTheme.colorScheme.tertiary,
                             )
                         } else {
-                            StepsCard(shown, opened)
+                            StepsCard(shown, opened, sim?.card, severalSims)
                         }
-                        val surer = shown.surer
-                        if (surer == null) {
-                            Note("Did MTN refuse it?", PayText.refusedAnyway(shown.kind), AppIcons.Info)
-                        } else if (opened != Opened.NOWHERE) {
-                            NoticeCard("Did MTN refuse it?", PayText.refused(shown, surer), action = PayText.openSurer(surer), onAction = actions.onOpenSurer)
-                        }
+                        if (opened != Opened.NOWHERE) RefusedCard(shown, sim, actions)
                         if (opened == Opened.IN_DIALER && !opensByItself) {
                             TextButton(onClick = actions.onAllowCalls) { Text("Skip the dialer next time") }
                         }
@@ -188,6 +187,23 @@ fun StartedContent(
                 }
             }
         }
+    }
+}
+
+/**
+ * What to do when MTN refuses the code, which this app can't see happen. The other SIM card comes first when MoMo may
+ * be on it, and last when its messages say it isn't.
+ */
+@Composable
+private fun RefusedCard(payment: StartedUi, sim: SimUsed?, actions: StartedActions) {
+    val title = "Did MTN refuse it?"
+    val surer = payment.surer
+    val other = sim?.other
+    when {
+        other != null && (surer == null || !sim.sure) ->
+            NoticeCard(title, PayText.refusedOnSim(sim.card), action = PayText.openOnSim(other), onAction = actions.onOpenOnOtherSim, icon = AppIcons.SimCard)
+        surer != null -> NoticeCard(title, PayText.refused(payment, surer), action = PayText.openSurer(surer), onAction = actions.onOpenSurer)
+        else -> Note(title, PayText.refusedAnyway(payment.kind), AppIcons.Info)
     }
 }
 
@@ -233,9 +249,9 @@ private fun Headline(payment: StartedUi, opened: Opened?) {
     }
 }
 
-/** What to do in MTN's window, one thing after the other. */
+/** What to do in MTN's window, one thing after the other. [sim] is the card the code went out on, if there are two. */
 @Composable
-internal fun StepsCard(payment: StartedUi, opened: Opened? = null, showCode: Boolean = true) {
+internal fun StepsCard(payment: StartedUi, opened: Opened? = null, sim: SimCard? = null, severalSims: Boolean = false, showCode: Boolean = true) {
     AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (opened == Opened.NOWHERE) {
@@ -246,10 +262,10 @@ internal fun StepsCard(payment: StartedUi, opened: Opened? = null, showCode: Boo
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            PayText.steps(payment, opened).forEachIndexed { i, step -> Step(i + 1, step) }
+            PayText.steps(payment, opened, severalSims).forEachIndexed { i, step -> Step(i + 1, step) }
             if (showCode && opened != Opened.NOWHERE) {
                 SelectionContainer {
-                    Text("The code: ${payment.code}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(PayText.code(payment, sim), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -342,7 +358,7 @@ private fun StartedBar(payment: StartedUi, opened: Opened?, actions: StartedActi
                         modifier = Modifier.padding(bottom = 6.dp),
                     )
                     OutlinedButton(onClick = actions.onOpenAgain, shape = shape, modifier = wide) {
-                        Text(if (payment.filledIn == FilledIn.NOTHING) "Open the menu again" else "Open the code again", style = MaterialTheme.typography.titleMedium)
+                        Text(if (payment.filledIn <= FilledIn.KIND) "Open the menu again" else "Open the code again", style = MaterialTheme.typography.titleMedium)
                     }
                 }
                 TextButton(onClick = actions.onNotPaid) { Text("I didn't pay") }

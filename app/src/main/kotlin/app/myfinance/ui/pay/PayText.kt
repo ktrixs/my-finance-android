@@ -6,8 +6,10 @@ import app.myfinance.pay.FilledIn
 import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.MtnCodes
 import app.myfinance.pay.Opened
+import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.PhoneNumbers
+import app.myfinance.pay.SimCard
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -59,6 +61,7 @@ object PayText {
 
     /** What still has to be filled in; null when nothing does. */
     fun missing(state: PayUiState): String? = when (state.missing) {
+        Missing.SIM -> "Choose the SIM your MoMo is on"
         Missing.PAYEE -> when (state.kind) {
             PayeeKind.NUMBER -> "Pick someone, or type their number"
             PayeeKind.SHOP -> "Pick a shop, or type its MoMoPay code"
@@ -76,11 +79,41 @@ object PayText {
 
     /** What MTN's window will ask for, so that nothing there comes as a surprise. */
     fun asks(kind: PayeeKind, filledIn: FilledIn): String = when (filledIn) {
-        FilledIn.NOTHING -> "Next, MTN asks for ${theDigits(kind)}, how much and your PIN. The ${digitsWord(kind)} gets copied for you to paste."
-        else -> "Next, MTN ${asked(filledIn)}. This app never sees it."
+        FilledIn.NOTHING -> "Next, choose ${choice(kind)} in MTN's menu. It then ${asked(kind, filledIn)}. The ${digitsWord(kind)} gets copied for you to paste."
+        FilledIn.KIND -> "Next, MTN ${asked(kind, filledIn)}. The ${digitsWord(kind)} gets copied for you to paste."
+        else -> "Next, MTN ${asked(kind, filledIn)}. This app never sees it."
     }
 
-    private fun asked(filledIn: FilledIn) = if (filledIn == FilledIn.ALL) "asks for your PIN" else "asks how much and for your PIN"
+    private fun asked(kind: PayeeKind, filledIn: FilledIn) = when (filledIn) {
+        FilledIn.ALL -> "asks for your PIN"
+        FilledIn.PAYEE -> "asks how much and for your PIN"
+        else -> "asks for ${theDigits(kind)}, how much and your PIN"
+    }
+
+    /** What to choose in MTN's whole menu. */
+    private fun choice(kind: PayeeKind) = if (kind == PayeeKind.SHOP) "MoMoPay" else "Send money"
+
+    private fun choiceAfter(route: PayRoute) = when (route) {
+        PayRoute.MOMO_NUMBER -> "to another MTN number"
+        PayRoute.EKASH_NUMBER -> "to an Airtel number, by eKash"
+        PayRoute.EKASH_ACCOUNT -> "to a bank account, by eKash"
+        PayRoute.MOMO_PAY -> "to pay a shop"
+    }
+
+    /** "SIM 2, MTN Rwandacell". */
+    fun sim(card: SimCard): String = listOf(simNumber(card), card.name).filter { it.isNotBlank() }.joinToString(", ")
+
+    private fun simNumber(card: SimCard) = "SIM ${card.slot}"
+
+    /** What was dialled, and on which SIM card where there are two. */
+    fun code(payment: StartedUi, sim: SimCard?): String = "The code: ${payment.code}" + if (sim == null) "" else "\nDialled on ${sim(sim)}"
+
+    /** Why Android asks about phone calls. */
+    fun asksForCalls(severalSims: Boolean): String {
+        val dials = if (severalSims) "dial MTN's code, on the SIM with your MoMo," else "dial MTN's code,"
+        return "Whether My Finance may make phone calls. It only uses that to $dials so that MTN's window opens by itself. " +
+            "Without it, the code opens in your dialer and you tap call."
+    }
 
     /** Who a payment goes to, in one line: "to Aline, 0780 000 001". */
     fun toWhom(payment: StartedUi): String = listOfNotNull("to ${payment.name}", payment.to).joinToString(", ")
@@ -89,9 +122,12 @@ object PayText {
     data class Step(val title: String, val text: String)
 
     /** What to do, one after the other. MTN has to be told whatever the code leaves out. */
-    fun steps(payment: StartedUi, opened: Opened? = null): List<Step> = buildList {
-        if (opened == Opened.IN_DIALER) add(Step("Tap the call button", "The code is already filled in."))
-        if (payment.filledIn == FilledIn.NOTHING) add(Step("Paste ${theDigits(payment.kind)}", copied(payment)))
+    fun steps(payment: StartedUi, opened: Opened? = null, severalSims: Boolean = false): List<Step> = buildList {
+        if (opened == Opened.IN_DIALER) {
+            add(Step("Tap the call button", "The code is already filled in." + if (severalSims) " Call from the SIM with your MoMo." else ""))
+        }
+        if (payment.filledIn == FilledIn.NOTHING) add(Step("Choose ${choice(payment.kind)}", "Then ${choiceAfter(payment.route)}."))
+        if (payment.filledIn <= FilledIn.KIND) add(Step("Paste ${theDigits(payment.kind)}", copied(payment)))
         if (payment.filledIn != FilledIn.ALL) add(Step("Type the amount", "${payment.amountMinor}"))
         add(
             Step(
@@ -119,27 +155,43 @@ object PayText {
      * What to do when MTN refuses the code, which this app can't see happen. It says all of it: once MTN's window is
      * open again, it covers the steps. [surer] is what the next code has filled in.
      */
-    fun refused(payment: StartedUi, surer: FilledIn): String = when (surer) {
-        FilledIn.NOTHING ->
-            "Use MTN's own menu, like before. The ${digitsWord(payment.kind)} gets copied: press and hold to paste it there, then type " +
-                "${payment.amountMinor}, then your PIN."
-        else -> "Let MTN ask how much, like before. Type ${payment.amountMinor} there, then your PIN."
+    fun refused(payment: StartedUi, surer: FilledIn): String {
+        val paste = "The ${digitsWord(payment.kind)} gets copied: press and hold to paste it there, then type ${payment.amountMinor}, then your PIN."
+        return when (surer) {
+            FilledIn.NOTHING -> "Try MTN's whole menu. Choose ${choice(payment.kind)} there, then ${choiceAfter(payment.route)}. $paste"
+            FilledIn.KIND -> "Go through MTN's menu instead. $paste"
+            else -> "Let MTN ask how much instead. Type ${payment.amountMinor} there, then your PIN."
+        }
     }
 
-    fun openSurer(surer: FilledIn): String = if (surer == FilledIn.NOTHING) "Open MTN's menu" else "Open it without the amount"
+    fun openSurer(surer: FilledIn): String = when (surer) {
+        FilledIn.NOTHING -> "Open MTN's whole menu"
+        FilledIn.KIND -> "Open MTN's menu"
+        else -> "Open it without the amount"
+    }
 
-    /** When MTN refuses the code it tells people to dial itself, nothing on this side is left to change. */
+    /** MTN refuses everything on a SIM card without MoMo, in the same words as for any other reason. */
+    fun refusedOnSim(card: SimCard): String = "MTN says no at once when a SIM has no MoMo. This went out on ${sim(card)}."
+
+    fun openOnSim(card: SimCard): String = "Use ${simNumber(card)} instead"
+
+    /** When MTN refuses its own menu, nothing on this side is left to change. */
     fun refusedAnyway(kind: PayeeKind): String =
         "MTN may have trouble right now, or can't pay this ${digitsWord(kind)}. Try later, or call MTN on 100."
 
-    /** After a payment went through: what the app can fill in too, the next time. */
-    fun typeLess(kind: PayeeKind, more: FilledIn): String {
-        val what = if (more == FilledIn.ALL) "the amount" else theDigits(kind)
-        return "The app can fill in $what too, so that MTN only ${asked(more)}. If MTN refuses that, nothing is paid, and the app goes back to this way."
+    /** After a payment that had [now] filled in went through: how the app can save more typing the next time. */
+    fun typeLess(kind: PayeeKind, now: FilledIn, more: FilledIn): String {
+        val does = if (more == FilledIn.KIND) {
+            "choose ${choice(kind)} for you"
+        } else {
+            val what = listOfNotNull(theDigits(kind).takeIf { now < FilledIn.PAYEE }, "the amount".takeIf { more == FilledIn.ALL })
+            "fill in ${what.joinToString(" and ")} too"
+        }
+        return "The app can $does, so that MTN only ${asked(kind, more)}. If MTN refuses that, nothing is paid, and the app goes back to this way."
     }
 
     /** What you said yes to in [typeLess]. */
-    fun lessNextTime(more: FilledIn): String = "The next time, MTN only ${asked(more)}."
+    fun lessNextTime(kind: PayeeKind, more: FilledIn): String = "The next time, MTN only ${asked(kind, more)}."
 
     private fun theDigits(kind: PayeeKind): String = when (kind) {
         PayeeKind.NUMBER -> "the number"

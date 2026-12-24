@@ -33,6 +33,7 @@ data class ReadyUi(
     val payment: StartedUi,
     /** Android will ask to let the app make calls, which needs a reason first. */
     val asksForCalls: Boolean,
+    val severalSims: Boolean = false,
 )
 
 /** What to do in MTN's window, before it opens and covers this. Shown the first time, not with every payment. */
@@ -66,12 +67,7 @@ fun ReadyContent(ready: ReadyUi, onOpen: () -> Unit = {}, onBack: () -> Unit = {
             }
             StepsCard(ready.payment, showCode = false)
             if (ready.asksForCalls) {
-                Note(
-                    "Android asks something first",
-                    "Whether My Finance may make phone calls. It only uses that to dial MTN's code, so that MTN's window opens by itself. " +
-                        "Without it, the code opens in your dialer and you tap call.",
-                    AppIcons.Smartphone,
-                )
+                Note("Android asks something first", PayText.asksForCalls(ready.severalSims), AppIcons.Smartphone)
             }
         }
     }
