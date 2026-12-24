@@ -330,6 +330,9 @@ fun NoticeCard(
     modifier: Modifier = Modifier,
     icon: ImageVector = AppIcons.Info,
     color: Color = MaterialTheme.colorScheme.primary,
+    /** What says no to it, for something that would otherwise be asked again. */
+    refusal: String? = null,
+    onRefuse: () -> Unit = {},
 ) {
     Surface(modifier.fillMaxWidth().arrives().opensNext(20.dp), shape = RoundedCornerShape(20.dp), color = color.copy(alpha = 0.09f)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
@@ -340,17 +343,22 @@ fun NoticeCard(
                 Spacer(Modifier.height(2.dp))
                 Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    action,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = color,
-                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onAction)
-                        .padding(vertical = 4.dp),
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    NoticeAction(action, color, onAction)
+                    refusal?.let { NoticeAction(it, MaterialTheme.colorScheme.onSurfaceVariant, onRefuse) }
+                }
             }
         }
     }
 }
+
+@Composable
+private fun NoticeAction(text: String, color: Color, onClick: () -> Unit) = Text(
+    text,
+    style = MaterialTheme.typography.labelLarge,
+    color = color,
+    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp),
+)
 
 /** A friendly line for an empty list. */
 @Composable

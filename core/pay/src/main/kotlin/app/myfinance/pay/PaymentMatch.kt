@@ -32,11 +32,19 @@ object PaymentMatch {
     /** Long enough to look for your PIN and try again, short enough not to take a later payment for this one. */
     val LATE: Duration = Duration.ofMinutes(20)
 
-    /** The payment [message] says went through, or null when it is about one the app didn't start. */
-    fun find(message: Txn, waiting: List<WaitingPayment>): WaitingPayment? =
-        waiting.filter { fits(message, it) }.minWithOrNull(
-            compareByDescending<WaitingPayment> { evidence(message, it) }.thenBy { it.dropped }.thenBy { away(it, message.at) },
-        )
+    /**
+     * The payment [message] says went through, or null when it is about one the app didn't start. MTN's window may ask
+     * how much, so it can end up being another amount than the one filled in here; then the message has to show the
+     * payee beyond doubt.
+     */
+    fun find(message: Txn, waiting: List<WaitingPayment>): WaitingPayment? {
+        val (same, other) = waiting.filter { fits(message, it) }.partition { it.amountMinor == message.amountMinor }
+        return best(message, same) ?: best(message, other.filter { !it.dropped && showsPayee(message, it) })
+    }
+
+    private fun best(message: Txn, payments: List<WaitingPayment>): WaitingPayment? = payments.minWithOrNull(
+        compareByDescending<WaitingPayment> { evidence(message, it) }.thenBy { it.dropped }.thenBy { away(it, message.at) },
+    )
 
     /**
      * The payment a message that says "failed" is about. Those come in several wordings and name the payee in none
@@ -69,8 +77,7 @@ object PaymentMatch {
     private fun isAirtel(bank: String?): Boolean = bank?.startsWith("AIRTEL") == true
 
     private fun fits(message: Txn, payment: WaitingPayment): Boolean =
-        message.currency == "RWF" && message.amountMinor == payment.amountMinor && payment.route in routesOf(message) &&
-            isAround(message.at, payment) && evidence(message, payment) >= 0
+        message.currency == "RWF" && payment.route in routesOf(message) && isAround(message.at, payment) && evidence(message, payment) >= 0
 
     private fun isAround(at: LocalDateTime, payment: WaitingPayment): Boolean =
         !at.isBefore(payment.startedAt.minus(EARLY)) && !at.isAfter(payment.startedAt.plus(LATE))
@@ -94,6 +101,13 @@ object PaymentMatch {
             null -> 0
             false -> -1
         }
+    }
+
+    /** By their number or code, or their whole name the way MoMo wrote it before. */
+    private fun showsPayee(message: Txn, payment: WaitingPayment): Boolean = when (evidence(message, payment)) {
+        2 -> true
+        1 -> MatchKeys.normalize(message.counterparty.orEmpty()) == MatchKeys.normalize(payment.momoName.orEmpty())
+        else -> false
     }
 
     /**

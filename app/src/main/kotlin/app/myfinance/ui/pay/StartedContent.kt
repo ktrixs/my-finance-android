@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import app.myfinance.data.db.PaymentStatus
+import app.myfinance.pay.FilledIn
 import app.myfinance.pay.Opened
 import app.myfinance.pay.PayeeKind
 import app.myfinance.ui.components.AppCard
@@ -86,8 +87,9 @@ import kotlinx.coroutines.launch
 data class StartedActions(
     val onBack: () -> Unit = {},
     val onOpenAgain: () -> Unit = {},
-    val onOpenMenu: () -> Unit = {},
+    val onOpenSurer: () -> Unit = {},
     val onNotPaid: () -> Unit = {},
+    val onTypeLess: (yes: Boolean) -> Unit = {},
     val onOpenTransaction: (Long) -> Unit = {},
     val onOpenSettings: () -> Unit = {},
     val onAllowCalls: () -> Unit = {},
@@ -98,7 +100,6 @@ data class StartedActions(
 fun StartedContent(
     payment: StartedUi,
     opened: Opened? = null,
-    byMenu: Boolean = false,
     momoReadable: Boolean = true,
     opensByItself: Boolean = true,
     actions: StartedActions = StartedActions(),
@@ -115,8 +116,8 @@ fun StartedContent(
         }
     }
     Scaffold(
-        topBar = { AppTopBar("Pay", onBack = actions.onBack) },
-        bottomBar = { StartedBar(payment, opened, byMenu, actions) },
+        topBar = { if (payment.status == PaymentStatus.WAITING) PaymentTopBar(payment, actions.onBack) else AppTopBar("Pay", onBack = actions.onBack) },
+        bottomBar = { StartedBar(payment, opened, actions) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         AnimatedContent(
@@ -133,7 +134,24 @@ fun StartedContent(
             ) {
                 Headline(shown, opened)
                 when (shown.status) {
-                    PaymentStatus.PAID -> PaidCard(shown)
+                    PaymentStatus.PAID -> {
+                        PaidCard(shown)
+                        shown.paid?.less?.let { less ->
+                            if (less.chosen) {
+                                Note("Less to type now", PayText.lessNextTime(less.filledIn), AppIcons.CheckCircle)
+                            } else {
+                                NoticeCard(
+                                    "Type less next time?",
+                                    PayText.typeLess(shown.kind, less.filledIn),
+                                    action = "Try it next time",
+                                    onAction = { actions.onTypeLess(true) },
+                                    icon = AppIcons.Bolt,
+                                    refusal = "Keep it like this",
+                                    onRefuse = { actions.onTypeLess(false) },
+                                )
+                            }
+                        }
+                    }
                     PaymentStatus.FAILED -> FailedCard(shown)
                     else -> {
                         if (!momoReadable) {
@@ -152,14 +170,16 @@ fun StartedContent(
                                 "Nothing from MoMo yet",
                                 "If you paid, its message can take a while. You can leave this page: the payment is recorded when the message comes.",
                                 AppIcons.Schedule,
+                                MaterialTheme.colorScheme.tertiary,
                             )
                         } else {
-                            StepsCard(shown, opened, byMenu)
+                            StepsCard(shown, opened)
                         }
-                        if (byMenu) {
-                            Note("Did MTN refuse it here too?", PayText.refusedInMenu(shown.kind), AppIcons.Info)
+                        val surer = shown.surer
+                        if (surer == null) {
+                            Note("Did MTN refuse it?", PayText.refusedAnyway(shown.kind), AppIcons.Info)
                         } else if (opened != Opened.NOWHERE) {
-                            NoticeCard("Did MTN refuse it?", PayText.refused(shown), action = "Open MTN's menu", onAction = actions.onOpenMenu)
+                            NoticeCard("Did MTN refuse it?", PayText.refused(shown, surer), action = PayText.openSurer(surer), onAction = actions.onOpenSurer)
                         }
                         if (opened == Opened.IN_DIALER && !opensByItself) {
                             TextButton(onClick = actions.onAllowCalls) { Text("Skip the dialer next time") }
@@ -171,7 +191,12 @@ fun StartedContent(
     }
 }
 
-/** How it stands, how much and to whom. */
+/** Who and how much, where MTN's window leaves it readable while you type them there. */
+@Composable
+internal fun PaymentTopBar(payment: StartedUi, onBack: () -> Unit) =
+    AppTopBar(PayText.money(payment.amountMinor), subtitle = PayText.toWhom(payment), onBack = onBack)
+
+/** How it stands. Once MTN's window is out of the way, also how much and to whom. */
 @Composable
 private fun Headline(payment: StartedUi, opened: Opened?) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -198,8 +223,9 @@ private fun Headline(payment: StartedUi, opened: Opened?) {
                 liveRegion = LiveRegionMode.Polite
             },
         )
+        if (payment.status == PaymentStatus.WAITING) return@Column
         Spacer(Modifier.height(10.dp))
-        Text(PayText.money(payment.amountMinor), style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
+        Text(PayText.money(payment.paid?.amountMinor ?: payment.amountMinor), style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
         Spacer(Modifier.height(2.dp))
         Text("to ${payment.name}", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         payment.to?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = muted) }
@@ -209,23 +235,21 @@ private fun Headline(payment: StartedUi, opened: Opened?) {
 
 /** What to do in MTN's window, one thing after the other. */
 @Composable
-private fun StepsCard(payment: StartedUi, opened: Opened?, byMenu: Boolean) {
-    val code = if (byMenu) payment.menuCode else payment.code
+internal fun StepsCard(payment: StartedUi, opened: Opened? = null, showCode: Boolean = true) {
     AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (opened == Opened.NOWHERE) {
-                SelectionContainer { Text(code, style = MaterialTheme.typography.titleLarge) }
+                SelectionContainer { Text(payment.code, style = MaterialTheme.typography.titleLarge) }
                 Text(
                     "This device can't open it. Dial it on the phone with your MTN SIM.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            val steps = PayText.steps(payment, opened, byMenu)
-            steps.forEachIndexed { i, step -> Step(i + 1, step) }
-            if (opened != Opened.NOWHERE) {
+            PayText.steps(payment, opened).forEachIndexed { i, step -> Step(i + 1, step) }
+            if (showCode && opened != Opened.NOWHERE) {
                 SelectionContainer {
-                    Text("The code: $code", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("The code: ${payment.code}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -248,10 +272,9 @@ private fun Step(number: Int, step: PayText.Step) {
 
 /** Something to know, with nothing to tap. */
 @Composable
-private fun Note(title: String, text: String, icon: ImageVector) {
-    val tint = MaterialTheme.colorScheme.tertiary
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(tint.copy(alpha = 0.10f)).padding(16.dp)) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+internal fun Note(title: String, text: String, icon: ImageVector, color: Color = MaterialTheme.colorScheme.primary) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(color.copy(alpha = 0.09f)).padding(16.dp)) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(12.dp))
         Column {
             Text(title, style = MaterialTheme.typography.titleSmall)
@@ -265,6 +288,7 @@ private fun Note(title: String, text: String, icon: ImageVector) {
 private fun PaidCard(payment: StartedUi) {
     val paid = payment.paid ?: return
     AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 12.dp)) {
+        if (paid.amountMinor != payment.amountMinor) CostLine("You filled in", PayText.money(payment.amountMinor), MaterialTheme.colorScheme.tertiary)
         // Who really got it, when the app calls them something else.
         paid.name?.takeIf { !it.equals(payment.name, ignoreCase = true) }?.let { CostLine("Name on MoMo", it) }
         CostLine("Fee", if (paid.feeMinor == 0L) "None" else PayText.money(paid.feeMinor))
@@ -292,7 +316,7 @@ private fun FailedCard(payment: StartedUi) {
 
 /** What to do next, in reach of a thumb. */
 @Composable
-private fun StartedBar(payment: StartedUi, opened: Opened?, byMenu: Boolean, actions: StartedActions) {
+private fun StartedBar(payment: StartedUi, opened: Opened?, actions: StartedActions) {
     Column(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).navigationBarsPadding()
             .padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 6.dp),
@@ -318,7 +342,7 @@ private fun StartedBar(payment: StartedUi, opened: Opened?, byMenu: Boolean, act
                         modifier = Modifier.padding(bottom = 6.dp),
                     )
                     OutlinedButton(onClick = actions.onOpenAgain, shape = shape, modifier = wide) {
-                        Text(if (byMenu) "Open the menu again" else "Open the code again", style = MaterialTheme.typography.titleMedium)
+                        Text(if (payment.filledIn == FilledIn.NOTHING) "Open the menu again" else "Open the code again", style = MaterialTheme.typography.titleMedium)
                     }
                 }
                 TextButton(onClick = actions.onNotPaid) { Text("I didn't pay") }
@@ -338,27 +362,31 @@ private fun isLate(payment: StartedUi): Boolean {
     return late
 }
 
-/** Rings that go out from the phone for as long as the app waits. They stand still in screenshots. */
+/**
+ * Rings that go out from the phone for as long as the app waits; without them it has yet to open anything. They stand
+ * still in screenshots.
+ */
 @Composable
-private fun WaitingMark() {
+internal fun WaitingMark(waiting: Boolean = true) {
     val color = MaterialTheme.colorScheme.primary
-    val going: State<Float>? = if (LocalInspectionMode.current) {
+    val going: State<Float>? = if (LocalInspectionMode.current || !waiting) {
         null
     } else {
         rememberInfiniteTransition(label = "waiting").animateFloat(0f, 1f, infiniteRepeatable(tween(2_600, easing = LinearEasing)), label = "ring")
     }
     Box(
-        Modifier.size(MARK_ROOM).drawBehind {
+        Modifier.size(WAITING_ROOM).drawBehind {
+            if (!waiting) return@drawBehind
             repeat(RINGS) { i ->
                 val out = ((going?.value ?: 0.35f) + i / RINGS.toFloat()) % 1f
-                val radius = lerp(MARK.toPx() / 2, size.minDimension / 2 - 2.dp.toPx(), out)
+                val radius = lerp(WAITING.toPx() / 2, size.minDimension / 2 - 2.dp.toPx(), out)
                 drawCircle(color, radius, alpha = 0.35f * (1f - out), style = Stroke(2.dp.toPx()))
             }
         },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(MARK).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
-            Icon(AppIcons.Smartphone, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(34.dp))
+        Box(Modifier.size(WAITING).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+            Icon(AppIcons.Smartphone, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(26.dp))
         }
     }
 }
@@ -407,6 +435,10 @@ private fun StillMark(content: @Composable () -> Unit) {
 
 private val MARK = 72.dp
 private val MARK_ROOM = 148.dp
+
+/** Smaller while there are steps to read below it. */
+private val WAITING = 52.dp
+private val WAITING_ROOM = 104.dp
 private const val RINGS = 3
 private const val TICK_AFTER_MS = 140L
 

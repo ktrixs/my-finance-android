@@ -83,6 +83,9 @@ class PaymentsRepository @Inject constructor(
     /** You didn't pay after all. */
     suspend fun drop(id: Long) = change(id) { it.copy(status = PaymentStatus.DROPPED) }
 
+    /** Whether MoMo said that a payment went through. */
+    suspend fun wentThrough(id: Long): Boolean = started.byId(id)?.status == PaymentStatus.PAID
+
     /** Changes a payment MoMo hasn't confirmed: one that is paid stays paid, whichever comes first. */
     private suspend fun change(id: Long, to: (StartedPaymentEntity) -> StartedPaymentEntity) = db.withTransaction {
         started.byId(id)?.takeIf { it.status != PaymentStatus.PAID }?.let { started.update(to(it)) }

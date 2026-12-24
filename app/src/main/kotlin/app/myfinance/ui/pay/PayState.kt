@@ -22,7 +22,9 @@ import app.myfinance.parser.Direction
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.AfterPayment
 import app.myfinance.pay.BankAccounts
+import app.myfinance.pay.CodeWay
 import app.myfinance.pay.DraftMessage
+import app.myfinance.pay.FilledIn
 import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.KnownPayees
 import app.myfinance.pay.MoMoFees
@@ -98,6 +100,7 @@ class PayData(
     /** Payments opened from the app that MoMo has said nothing about yet, the last one first. */
     val waiting: List<StartedPaymentEntity> = emptyList(),
     val plan: PlanSettings = PlanSettings(),
+    val codeWay: (PayRoute) -> CodeWay = CodeWay::startOf,
 ) {
     val txns: List<Txn> = ledger.rows.filter { it.wallet.type == Wallet.MOMO }.map { it.categorized.txn }
     val categorizer = Categorizer(rules.associate { it.matchKey to it.categoryKey }, settings, ledger.rows.map { it.categorized.txn })
@@ -147,6 +150,8 @@ data class PayUiState(
     /** Who gets it: picked, or typed in full. */
     val payee: KnownPayee? = null,
     val network: Network? = null,
+    /** How much of it the code will tell MTN; its window asks for the rest. */
+    val filledIn: FilledIn = FilledIn.NOTHING,
     /** Who to choose from, while no one is chosen. */
     val choices: List<KnownPayee> = emptyList(),
     /** How many more there are to show. */
@@ -232,6 +237,7 @@ object PayUi {
             momoAt = data.momoAt,
             payee = payee,
             network = network,
+            filledIn = data.codeWay(route).filledIn,
             choices = choices.take(most),
             moreChoices = (choices.size - most).coerceAtLeast(0),
             shouldEndWith = shouldEndWith(form, payee, data),

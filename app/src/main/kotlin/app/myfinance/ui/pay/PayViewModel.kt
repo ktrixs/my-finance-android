@@ -13,9 +13,11 @@ import app.myfinance.data.db.PaymentStatus
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.pay.BankAccounts
 import app.myfinance.pay.CodeOpener
+import app.myfinance.pay.CodeWay
+import app.myfinance.pay.FilledIn
 import app.myfinance.pay.KnownPayee
-import app.myfinance.pay.MtnCodes
 import app.myfinance.pay.Network
+import app.myfinance.pay.NewPayment
 import app.myfinance.pay.Opened
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.PaymentsRepository
@@ -26,6 +28,7 @@ import app.myfinance.ui.home.PlanSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -59,6 +62,10 @@ class PayViewModel @Inject constructor(
     var form by mutableStateOf(PayForm(PayeeKind.entries.firstOrNull { it.name == savedState.get<String>("kind") } ?: PayeeKind.NUMBER))
         private set
 
+    /** Filled in, with something to read before MTN's window opens and covers it; null otherwise. */
+    var ready by mutableStateOf<ReadyUi?>(null)
+        private set
+
     /** Where the last code went, for what to do next. Not known after Android closed the app meanwhile. */
     var opened by mutableStateOf<Opened?>(null)
         private set
@@ -76,7 +83,7 @@ class PayViewModel @Inject constructor(
         combine(payments.saved, payments.waiting, ::Pair),
         settings.settings,
     ) { (book, summaries), rules, (saved, waiting), s ->
-        PayData(summaries, book, rules, s.categorizerSettings(), saved, waiting, PlanSettings(s.salaryMinor, s.savePercent))
+        PayData(summaries, book, rules, s.categorizerSettings(), saved, waiting, PlanSettings(s.salaryMinor, s.savePercent), s::codeWay)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -87,22 +94,24 @@ class PayViewModel @Inject constructor(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PayUiState(kind = form.kind))
 
+    /** How much of the started payment its last code told MTN, kept by name for when Android closes the app meanwhile. */
+    private val filledIn: Flow<FilledIn?> = savedState.getStateFlow<String?>(FILLED_IN, null).map { name -> FilledIn.entries.firstOrNull { it.name == name } }
+
     /** The payment whose code was opened, until you are done with it. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val started: StateFlow<StartedUi?> = savedState.getStateFlow(STARTED, NONE)
         .flatMapLatest { id ->
-            if (id == NONE) flowOf(null) else combine(payments.observe(id), analytics.ledger) { payment, book ->
-                payment?.takeIf { it.status != PaymentStatus.DROPPED }?.let { StartedUi.of(it, book) }
+            if (id == NONE) flowOf(null) else combine(payments.observe(id), analytics.ledger, filledIn, settings.settings) { payment, book, filledIn, s ->
+                payment?.takeIf { it.status != PaymentStatus.DROPPED }
+                    ?.let { StartedUi.of(it, book, filledIn ?: CodeWay.sure(it.route), s.codeWay(it.route)) }
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** Whether MTN's own menu was opened for the started payment, instead of the code with everything in it. */
-    val byMenu: StateFlow<Boolean> = savedState.getStateFlow(BY_MENU, false)
-
     val sim: Sim get() = opener.sim
 
     init {
+        viewModelScope.launch { settleTrials() }
         // Paying someone again, or paying a loan back: filled in from it, unless you were quicker.
         val again = savedState.get<Long>("tx")?.takeIf { it > 0 }
         val loan = savedState.get<String>("loan")
@@ -193,37 +202,90 @@ class PayViewModel @Inject constructor(
     /** What to ask Android for before the next code, once the reason was given; empty when there is nothing to ask. */
     val missingPermissions: List<String> get() = opener.missingPermissions
 
-    suspend fun phoneExplained(): Boolean = settings.current().phoneExplained
-
     fun setPhoneExplained() {
         viewModelScope.launch { settings.setPhoneExplained() }
     }
 
-    /** Saves the payment as started and opens its code. */
-    fun pay() = openOnce {
-        val known = data.value ?: return@openOnce
+    /** Pay was tapped. The first time there is something to paste, or Android has to be asked, that is explained first. */
+    fun payOrExplain() = openOnce {
+        val payment = newPayment() ?: return@openOnce
+        settleTrials()
+        val s = settings.current()
+        val filledIn = s.codeWay(payment.route).filledIn
+        val asksForCalls = missingPermissions.isNotEmpty() && !s.phoneExplained
+        if (asksForCalls || (filledIn == FilledIn.NOTHING && !s.menuExplained)) {
+            ready = ReadyUi(StartedUi.of(payment, filledIn), asksForCalls)
+        } else {
+            start(payment)
+        }
+    }
+
+    /** Opens MTN's window, with everything read that there was to read. */
+    fun pay() = openOnce { newPayment()?.let { start(it) } }
+
+    /** Back to the form from what there was to read. */
+    fun notYet() {
+        ready = null
+    }
+
+    /** The payment as filled in; null while something is missing, or when it was started a moment ago. */
+    private suspend fun newPayment(): NewPayment? {
+        val known = data.value?.takeIf { (savedState[STARTED] ?: NONE) == NONE } ?: return null
         // From the form itself: the screen's state can be a letter behind.
-        val filledIn = form
-        val payment = withContext(Dispatchers.Default) { build(filledIn, known) }.payment ?: return@openOnce
+        val typed = form
+        return withContext(Dispatchers.Default) { build(typed, known) }.payment
+    }
+
+    /** Saves [payment] as started and opens its code. */
+    private suspend fun start(payment: NewPayment) {
         val id = payments.start(payment)
-        opened = opener.open(MtnCodes.pay(payment.route, payment.payee.digits!!, payment.amountMinor))
-        savedState[BY_MENU] = false
+        settings.changeCodeWay(payment.route) { it.usedFor(id) }
+        val filledIn = settings.current().codeWay(payment.route).filledIn
+        if (filledIn == FilledIn.NOTHING) settings.setMenuExplained()
+        dial(StartedUi.of(payment, filledIn))
         savedState[STARTED] = id
     }
 
     /** Opens the same code again: MTN's window was closed too soon, or MoMo said the payment failed. */
-    fun openAgain() = reopen(byMenu.value)
+    fun openAgain() = openOnce { started.value?.let { reopen(it) } }
 
-    /** Opens MTN's own menu for the same payment, after MTN refused the code with everything in it. */
-    fun openMenu() = reopen(menu = true)
-
-    private fun reopen(menu: Boolean) = openOnce {
+    /** MTN refused the code: opens one with less filled in, and starts with that from now on. */
+    fun openSurer() = openOnce {
         val payment = started.value ?: return@openOnce
+        val surer = payment.surer ?: return@openOnce
+        settings.changeCodeWay(payment.route) { it.refused(payment.filledIn) }
+        reopen(payment.copy(filledIn = surer))
+    }
+
+    private suspend fun reopen(payment: StartedUi) {
         payments.startAgain(payment.id)
-        savedState[BY_MENU] = menu
+        dial(payment)
+    }
+
+    private fun dial(payment: StartedUi) {
         // Each time: something else may have been copied since.
-        if (menu) opener.copy(payment.digits, hidden = payment.kind == PayeeKind.BANK)
-        opened = opener.open(if (menu) payment.menuCode else payment.code)
+        if (payment.filledIn == FilledIn.NOTHING) opener.copy(payment.digits, hidden = payment.kind == PayeeKind.BANK)
+        opened = opener.open(payment.code)
+        savedState[FILLED_IN] = payment.filledIn.name
+    }
+
+    /** Whether there should be one thing less to type in MTN's window from the next payment on, if MTN takes that. */
+    fun typeLess(yes: Boolean) {
+        val payment = started.value ?: return
+        val less = payment.paid?.less?.takeIf { !it.chosen } ?: return
+        viewModelScope.launch { settings.changeCodeWay(payment.route) { if (yes) it.trying(less.filledIn) else it.enough() } }
+    }
+
+    /**
+     * What was tried out stays if MoMo said that its payment went through. If not, for whatever reason, the next one
+     * goes the way that worked before. The payment on screen is left alone: it may still go through.
+     */
+    private suspend fun settleTrials() {
+        for ((route, way) in settings.current().codeWays) {
+            val trial = way.trial?.takeIf { it != CodeWay.NOT_USED && it != savedState[STARTED] } ?: continue
+            val wentThrough = payments.wentThrough(trial)
+            settings.changeCodeWay(route) { if (it == way) it.tried(wentThrough) else it }
+        }
     }
 
     private fun openOnce(open: suspend () -> Unit) {
@@ -243,7 +305,9 @@ class PayViewModel @Inject constructor(
         val payment = started.value ?: return
         viewModelScope.launch {
             payments.drop(payment.id)
+            ready = null
             savedState[STARTED] = NONE
+            settleTrials()
         }
     }
 
@@ -253,7 +317,7 @@ class PayViewModel @Inject constructor(
 
     private companion object {
         const val STARTED = "started"
-        const val BY_MENU = "byMenu"
+        const val FILLED_IN = "filledIn"
         const val NONE = 0L
         const val MAX_QUERY = 40
     }

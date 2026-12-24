@@ -79,8 +79,10 @@ import app.myfinance.ui.category.CategoryContent
 import app.myfinance.ui.category.CategoryStateBuilder
 import app.myfinance.data.BinanceStateBuilder
 import app.myfinance.data.db.PaymentStatus
+import app.myfinance.pay.FilledIn
 import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.Opened
+import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.Sim
 import app.myfinance.ui.binance.AddBinanceContent
@@ -112,6 +114,8 @@ import app.myfinance.ui.pay.PayContent
 import app.myfinance.ui.pay.PayData
 import app.myfinance.ui.pay.PayForm
 import app.myfinance.ui.pay.PayUi
+import app.myfinance.ui.pay.ReadyContent
+import app.myfinance.ui.pay.ReadyUi
 import app.myfinance.ui.pay.StartedContent
 import app.myfinance.ui.pay.StartedUi
 import app.myfinance.ui.plan.PlanBasis
@@ -679,47 +683,82 @@ class ScreenshotTest {
 
     @Test fun payMyBankFirst() = shoot("16-pay-bank-first") { Paying(PayForm(PayeeKind.BANK), data.payData(saved = emptyList())) }
 
-    private fun startedPayment(status: PaymentStatus, paid: StartedUi.Paid? = null, minutesAgo: Int = 0) = StartedUi(
-        id = 1, status = status, kind = PayeeKind.NUMBER, name = "Aline", to = "0780 000 001", nameAtMtn = "Aline Uwase", amountMinor = 5_000,
-        digits = "0780000001", code = "*182*1*1*0780000001*5000#", menuCode = "*182*1*1#",
-        startedAt = System.currentTimeMillis() - minutesAgo * 60_000L, paid = paid,
+    private fun startedPayment(
+        status: PaymentStatus = PaymentStatus.WAITING,
+        paid: StartedUi.Paid? = null,
+        minutesAgo: Int = 0,
+        filledIn: FilledIn = FilledIn.NOTHING,
+    ) = StartedUi(
+        id = 1, status = status, route = PayRoute.MOMO_NUMBER, name = "Aline", to = "0780 000 001", nameAtMtn = "Aline Uwase", amountMinor = 5_000,
+        digits = "0780000001", filledIn = filledIn, startedAt = System.currentTimeMillis() - minutesAgo * 60_000L, paid = paid,
     )
 
-    private val paidInFull = StartedUi.Paid(txId = 1, feeMinor = 100, balanceMinor = 597_200, name = "Aline Uwase", category = Categories.SENT_PEOPLE)
+    private val paidInFull = StartedUi.Paid(
+        txId = 1, amountMinor = 5_000, feeMinor = 100, balanceMinor = 597_200, name = "Aline Uwase", category = Categories.SENT_PEOPLE,
+        less = StartedUi.LessToType(FilledIn.PAYEE, chosen = false),
+    )
 
-    @Test fun payWaiting() = still("16-pay-waiting") { StartedContent(startedPayment(PaymentStatus.WAITING), Opened.DIALLED) }
+    /** What there is to read before MTN's window opens, all of it in sight on a small phone. */
+    @Test fun payReady() {
+        still("16-pay-ready") { ReadyContent(ReadyUi(startedPayment(), asksForCalls = false)) }
+        compose.onNodeWithText("Type your MoMo PIN there").assertIsDisplayed()
+    }
 
-    @Test fun payWaitingDark() = still("16-pay-waiting-dark", dark = true) { StartedContent(startedPayment(PaymentStatus.WAITING), Opened.DIALLED) }
+    @Test fun payReadyDark() = still("16-pay-ready-dark", dark = true) { ReadyContent(ReadyUi(startedPayment(), asksForCalls = false)) }
+
+    @Test fun payReadyAsking() = still("16-pay-ready-asking") {
+        val shop = startedPayment(filledIn = FilledIn.PAYEE).copy(
+            route = PayRoute.MOMO_PAY, name = "Hillview Market", to = "052341", nameAtMtn = "Hillview Market", digits = "052341", amountMinor = 18_400,
+        )
+        ReadyContent(ReadyUi(shop, asksForCalls = true))
+    }
+
+    @Test fun payWaiting() {
+        still("16-pay-waiting") { StartedContent(startedPayment(), Opened.DIALLED) }
+        compose.onNodeWithText("Type your MoMo PIN there").assertIsDisplayed()
+        compose.onNodeWithText("Open the menu again").assertIsDisplayed()
+    }
+
+    @Test fun payWaitingDark() = still("16-pay-waiting-dark", dark = true) { StartedContent(startedPayment(), Opened.DIALLED) }
+
+    /** Less to type, which MTN may refuse: the way back is in sight below its window. */
+    @Test fun payTryingLess() {
+        still("16-pay-trying-less") { StartedContent(startedPayment(filledIn = FilledIn.PAYEE), Opened.DIALLED) }
+        compose.onNodeWithText("Open MTN's menu").assertIsDisplayed()
+    }
+
+    @Test fun payTryingLessDark() = still("16-pay-trying-less-dark", dark = true) {
+        StartedContent(startedPayment(filledIn = FilledIn.PAYEE), Opened.DIALLED)
+    }
 
     /** No message for minutes: what may have happened is in sight, instead of steps that are over. */
     @Test fun payLate() {
-        still("16-pay-late") { StartedContent(startedPayment(PaymentStatus.WAITING, minutesAgo = 3), Opened.DIALLED) }
+        still("16-pay-late") { StartedContent(startedPayment(minutesAgo = 3), Opened.DIALLED) }
         compose.onNodeWithText("Nothing from MoMo yet").assertIsDisplayed()
-        compose.onNodeWithText("Open MTN's menu").assertIsDisplayed()
+        compose.onNodeWithText("Did MTN refuse it?").assertIsDisplayed()
         compose.onNodeWithText("Check the name MTN shows").assertDoesNotExist()
     }
 
     /** A code for another phone has to stay readable, however long it takes. */
     @Test fun payNowhereLate() {
-        still("16-pay-nowhere") { StartedContent(startedPayment(PaymentStatus.WAITING, minutesAgo = 3), Opened.NOWHERE) }
-        compose.onNodeWithText("*182*1*1*0780000001*5000#").assertIsDisplayed()
+        still("16-pay-nowhere") { StartedContent(startedPayment(minutesAgo = 3, filledIn = FilledIn.PAYEE), Opened.NOWHERE) }
+        compose.onNodeWithText("*182*1*1*0780000001#").assertIsDisplayed()
         compose.onNodeWithText("Nothing from MoMo yet").assertDoesNotExist()
         compose.onNodeWithText("Open MTN's menu").assertDoesNotExist()
     }
 
-    @Test fun payByMenu() = still("16-pay-by-menu") { StartedContent(startedPayment(PaymentStatus.WAITING), Opened.DIALLED, byMenu = true) }
-
-    @Test fun payByMenuDark() = still("16-pay-by-menu-dark", dark = true) {
-        StartedContent(startedPayment(PaymentStatus.WAITING), Opened.DIALLED, byMenu = true)
-    }
-
     @Test fun payInDialer() = still("16-pay-in-dialer") {
-        StartedContent(startedPayment(PaymentStatus.WAITING), Opened.IN_DIALER, momoReadable = false, opensByItself = false)
+        StartedContent(startedPayment(), Opened.IN_DIALER, momoReadable = false, opensByItself = false)
     }
 
     @Test fun payPaid() = shoot("16-pay-paid") { StartedContent(startedPayment(PaymentStatus.PAID, paidInFull)) }
 
     @Test fun payPaidDark() = shoot("16-pay-paid-dark", dark = true) { StartedContent(startedPayment(PaymentStatus.PAID, paidInFull)) }
+
+    /** Ten times as much was typed in MTN's window, and less typing was chosen for the next time. */
+    @Test fun payPaidOtherAmount() = shoot("16-pay-paid-other-amount") {
+        StartedContent(startedPayment(PaymentStatus.PAID, paidInFull.copy(amountMinor = 50_000, less = StartedUi.LessToType(FilledIn.PAYEE, chosen = true))))
+    }
 
     @Test fun payFailed() = still("16-pay-failed") { StartedContent(startedPayment(PaymentStatus.FAILED)) }
 

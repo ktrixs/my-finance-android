@@ -2,6 +2,7 @@ package app.myfinance.ui.pay
 
 import app.myfinance.data.Money
 import app.myfinance.pay.BankAccounts
+import app.myfinance.pay.FilledIn
 import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.MtnCodes
 import app.myfinance.pay.Opened
@@ -73,16 +74,25 @@ object PayText {
         return if (amountMinor == null) verb else "$verb ${money(amountMinor)}"
     }
 
+    /** What MTN's window will ask for, so that nothing there comes as a surprise. */
+    fun asks(kind: PayeeKind, filledIn: FilledIn): String = when (filledIn) {
+        FilledIn.NOTHING -> "Next, MTN asks for ${theDigits(kind)}, how much and your PIN. The ${digitsWord(kind)} gets copied for you to paste."
+        else -> "Next, MTN ${asked(filledIn)}. This app never sees it."
+    }
+
+    private fun asked(filledIn: FilledIn) = if (filledIn == FilledIn.ALL) "asks for your PIN" else "asks how much and for your PIN"
+
+    /** Who a payment goes to, in one line: "to Aline, 0780 000 001". */
+    fun toWhom(payment: StartedUi): String = listOfNotNull("to ${payment.name}", payment.to).joinToString(", ")
+
     /** One thing to do in MTN's window. */
     data class Step(val title: String, val text: String)
 
-    /** What to do, one after the other. [byMenu] when MTN's own menu was opened, which still has to be told who and how much. */
-    fun steps(payment: StartedUi, opened: Opened?, byMenu: Boolean = false): List<Step> = buildList {
+    /** What to do, one after the other. MTN has to be told whatever the code leaves out. */
+    fun steps(payment: StartedUi, opened: Opened? = null): List<Step> = buildList {
         if (opened == Opened.IN_DIALER) add(Step("Tap the call button", "The code is already filled in."))
-        if (byMenu) {
-            add(Step("Paste ${theDigits(payment.kind)}", copied(payment)))
-            add(Step("Type the amount", "${payment.amountMinor}"))
-        }
+        if (payment.filledIn == FilledIn.NOTHING) add(Step("Paste ${theDigits(payment.kind)}", copied(payment)))
+        if (payment.filledIn != FilledIn.ALL) add(Step("Type the amount", "${payment.amountMinor}"))
         add(
             Step(
                 "Check the name MTN shows",
@@ -97,25 +107,39 @@ object PayText {
     }
 
     private fun copied(payment: StartedUi): String {
-        val shown = when (payment.kind) {
-            PayeeKind.NUMBER -> ": ${PhoneNumbers.spaced(payment.digits)}"
-            PayeeKind.SHOP -> ": ${payment.digits}"
-            PayeeKind.BANK -> ""
+        val what = when (payment.kind) {
+            PayeeKind.NUMBER -> PhoneNumbers.spaced(payment.digits)
+            PayeeKind.SHOP -> payment.digits
+            PayeeKind.BANK -> "It"
         }
-        return "It's copied$shown. Press and hold where you type, then tap Paste."
+        return "$what is copied for you. Press and hold where you type, then tap Paste."
     }
 
     /**
-     * Another way when MTN refuses the code, which this app can't see happen. It says all there is to do: once the menu
-     * is open, it covers the steps.
+     * What to do when MTN refuses the code, which this app can't see happen. It says all of it: once MTN's window is
+     * open again, it covers the steps. [surer] is what the next code has filled in.
      */
-    fun refused(payment: StartedUi): String =
-        "Try MTN's own menu instead. ${theDigits(payment.kind).replaceFirstChar(Char::uppercase)} gets copied: press and hold to paste it " +
-            "there, then type ${payment.amountMinor}, then your PIN."
+    fun refused(payment: StartedUi, surer: FilledIn): String = when (surer) {
+        FilledIn.NOTHING ->
+            "Use MTN's own menu, like before. The ${digitsWord(payment.kind)} gets copied: press and hold to paste it there, then type " +
+                "${payment.amountMinor}, then your PIN."
+        else -> "Let MTN ask how much, like before. Type ${payment.amountMinor} there, then your PIN."
+    }
 
-    /** When MTN's own menu refuses it too, nothing on this side is left to change. */
-    fun refusedInMenu(kind: PayeeKind): String =
-        "Then the code isn't the problem. MTN may have trouble right now, or can't pay this ${digitsWord(kind)}. Try later, or call MTN on 100."
+    fun openSurer(surer: FilledIn): String = if (surer == FilledIn.NOTHING) "Open MTN's menu" else "Open it without the amount"
+
+    /** When MTN refuses the code it tells people to dial itself, nothing on this side is left to change. */
+    fun refusedAnyway(kind: PayeeKind): String =
+        "MTN may have trouble right now, or can't pay this ${digitsWord(kind)}. Try later, or call MTN on 100."
+
+    /** After a payment went through: what the app can fill in too, the next time. */
+    fun typeLess(kind: PayeeKind, more: FilledIn): String {
+        val what = if (more == FilledIn.ALL) "the amount" else theDigits(kind)
+        return "The app can fill in $what too, so that MTN only ${asked(more)}. If MTN refuses that, nothing is paid, and the app goes back to this way."
+    }
+
+    /** What you said yes to in [typeLess]. */
+    fun lessNextTime(more: FilledIn): String = "The next time, MTN only ${asked(more)}."
 
     private fun theDigits(kind: PayeeKind): String = when (kind) {
         PayeeKind.NUMBER -> "the number"

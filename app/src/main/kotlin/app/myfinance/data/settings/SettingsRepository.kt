@@ -15,6 +15,8 @@ import app.myfinance.insights.CategorizerSettings
 import app.myfinance.insights.Independence
 import app.myfinance.insights.Names
 import app.myfinance.insights.SalaryPlanner
+import app.myfinance.pay.CodeWay
+import app.myfinance.pay.PayRoute
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -90,7 +92,13 @@ data class AppSettings(
     val binanceLastMatched: Int? = null,
     /** You were told what the phone permission is for when paying, and answered; without it, codes open in the dialer. */
     val phoneExplained: Boolean = false,
+    /** You were shown what to paste and type in MTN's own menu. */
+    val menuExplained: Boolean = false,
+    /** How much the app fills in for each kind of payment, where that is no longer how it started out. */
+    val codeWays: Map<PayRoute, CodeWay> = emptyMap(),
 ) {
+    fun codeWay(route: PayRoute): CodeWay = codeWays[route] ?: CodeWay.startOf(route)
+
     /** What sorting transactions needs from your settings. */
     fun categorizerSettings() = CategorizerSettings(
         ownerNames = (listOf(ownerName) + learnedNames).filter { it.isNotBlank() }.distinct(),
@@ -139,6 +147,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val BINANCE_LAST_ORDERS = intPreferencesKey("binance_last_orders")
         val BINANCE_LAST_MATCHED = intPreferencesKey("binance_last_matched")
         val PHONE_EXPLAINED = booleanPreferencesKey("phone_explained")
+        val MENU_EXPLAINED = booleanPreferencesKey("menu_explained")
+        val CODE_WAYS = stringPreferencesKey("code_ways")
         val BINANCE_ALL = listOf(
             BINANCE_KEY_HINT, BINANCE_LAST_SYNC, BINANCE_LAST_ERROR, BINANCE_BALANCES, BINANCE_WALLETS,
             BINANCE_LAST_ORDERS, BINANCE_LAST_MATCHED,
@@ -314,6 +324,18 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
 
     suspend fun setPhoneExplained() = edit { it[Keys.PHONE_EXPLAINED] = true }
 
+    suspend fun setMenuExplained() = edit { it[Keys.MENU_EXPLAINED] = true }
+
+    /** Changes how much the app fills in for payments by [route]. */
+    suspend fun changeCodeWay(route: PayRoute, to: (CodeWay) -> CodeWay) = edit { prefs ->
+        val ways = waysOf(prefs[Keys.CODE_WAYS])
+        val before = ways[route] ?: CodeWay.startOf(route)
+        val after = to(before)
+        if (after != before) {
+            prefs[Keys.CODE_WAYS] = (ways + (route to after)).entries.joinToString(";") { (r, way) -> "${r.name}=${way.format()}" }
+        }
+    }
+
     /** Alerts already sent, as "yyyy-MM|category|level", so each fires once a month. */
     suspend fun budgetAlertsSent(): Set<String> = store.data.first()[Keys.BUDGET_ALERTS_SENT].orEmpty()
 
@@ -362,7 +384,16 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         binanceLastOrders = this[Keys.BINANCE_LAST_ORDERS],
         binanceLastMatched = this[Keys.BINANCE_LAST_MATCHED],
         phoneExplained = this[Keys.PHONE_EXPLAINED] ?: false,
+        menuExplained = this[Keys.MENU_EXPLAINED] ?: false,
+        codeWays = waysOf(this[Keys.CODE_WAYS]),
     )
+
+    /** "MOMO_NUMBER=PAYEE,PAYEE,42;MOMO_PAY=ALL,ALL". */
+    private fun waysOf(text: String?): Map<PayRoute, CodeWay> =
+        text.orEmpty().split(';').mapNotNull { part ->
+            val route = PayRoute.entries.firstOrNull { it.name == part.substringBefore('=') } ?: return@mapNotNull null
+            CodeWay.parse(part.substringAfter('='))?.let { route to it }
+        }.toMap()
 
     /** "Funding=280120000;Spot=8800000", in the order Binance listed them. */
     private fun walletsOf(text: String?): Map<String, Long> =

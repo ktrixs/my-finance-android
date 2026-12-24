@@ -3,6 +3,7 @@ package app.myfinance.ui.pay
 import android.Manifest.permission.CALL_PHONE
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -75,6 +76,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -148,11 +150,9 @@ data class PayActions(
 fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSettings: () -> Unit, viewModel: PayViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val started by viewModel.started.collectAsStateWithLifecycle()
-    val byMenu by viewModel.byMenu.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    var explaining by rememberSaveable { mutableStateOf(false) }
 
     fun momoReadable() = SystemSettings.notificationAccessGranted(context) ||
         (viewModel.sms.available && viewModel.sms.permissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED })
@@ -177,31 +177,44 @@ fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSetti
         if (!opensByItself && activity != null && !activity.shouldShowRequestPermissionRationale(CALL_PHONE)) SystemSettings.openAppInfo(context)
     }
 
+    val page = started?.let { PayPage.Started(it) } ?: viewModel.ready?.let { PayPage.Ready(it) } ?: PayPage.Form
+    BackHandler(enabled = page is PayPage.Ready, onBack = viewModel::notYet)
     AnimatedContent(
-        targetState = started,
-        contentKey = { it != null },
+        targetState = page,
+        contentKey = { it.step },
         transitionSpec = { (fadeIn(tween(240, delayMillis = 60)) + slideInVertically(tween(300)) { it / 20 }) togetherWith fadeOut(tween(90)) },
         label = "payment",
-    ) { payment ->
-        if (payment != null) {
-            StartedContent(
-                payment,
+    ) { shown ->
+        when (shown) {
+            is PayPage.Started -> StartedContent(
+                shown.payment,
                 opened = viewModel.opened,
-                byMenu = byMenu,
                 momoReadable = readable,
                 opensByItself = opensByItself,
                 actions = StartedActions(
                     onBack = onBack,
                     onOpenAgain = viewModel::openAgain,
-                    onOpenMenu = viewModel::openMenu,
+                    onOpenSurer = viewModel::openSurer,
                     onNotPaid = viewModel::notPaid,
+                    onTypeLess = viewModel::typeLess,
                     onOpenTransaction = onOpenTransaction,
                     onOpenSettings = onOpenSettings,
                     onAllowCalls = { askAgain.launch(viewModel.missingPermissions.toTypedArray()) },
                 ),
             )
-        } else {
-            PayContent(
+            is PayPage.Ready -> ReadyContent(
+                shown.ready,
+                onOpen = {
+                    if (shown.ready.asksForCalls) {
+                        viewModel.setPhoneExplained()
+                        askThenPay.launch(viewModel.missingPermissions.toTypedArray())
+                    } else {
+                        viewModel.pay()
+                    }
+                },
+                onBack = viewModel::notYet,
+            )
+            PayPage.Form -> PayContent(
                 viewModel.form,
                 state,
                 PayActions(
@@ -229,9 +242,7 @@ fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSetti
                     onNote = viewModel::setNote,
                     onPay = {
                         focus.clearFocus()
-                        scope.launch {
-                            if (viewModel.missingPermissions.isEmpty() || viewModel.phoneExplained()) viewModel.pay() else explaining = true
-                        }
+                        viewModel.payOrExplain()
                     },
                 ),
                 sim = sim,
@@ -239,34 +250,15 @@ fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSetti
             )
         }
     }
+}
 
-    if (explaining) {
-        AlertDialog(
-            onDismissRequest = { explaining = false },
-            icon = { Icon(AppIcons.Smartphone, contentDescription = null) },
-            title = { Text("Go straight to MTN's window") },
-            text = {
-                Text(
-                    "Android will ask if My Finance may make phone calls. It only uses that to dial MTN's *182# code when you " +
-                        "tap Pay, so you land on MTN's window for your PIN. Without it, the code opens in your dialer and you tap call.",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    explaining = false
-                    viewModel.setPhoneExplained()
-                    askThenPay.launch(viewModel.missingPermissions.toTypedArray())
-                }) { Text("Continue") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    explaining = false
-                    viewModel.setPhoneExplained()
-                    viewModel.pay()
-                }) { Text("Use the dialer") }
-            },
-        )
-    }
+/** The pages of a payment, one after the other. */
+private sealed class PayPage(val step: Int) {
+    data object Form : PayPage(1)
+
+    data class Ready(val ready: ReadyUi) : PayPage(2)
+
+    data class Started(val payment: StartedUi) : PayPage(3)
 }
 
 /** The form: who gets it, how much, and what it is for. */
@@ -792,7 +784,6 @@ private fun FiledCard(filed: Filed, note: String, onCategory: () -> Unit, onNote
 /** The button, always in reach above the keyboard, and what is missing or what comes next. */
 @Composable
 private fun PayBar(form: PayForm, state: PayUiState, onPay: () -> Unit) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).imePadding().navigationBarsPadding()
             .padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 10.dp),
@@ -810,14 +801,12 @@ private fun PayBar(form: PayForm, state: PayUiState, onPay: () -> Unit) {
             Text(PayText.button(state, form.amountMinor), style = MaterialTheme.typography.titleMedium)
         }
         Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val missing = PayText.missing(state)
-            if (missing == null) {
-                Icon(AppIcons.Lock, contentDescription = null, tint = muted, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(6.dp))
-            }
-            Text(missing ?: "MTN asks for your PIN. This app never sees it.", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center)
-        }
+        Text(
+            PayText.missing(state) ?: PayText.asks(state.kind, state.filledIn),
+            style = MaterialTheme.typography.bodySmall.copy(lineBreak = LineBreak.Heading),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 

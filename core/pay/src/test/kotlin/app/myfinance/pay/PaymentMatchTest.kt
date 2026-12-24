@@ -60,6 +60,19 @@ class PaymentMatchTest {
     }
 
     @Test
+    fun `takes another amount typed in MTN's window only from a message that shows the payee`() {
+        val silas = waiting(1, momoName = "SILAS SIBOMANA")
+        assertEquals(1, found(toPerson("Silas S.", 50_000, phone = "250780000001"), silas))
+        assertEquals(1, found(toPerson("SILAS SIBOMANA", 50_000, phone = "2507XXXXXXXX"), silas))
+        assertNull(found(toPerson("SILAS MUGABO", 50_000), silas), "one name in common can be another Silas")
+        assertNull(found(toPerson("SILAS SIBOMANA", 50_000, phone = "250780000002"), silas))
+        assertNull(found(toPerson("SILAS SIBOMANA", 50_000, NOW.plusMinutes(30)), silas))
+        assertNull(found(toPerson("SILAS SIBOMANA", 50_000), silas.copy(dropped = true)), "you said you didn't pay")
+        assertEquals(2, found(toPerson("SILAS SIBOMANA", 50_000), silas, waiting(2, amount = 50_000)), "the same amount goes first")
+        assertEquals(3, found(toShop("KAMALIZA TRADING 05234", 1_500), waiting(3, PayRoute.MOMO_PAY, "05234", amount = 1_200)))
+    }
+
+    @Test
     fun `is not fooled by a payment to someone else`() {
         assertNull(found(toPerson("PATRICK NSHUTI", 5_000, phone = "250780000002"), waiting(1)))
         assertNull(found(toPerson("PATRICK NSHUTI", 5_000, phone = "*********002"), waiting(1)))

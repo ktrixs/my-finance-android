@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -110,6 +111,17 @@ class PaymentsRepositoryTest {
         assertEquals(IngestOutcome.Duplicate, receive(sent(5_000, "Aline U.")))
         assertEquals("one message pays one of them", 1, listOf(again - 1, again).count { status(it) == PaymentStatus.PAID })
         assertNull(row().entity.categoryKey)
+    }
+
+    @Test
+    fun `another amount typed in MTN's window still belongs to the payment, and is what counts`() = runBlocking {
+        val aline = KnownPayee(PayeeKind.NUMBER, "0780000001", given = "My sister")
+        val id = payments.start(NewPayment(PayRoute.MOMO_NUMBER, aline, 5_000, Categories.GIFTS.key), started)
+        assertFalse(payments.wentThrough(id))
+        receive(sent(50_000, "ALINE UWASE", phone = "250780000001"))
+        assertTrue(payments.wentThrough(id))
+        assertEquals("what you filled in stays, to show the difference", 5_000L, db.startedPayments().byId(id)!!.amountMinor)
+        assertEquals(50_000L to Categories.GIFTS, row().let { it.entity.amountMinor to it.categorized.category })
     }
 
     @Test

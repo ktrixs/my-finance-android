@@ -25,8 +25,9 @@ enum class PayRoute(val to: PayeeKind) {
 }
 
 /**
- * The *182# codes that open MTN's own window with who and how much already filled in. MTN then shows the name and
- * asks for the PIN: nothing is paid until you type it there, and the app never sees it.
+ * The *182# codes that open MTN's own window for a payment, with as much of it filled in as MTN takes ([FilledIn]).
+ * MTN asks for the rest, shows the name and asks for the PIN: nothing is paid until you type it there, and the app
+ * never sees it.
  *
  * MTN doesn't publish these in one place. They are the ones people dial, and the ones other payment apps in Rwanda
  * open (December 2026). All of them are here, so that a change of MTN's menus is one place to follow.
@@ -38,18 +39,17 @@ object MtnCodes {
     /** The MoMoPay codes seen so far have 4 to 6 digits; some room on either side, so an unusual one isn't refused. */
     val SHOP_CODE_LENGTHS = 3..10
 
-    /** The code to dial, for [amount] RWF [to] a number, an account or a shop's code. */
-    fun pay(route: PayRoute, to: String, amount: Long): String {
+    /** The code to dial for [amount] RWF [to] a number, an account or a shop's code, with as much in it as [filledIn] says. */
+    fun code(route: PayRoute, to: String, amount: Long, filledIn: FilledIn): String {
         require(fits(route, to)) { "Not something $route can pay" }
         require(amount in 1..MOST) { "Not an amount to pay" }
-        return "${start(route)}*$to*$amount#"
+        val start = start(route)
+        return when (filledIn) {
+            FilledIn.NOTHING -> "$start#"
+            FilledIn.PAYEE -> "$start*$to#"
+            FilledIn.ALL -> "$start*$to*$amount#"
+        }
     }
-
-    /**
-     * The code that opens MTN's own menu at the same payment. It asks for who and how much one after the other, for
-     * when MTN refuses them all in one code.
-     */
-    fun menu(route: PayRoute): String = "${start(route)}#"
 
     /** Whether [to] is written the way [route] needs it: digits only, and as many as there should be. */
     fun fits(route: PayRoute, to: String): Boolean = to.all { it in '0'..'9' } && when (route) {

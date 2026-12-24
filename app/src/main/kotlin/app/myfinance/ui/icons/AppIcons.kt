@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
@@ -62,7 +61,6 @@ object AppIcons {
     val Info: ImageVector get() = Icons.Rounded.Info
     val Warning: ImageVector get() = Icons.Rounded.Warning
     val CheckCircle: ImageVector get() = Icons.Rounded.CheckCircle
-    val Lock: ImageVector get() = Icons.Rounded.Lock
     val MoreVert: ImageVector get() = Icons.Rounded.MoreVert
     val Person: ImageVector get() = Icons.Rounded.Person
     val ArrowBack: ImageVector get() = Icons.AutoMirrored.Rounded.ArrowBack
