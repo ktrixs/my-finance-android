@@ -16,11 +16,11 @@ data class UsualFlow(
     val incomeMinor: Long,
     /** Everything spent, what was paid from Binance included. */
     val spentMinor: Long,
-    /** Of [spentMinor], what was paid from Binance: USDT at your rate. */
+    /** Of [spentMinor], what was paid from Binance. */
     val binanceSpentMinor: Long,
     /** Of [spentMinor], what the app couldn't sort. */
     val unsortedMinor: Long,
-    /** Moved into Savings & crypto, less what came back out: a part of what was kept, not on top of it. */
+    /** Saved, less what came back out and what was spent from Binance: a part of what was kept, not on top of it. */
     val savedMinor: Long,
 )
 
@@ -160,11 +160,12 @@ object Independence {
     /**
      * What comes in and goes out in a usual month: the average of the last three full months, the same ones
      * the salary plan goes by. Money moved to your own accounts, to savings or to Binance is neither; what you
-     * then pay from Binance is spending, at [rate]. Null until there is a full month.
+     * then pay from Binance is spending. [all] has Binance in RWF, see [UsdtRates.inRwf]; anything not in RWF is
+     * left out. Null until there is a full month.
      */
-    fun usualFlow(all: List<Categorized>, today: LocalDate, rate: UsdtRate? = null): UsualFlow? {
+    fun usualFlow(all: List<Categorized>, today: LocalDate): UsualFlow? {
         val rwf = all.filter { it.txn.currency == RWF }
-        val first = rwf.minOfOrNull { it.txn.date } ?: return null
+        val first = SalaryPlanner.firstDay(rwf) ?: return null
         val months = SalaryPlanner.usualMonths(first, today).sorted()
         if (months.isEmpty()) return null
         var income = 0L
@@ -176,19 +177,15 @@ object Independence {
             val summary = Analytics.month(rwf, month, RWF, today)
             income += summary.incomeMinor
             spent += summary.spentMinor
+            binance += summary.fromBinanceMinor
             unsorted += summary.unsortedMinor
             saved += Analytics.savedIn(rwf, month, RWF)
-            if (rate != null) {
-                val usdt = Analytics.month(all, month, BinanceBook.CURRENCY, today)
-                income += BinanceBook.toRwf(usdt.incomeMinor, rate)
-                binance += BinanceBook.toRwf(usdt.spentMinor, rate)
-            }
         }
         val count = months.size
         return UsualFlow(
             months = months,
             incomeMinor = income / count,
-            spentMinor = (spent + binance) / count,
+            spentMinor = spent / count,
             binanceSpentMinor = binance / count,
             unsortedMinor = unsorted / count,
             savedMinor = saved / count,

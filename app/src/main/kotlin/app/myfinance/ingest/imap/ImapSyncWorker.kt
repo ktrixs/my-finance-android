@@ -6,11 +6,15 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import app.myfinance.data.security.SecretStore
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.ingest.binance.CardEmailSync
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
 
-/** Fetches new I&M alert emails from Gmail and saves them. Runs every half hour, and on "Sync now". */
+/**
+ * Fetches new I&M alert emails from Gmail and saves them, then Binance's about card payments if you turned those on. Runs
+ * every half hour, and on "Sync now".
+ */
 @HiltWorker
 class ImapSyncWorker @AssistedInject constructor(
     @Assisted context: Context,
@@ -18,6 +22,7 @@ class ImapSyncWorker @AssistedInject constructor(
     private val settings: SettingsRepository,
     private val secrets: SecretStore,
     private val sync: GmailSync,
+    private val cards: CardEmailSync,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val email = settings.current().imapEmail ?: return Result.success()
@@ -25,7 +30,8 @@ class ImapSyncWorker @AssistedInject constructor(
         val again = runAttemptCount < 3
         return try {
             sync.run(email, password)
-            Result.success()
+            // Why the card emails couldn't be read is told on the Binance page; I&M's were.
+            if (cards.run(email, password) && again) Result.retry() else Result.success()
         } catch (e: ImapProblem.WrongPassword) {
             settings.recordImapError(e.message)
             Result.failure()

@@ -200,4 +200,71 @@ class CategorizerTest {
         )
         assertNull(MatchKeys.of(txn(day, 1, Template.MOMO_BANK_DEPOSIT, null)))
     }
+
+    private fun onBinance(
+        template: Template?,
+        with: String?,
+        direction: Direction = Direction.DEBIT,
+        kind: TxKind = if (direction == Direction.DEBIT) TxKind.EXPENSE else TxKind.INCOME,
+    ) = txn(day, 12_500_000, template, with, direction, kind, wallet = Wallet.BINANCE, source = SourceChannel.API, currency = "USDT")
+
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource(
+        "portal.lakeside.edu, education",
+        "lakeside.ac.uk, education",
+        "visa.example.gov, taxes_gov",
+        "evisa.gouv.fr, taxes_gov",
+        "STREAMLY SUB, tv_subscriptions",
+        "CLAUDE, tv_subscriptions",
+        "NOVA FASHION BOUTIQUE, shopping",
+        "GREEN HILLS ACADEMY, education",
+    )
+    fun `a shop paid with the Binance card goes by its name or web address`(shop: String, expected: String) {
+        val c = categorizer.categorize(onBinance(Template.BINANCE_CARD_PAYMENT, shop))
+        assertEquals(expected, c.category.key)
+        assertEquals(CategorySource.AUTO, c.source)
+        assertEquals(expected, categoryOf(onBinance(Template.BINANCE_PAY_PURCHASE, shop)).key)
+    }
+
+    @Test
+    fun `a card payment to an unknown shop waits in Card payments to be sorted`() {
+        for (shop in listOf("ZEBRA TRADING LTD", "zebra.example.com", null)) {
+            val c = categorizer.categorize(onBinance(Template.BINANCE_CARD_PAYMENT, shop))
+            assertEquals(Categories.CARD_PAYMENTS, c.category)
+            assertEquals(CategorySource.UNSORTED, c.source)
+        }
+        // Binance Pay names the shop itself, and works online only.
+        assertEquals(Categories.ONLINE_PAYMENTS, categoryOf(onBinance(Template.BINANCE_PAY_PURCHASE, "ZEBRA TRADING LTD")))
+    }
+
+    @Test
+    fun `a name that is a shop on a card is a person on MoMo`() {
+        assertEquals(Categories.OTHER, categoryOf(txn(day, 5_000, counterparty = "CLAUDE MUGISHA")))
+        assertEquals(Categories.SENT_PEOPLE, categoryOf(txn(day, 5_000, Template.MOMO_P2P_SENT, "CLAUDE MUGISHA")))
+    }
+
+    @Test
+    fun `Binance Pay between people is money sent and received, and a refund is one`() {
+        assertEquals(Categories.SENT_PEOPLE, categoryOf(onBinance(Template.BINANCE_PAY_TRANSFER, "River_Fox")))
+        assertEquals(Categories.FROM_PEOPLE, categoryOf(onBinance(Template.BINANCE_PAY_TRANSFER, "River_Fox", Direction.CREDIT)))
+        assertEquals(Categories.REFUNDS, categoryOf(onBinance(Template.BINANCE_PAY_PURCHASE, "NOVA SHOP", Direction.CREDIT, TxKind.REFUND)))
+    }
+
+    @Test
+    fun `crypto from and to other wallets is a transfer, unless you typed it in as something else`() {
+        val sent = onBinance(Template.BINANCE_WITHDRAWAL, "0x12aB…9f3C", kind = TxKind.INTERNAL_TRANSFER)
+        assertEquals(Categories.TRANSFERS, categoryOf(sent))
+        assertEquals(Categories.TRANSFERS, categoryOf(onBinance(Template.BINANCE_DEPOSIT, null, Direction.CREDIT, TxKind.INTERNAL_TRANSFER)))
+        assertEquals(CategoryType.INCOME, categoryOf(onBinance(Template.BINANCE_DEPOSIT, null, Direction.CREDIT)).type)
+        assertEquals(CategoryType.SPENDING, categoryOf(onBinance(Template.BINANCE_WITHDRAWAL, null)).type)
+    }
+
+    @Test
+    fun `USDT you bought or sold is neither income nor spending, whichever way it came to Binance or left it`() {
+        val got = onBinance(Template.BINANCE_PAY_TRANSFER, "River_Fox", Direction.CREDIT)
+        assertEquals(Categories.TRANSFERS, categoryOf(got.copy(conversionId = 77)))
+        // Linked to itself: it wasn't bought with MoMo or I&M, so it stays what it was.
+        assertEquals(Categories.FROM_PEOPLE, categoryOf(got.copy(conversionId = got.id)))
+        assertEquals(Categories.GIFTS, categoryOf(got.copy(conversionId = 77, categoryOverride = Categories.GIFTS.key)))
+    }
 }

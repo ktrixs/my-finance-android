@@ -56,6 +56,7 @@ import app.myfinance.data.LedgerRepository
 import app.myfinance.data.LedgerRow
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletEntity
+import app.myfinance.data.db.isP2pOrder
 import app.myfinance.insights.BinanceBook
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Category
@@ -88,6 +89,7 @@ import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.components.sourceText
+import app.myfinance.ui.components.toItem
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.motion.opensNext
@@ -125,7 +127,7 @@ data class TransactionDetail(
     val buy: UsdtBuy? = null,
     /** A MoMo or I&M payment that could have bought USDT on Binance and isn't linked to any yet. */
     val canRecordBuy: Boolean = false,
-    /** A P2P buy read from Binance with no MoMo or I&M payment paired with it. */
+    /** USDT that came to Binance, read there, with no MoMo or I&M payment paired with it. */
     val syncedBuyUnpaired: Boolean = false,
     /** The USDT side of [buy] was read from Binance rather than typed in. */
     val buySynced: Boolean = false,
@@ -163,8 +165,7 @@ class TransactionViewModel @Inject constructor(
                     plannedOptions = book?.planned?.payments.orEmpty(),
                     buy = buy,
                     canRecordBuy = row != null && BinanceStateBuilder.couldPayForUsdt(it, wallet?.type, row.categorized.category),
-                    syncedBuyUnpaired = buy == null && it.source == SourceChannel.API && it.direction == Direction.CREDIT &&
-                        (it.conversionId == null || it.conversionId == it.id),
+                    syncedBuyUnpaired = buy == null && BinanceStateBuilder.mayBeBought(it) && (it.conversionId == null || it.conversionId == it.id),
                     buySynced = buy != null && book?.rows?.firstOrNull { r -> r.id == buy.usdtTxId }?.entity?.source == SourceChannel.API,
                     payAgain = row?.categorized?.txn?.let(PaymentMatch::routesOf)?.firstOrNull()?.to,
                 )
@@ -314,6 +315,10 @@ fun TransactionContent(
                         else -> MaterialTheme.colorScheme.onSurface
                     },
                 )
+                // What is on Binance counts in RWF, at the rate of its day.
+                row?.toItem(today)?.rwfMinor?.let {
+                    Text("≈ ${moneyText(it, LedgerRow.RWF)}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     Format.shortDayTime(tx.occurredAt, tx.utcOffsetSeconds, today).let { if (it.startsWith("Today") || it.startsWith("Yesterday")) it else Format.dateTime(tx.occurredAt, tx.utcOffsetSeconds) },
@@ -384,7 +389,7 @@ fun TransactionContent(
                 RecordBuyCard(saved = category?.key == Categories.SAVINGS.key, onClick = { onBoughtUsdt(tx.id) })
             }
             if (current.syncedBuyUnpaired) {
-                PickPaymentCard(saidNone = tx.conversionId == tx.id, onClick = { onPickPayment(tx.id) })
+                PickPaymentCard(p2p = tx.isP2pOrder, saidNone = tx.conversionId == tx.id, onClick = { onPickPayment(tx.id) })
             }
 
             if (tx.direction == Direction.DEBIT && category?.type != CategoryType.TRANSFER && (current.planned != null || current.plannedOptions.isNotEmpty())) {
@@ -493,7 +498,7 @@ fun TransactionContent(
             text = {
                 Text(
                     if (detail?.buySynced == true) {
-                        "The payment counts as it did before, under its own category. The P2P buy stays on Binance, as Binance reported it."
+                        "The payment counts as it did before, under its own category. The USDT stays on Binance, as Binance reported it."
                     } else {
                         "The USDT entry is removed from Binance, and the payment counts as it did before, under its own category."
                     },
@@ -590,9 +595,9 @@ private fun RecordBuyCard(saved: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** For a P2P buy read from Binance: which MoMo or I&M payment paid for it. */
+/** For USDT that came to Binance: which MoMo or I&M payment paid for it. A [p2p] buy was paid for; the rest may have been. */
 @Composable
-private fun PickPaymentCard(saidNone: Boolean, onClick: () -> Unit) {
+private fun PickPaymentCard(p2p: Boolean, saidNone: Boolean, onClick: () -> Unit) {
     AppCard(onClick = onClick, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             HueAvatar(AppIcons.CurrencyExchange, Hue.AQUA, size = 40.dp)
@@ -600,15 +605,19 @@ private fun PickPaymentCard(saidNone: Boolean, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("Paid with", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    if (saidNone) "Not from MoMo or I&M" else "Which payment paid for this?",
+                    when {
+                        saidNone -> "Not from MoMo or I&M"
+                        p2p -> "Which payment paid for this?"
+                        else -> "Did you buy this USDT?"
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     color = if (saidNone) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    if (saidNone) {
-                        "You said no MoMo or I&M payment went with it. Tap to pick one after all."
-                    } else {
-                        "No MoMo or I&M payment of that amount came near it. Pick it, and it counts as saved, not spent."
+                    when {
+                        saidNone -> "You said no MoMo or I&M payment went with it. Tap to pick one after all."
+                        p2p -> "No MoMo or I&M payment of that amount came near it. Pick it, and it counts as saved, not spent."
+                        else -> "If you paid for it from MoMo or I&M, pick that payment, and it counts as saved, not spent."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

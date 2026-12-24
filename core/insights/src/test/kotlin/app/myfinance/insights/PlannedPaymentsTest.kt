@@ -4,6 +4,7 @@ import app.myfinance.insights.TestTxns.categorize
 import app.myfinance.insights.TestTxns.txn
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
+import app.myfinance.parser.Wallet
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -131,5 +132,70 @@ class PlannedPaymentsTest {
         assertEquals(PlanFit.TIGHT, tight.fit)
         assertEquals(0, tight.flexibleMinor)
         assertTrue(tight.plannedMinor <= tight.spendMinor)
+    }
+
+    /** Paid from Binance, already in RWF at the rate of that time. */
+    private fun onBinance(on: LocalDate, rwf: Long, planned: Long? = null, shop: String = "portal.lakeside.edu") =
+        txn(on, rwf, Template.BINANCE_CARD_PAYMENT, shop, wallet = Wallet.BINANCE, planned = planned)
+
+    @Test
+    fun `a payment from Binance is about the amount, so it is asked about and never linked by itself`() {
+        val monthly = fees.copy(monthly = true)
+        val card = onBinance(LocalDate.of(2026, 12, 3), 421_000)
+        val all = categorize(card, onBinance(LocalDate.of(2026, 12, 4), 404_000), onBinance(LocalDate.of(2026, 12, 5), 300_000, shop = "BOOKLY"))
+        val book = PlannedPayments.match(listOf(monthly, loan), all)
+        assertTrue(book.links.isEmpty())
+        // The closest one, within a tenth of 450,000. Nothing is within a tenth of the loan.
+        assertEquals(mapOf(monthly.id to card.id), PlannedPayments.maybePaid(book, all, december).mapValues { it.value.txn.id })
+        assertTrue(PlannedPayments.maybePaid(book, all, january).isEmpty())
+    }
+
+    @Test
+    fun `an exact amount from Binance is asked about as well`() {
+        val all = categorize(onBinance(LocalDate.of(2026, 12, 23), 350_000))
+        val book = PlannedPayments.match(listOf(loan), all)
+        assertTrue(book.links.isEmpty())
+        assertEquals(setOf(loan.id), PlannedPayments.maybePaid(book, all, december).keys)
+    }
+
+    @Test
+    fun `once you said it was the payment, all of it is paid, though the rate made it a little less`() {
+        val all = categorize(onBinance(LocalDate.of(2026, 12, 3), 421_000, planned = fees.id))
+        val book = PlannedPayments.match(listOf(fees), all)
+        val dec = book.forMonth(december).single()
+        assertEquals(421_000, dec.paidMinor)
+        assertEquals(0, dec.leftMinor)
+        assertTrue(dec.paid)
+        assertTrue(PlannedPayments.maybePaid(book, all, december).isEmpty())
+        // A one-off paid that way doesn't come back in January for the last 29,000.
+        assertTrue(book.forMonth(january).isEmpty())
+    }
+
+    @Test
+    fun `what is missing stays to pay when it is more than a tenth, or wasn't paid from Binance`() {
+        val far = PlannedPayments.match(listOf(fees), categorize(onBinance(LocalDate.of(2026, 12, 23), 400_000, planned = fees.id)))
+        assertEquals(50_000, far.forMonth(december).single().leftMinor)
+        assertEquals(50_000, far.forMonth(january).single().dueMinor)
+        val momo = PlannedPayments.match(listOf(fees), categorize(txn(LocalDate.of(2026, 12, 23), 421_000, planned = fees.id)))
+        assertEquals(29_000, momo.forMonth(december).single().leftMinor)
+        assertFalse(momo.forMonth(december).single().paid)
+    }
+
+    @Test
+    fun `a payment you said is none of them, and one already begun, aren't asked about`() {
+        val none = categorize(onBinance(LocalDate.of(2026, 12, 23), 440_000, planned = PlannedPayments.NONE))
+        assertTrue(PlannedPayments.maybePaid(PlannedPayments.match(listOf(fees), none), none, december).isEmpty())
+        val begun = categorize(txn(LocalDate.of(2026, 12, 22), 100_000, planned = fees.id), onBinance(LocalDate.of(2026, 12, 23), 440_000))
+        assertTrue(PlannedPayments.maybePaid(PlannedPayments.match(listOf(fees), begun), begun, december).isEmpty())
+    }
+
+    @Test
+    fun `two payments to make are asked about with a payment each`() {
+        val rent = PlannedPayment(3, "Rent for the shop", 440_000, monthly = false, addedAt = addedAt)
+        val first = onBinance(LocalDate.of(2026, 12, 22), 446_000)
+        val second = onBinance(LocalDate.of(2026, 12, 23), 420_000)
+        val all = categorize(first, second)
+        val asked = PlannedPayments.maybePaid(PlannedPayments.match(listOf(rent, fees), all), all, december)
+        assertEquals(mapOf(fees.id to first.id, rent.id to second.id), asked.mapValues { it.value.txn.id })
     }
 }

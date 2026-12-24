@@ -28,7 +28,7 @@ enum class SourceChannel {
     EMAIL,
     MANUAL,
 
-    /** Read from an account's own API: Binance P2P orders, with a read-only key. */
+    /** Read from an account's own API: what moved on Binance, with a read-only key. */
     API,
 }
 
@@ -94,6 +94,21 @@ enum class Template {
     /** "Uhawe inyungu ya RWF ...": interest on what is saved on MoKash. */
     MOKASH_INTEREST,
     IMBANK_EMAIL_ALERT,
+
+    /** "You've paid 12.50 USD at ...": Binance's email about a payment with its card. */
+    BINANCE_CARD_PAYMENT,
+
+    /** Crypto that came to Binance from another wallet. */
+    BINANCE_DEPOSIT,
+
+    /** Crypto sent from Binance to another wallet. */
+    BINANCE_WITHDRAWAL,
+
+    /** A purchase with Binance Pay, or its refund. */
+    BINANCE_PAY_PURCHASE,
+
+    /** Sent to another person on Binance, or received from one. */
+    BINANCE_PAY_TRANSFER,
 }
 
 /**

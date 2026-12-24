@@ -77,7 +77,10 @@ import app.myfinance.ui.budgets.BudgetsContent
 import app.myfinance.ui.budgets.BudgetsStateBuilder
 import app.myfinance.ui.category.CategoryContent
 import app.myfinance.ui.category.CategoryStateBuilder
+import app.myfinance.data.BinanceState
 import app.myfinance.data.BinanceStateBuilder
+import app.myfinance.data.CardEmailsState
+import app.myfinance.data.Ledger
 import app.myfinance.data.WalletSummary
 import app.myfinance.data.db.PaymentStatus
 import app.myfinance.pay.FilledIn
@@ -224,6 +227,43 @@ class ScreenshotTest {
         HomeContent(homeState(data.summariesWithMokash), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
     }
 
+    /** With the Binance card: December has what it paid, and this payment of about the school fees is asked about. */
+    private fun cardHome(ledger: Ledger = data.cardLedger()) = HomeStateBuilder.build(
+        data.summaries, ledger, data.budgets, 0, data.today, zone = data.offset, bank = bankConnected, binance = data.cardState(ledger),
+        plan = PlanSettings(salaryMinor = 865_000, savePercent = 20),
+    )
+
+    @Test @Config(qualifiers = TALL)
+    fun homeWasThisYours() = shoot("01-home-was-this-yours") {
+        HomeContent(cardHome(), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+    }
+
+    @Test @Config(qualifiers = TALL)
+    fun homeWasThisYoursDark() = shoot("01-home-was-this-yours-dark", dark = true) {
+        HomeContent(cardHome(), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+    }
+
+    /** School fees that come every month, paid from Binance this time: the next ones are not set aside from MoMo and I&M. */
+    @Test @Config(qualifiers = TALL)
+    fun homePaidFromBinance() = shoot("01-home-paid-from-binance-dark", dark = true) {
+        val monthly = data.plannedPayments.map { it.copy(monthly = true) }
+        HomeContent(cardHome(data.cardLedger(feesWere = 1, planned = monthly)), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+    }
+
+    @Test @Config(qualifiers = TALL)
+    fun answeringWhatACardPaymentWas() {
+        val answers = mutableListOf<Boolean>()
+        val state = cardHome()
+        compose.setContent {
+            MyFinanceTheme {
+                HomeContent(state, momoAlertsOff = false, actions = HomeActions(onMaybePaid = { maybe, yes -> answers += yes; assertEquals(data.feesByCard.id, maybe.txId) }), now = LocalTime.of(18, 30))
+            }
+        }
+        compose.onNodeWithText("Yes, it was").performScrollTo().performClick()
+        compose.onNodeWithText("No").performScrollTo().performClick()
+        assertEquals(listOf(true, false), answers)
+    }
+
     /** I&M alerts saved without their details (before v0.3.7), while Gmail is read again to fill them in. */
     @Test fun homeBankBeingReread() = shoot("01-home-bank-reread") {
         val summaries = data.summaries.map { if (it.wallet.type == Wallet.IM_BANK) it.copy(balanceMinor = null, balanceAt = null) else it }
@@ -253,12 +293,24 @@ class ScreenshotTest {
     @Test @Config(qualifiers = TALLEST)
     fun insightsFullDark() = shoot("02-insights-full-dark", dark = true) { InsightsContent(insightsState()) }
 
+    /** The month with what the Binance card and Binance Pay paid in it. */
+    @Test @Config(qualifiers = TALLEST)
+    fun insightsWithBinance() = shoot("02-insights-with-binance-dark", dark = true) {
+        InsightsContent(InsightsStateBuilder.build(data.cardLedger(feesWere = 1), data.budgets, december, "RWF", data.today, independence = independenceInputs()))
+    }
+
     private fun activityState() = ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today)
 
     @Test fun activity() = shoot("03-activity") { ActivityContent(activityState(), query = "") }
 
     @Test fun activitySearch() = shoot("03-activity-search") {
         ActivityContent(ActivityStateBuilder.build(data.ledger, data.wallets, "cafe", WalletFilter.ALL, FlowFilter.OUT, data.today), query = "cafe")
+    }
+
+    /** Everything on Binance: USDT, and under it what a payment counts for in RWF. */
+    @Test @Config(qualifiers = TALL)
+    fun activityBinance() = shoot("03-activity-binance-dark", dark = true) {
+        ActivityContent(ActivityStateBuilder.build(data.cardLedger(), data.wallets, "", WalletFilter.BINANCE, FlowFilter.ALL, data.today), query = "")
     }
 
     private fun budgetsState() = BudgetsStateBuilder.build(data.ledger, data.budgets, true, data.today)
@@ -558,6 +610,53 @@ class ScreenshotTest {
 
     @Test fun binanceSyncedDark() = shoot("13-binance-synced-dark", dark = true) {
         BinanceContent(BinanceUi.build(data.binanceSyncedState, data.today), BinanceActions())
+    }
+
+    private fun cardUi(state: BinanceState = data.cardState()) = BinanceUi.build(state, data.today)
+
+    /** Card payments read from Binance's emails, and December by what each part of it counts as. */
+    @Test @Config(qualifiers = TALLEST)
+    fun binanceCards() = shoot("13-binance-cards") { BinanceContent(cardUi(), BinanceActions()) }
+
+    @Test @Config(qualifiers = TALLEST)
+    fun binanceCardsDark() = shoot("13-binance-cards-dark", dark = true) { BinanceContent(cardUi(), BinanceActions()) }
+
+    /** Turned on with no Gmail to read them in, and a sync that couldn't read the withdrawals. */
+    @Test @Config(qualifiers = TALLEST)
+    fun binanceCardsNeedGmail() = shoot("13-binance-cards-need-gmail-dark", dark = true) {
+        val state = data.cardState(cards = CardEmailsState(on = true))
+        val link = state.link!!.copy(movesError = "Your withdrawals couldn't be read. Binance asked the app to slow down.")
+        BinanceContent(cardUi(state.copy(link = link)), BinanceActions())
+    }
+
+    @Test @Config(qualifiers = TALLEST)
+    fun binanceCardsStopped() = shoot("13-binance-cards-stopped") {
+        BinanceContent(cardUi(data.cardState(cards = data.cardEmailsRead.copy(error = "No connection to Gmail. The app tries again later."))), BinanceActions())
+    }
+
+    @Test fun turningCardPaymentsOn() {
+        val switched = mutableListOf<Boolean>()
+        compose.setContent {
+            MyFinanceTheme { BinanceContent(cardUi(data.cardState(cards = CardEmailsState(gmail = true))), BinanceActions(), onCardEmails = { switched += it }) }
+        }
+        compose.onNodeWithText("Count my card payments").performScrollTo().performClick()
+        assertEquals(listOf(true), switched)
+    }
+
+    /** A card payment in euros that was the school fees: what was paid, in USDT and in RWF, and what it paid. */
+    @Test @Config(qualifiers = TALL)
+    fun transactionBinanceCard() = shoot("06-transaction-binance-card-dark", dark = true) {
+        val ledger = data.cardLedger(feesWere = 1)
+        val row = ledger.rows.single { it.id == data.feesByCard.id }
+        val detail = TransactionDetail(row.entity, row.wallet, row, planned = row.planned, plannedByYou = true, plannedOptions = ledger.planned.payments)
+        TransactionContent(detail, today = data.today)
+    }
+
+    /** USDT that came from another wallet: it may have been bought from an agent. */
+    @Test @Config(qualifiers = TALL)
+    fun transactionBinanceDeposit() = shoot("06-transaction-binance-deposit") {
+        val row = data.cardLedger().rows.single { it.id == data.fromOtherWallet.id }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, syncedBuyUnpaired = true), today = data.today)
     }
 
     /** A sync that failed says why, with a way to try again or change the key. */

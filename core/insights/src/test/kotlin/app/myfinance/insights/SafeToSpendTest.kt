@@ -3,6 +3,7 @@ package app.myfinance.insights
 import app.myfinance.insights.TestTxns.txn
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Template
+import app.myfinance.parser.Wallet
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -137,5 +138,88 @@ class SafeToSpendTest {
         assertEquals(240_000, SalaryPlanner.saving(1_200_000, 20))
         assertEquals(173_000, SalaryPlanner.saving(865_000, 20))
         assertEquals(0, SalaryPlanner.saving(1_200_000, 0))
+    }
+
+    private val paidOn = LocalDate.of(2026, 12, 18)
+    private val tuition = PlannedPayment(1, "Tuition", 450_000, monthly = true, addedAt = LocalDate.of(2026, 10, 1).atStartOfDay())
+    private val loan = PlannedPayment(2, "Bank loan", 350_000, monthly = true, addedAt = LocalDate.of(2026, 10, 1).atStartOfDay())
+
+    /** Paid with the Binance card, in RWF at the rate of its time, and linked to [payment]. */
+    private fun byCard(on: LocalDate, rwf: Long, payment: PlannedPayment) =
+        txn(on, rwf, Template.BINANCE_CARD_PAYMENT, "portal.lakeside.edu", wallet = Wallet.BINANCE, planned = payment.id)
+
+    private fun safe(payments: List<PlannedPayment>, vararg txns: Txn, onBinance: Long = 0, plan: Long = 0): SafeToSpend {
+        val all = TestTxns.categorize(*txns)
+        return SafeToSpendCalculator.compute(
+            700_000, all, PlannedPayments.match(payments, all), emptyList(), salary(paidOn), plan, today, onBinanceMinor = onBinance,
+        )
+    }
+
+    @Test
+    fun `a payment last paid from Binance comes out of what is there before MoMo and I&M keep anything for it`() {
+        val card = byCard(LocalDate.of(2026, 12, 3), 421_000, tuition)
+        val covered = safe(listOf(tuition, loan), card, onBinance = 620_000)
+        assertEquals(listOf(SetAside("Bank loan", 350_000)), covered.payments)
+        assertEquals(listOf(SetAside("Tuition", 450_000, about = LocalDate.of(2027, 1, 3))), covered.fromBinance)
+        assertEquals(350_000, covered.safeMinor)
+
+        // Not enough there: the rest has to come from MoMo and I&M.
+        val part = safe(listOf(tuition), card, onBinance = 400_000)
+        assertEquals(50_000, part.payments.single().amountMinor)
+        assertEquals(400_000, part.fromBinance.single().amountMinor)
+
+        // Last paid from MoMo: what is on Binance has nothing to do with it.
+        val momo = txn(LocalDate.of(2026, 12, 3), 450_000, counterparty = "GREEN HILLS SCHOOL")
+        val fromMomo = safe(listOf(tuition), momo, onBinance = 620_000)
+        assertEquals(450_000, fromMomo.payments.single().amountMinor)
+        assertTrue(fromMomo.fromBinance.isEmpty())
+    }
+
+    @Test
+    fun `two payments from Binance share what is there`() {
+        val both = safe(
+            listOf(tuition, loan),
+            byCard(LocalDate.of(2026, 12, 3), 421_000, tuition), byCard(LocalDate.of(2026, 12, 4), 350_000, loan),
+            onBinance = 600_000,
+        )
+        assertEquals(listOf(450_000L, 150_000L), both.fromBinance.map { it.amountMinor })
+        assertEquals(listOf("Bank loan" to 200_000L), both.payments.map { it.name to it.amountMinor })
+    }
+
+    @Test
+    fun `paid since payday from Binance, nothing is kept for the last tenth`() {
+        val paid = safe(listOf(tuition), byCard(LocalDate.of(2026, 12, 19), 421_000, tuition), onBinance = 200_000)
+        assertTrue(paid.payments.isEmpty())
+        assertTrue(paid.fromBinance.isEmpty())
+    }
+
+    @Test
+    fun `a monthly payment is due again a month after the last one, which can be after the next payday`() {
+        val before = txn(LocalDate.of(2026, 12, 3), 450_000, counterparty = "GREEN HILLS SCHOOL")
+        assertEquals(LocalDate.of(2027, 1, 3), safe(listOf(tuition), before).payments.single().about)
+        // Paid the day before payday, on 17 December: due again on 17 January, a day before the next one.
+        val dayBefore = txn(LocalDate.of(2026, 12, 17), 450_000, counterparty = "GREEN HILLS SCHOOL")
+        assertEquals(LocalDate.of(2027, 1, 17), safe(listOf(tuition), dayBefore).payments.single().about)
+        // With the next payday on the 10th, that is after it: the next salary pays it.
+        val all = TestTxns.categorize(dayBefore)
+        val early = SafeToSpendCalculator.compute(
+            700_000, all, PlannedPayments.match(listOf(tuition), all), emptyList(), salary(paidOn), 0, today, nextPayday = LocalDate.of(2027, 1, 10),
+        )
+        assertTrue(early.payments.isEmpty())
+        // Overdue ones have no day to look forward to, and one never paid has none either.
+        val late = txn(LocalDate.of(2026, 11, 5), 450_000, counterparty = "GREEN HILLS SCHOOL")
+        assertEquals(SetAside("Tuition", 450_000), safe(listOf(tuition), late).payments.single())
+        assertEquals(SetAside("Tuition", 450_000), safe(listOf(tuition)).payments.single())
+    }
+
+    @Test
+    fun `money spent from Binance is taken off what was saved, and never asks for more than the plan`() {
+        val bought = saved(LocalDate.of(2026, 12, 19), 300_000)
+        val card = txn(LocalDate.of(2026, 12, 20), 100_000, Template.BINANCE_CARD_PAYMENT, "BOOKLY", wallet = Wallet.BINANCE)
+        assertEquals(40_000, safe(emptyList(), bought, card, plan = 240_000).savingMinor)
+        assertEquals(240_000, safe(emptyList(), card, plan = 240_000).savingMinor)
+        // The tuition Binance will pay comes out of the savings too, so those have to be made up for.
+        val tuitionBefore = byCard(LocalDate.of(2026, 12, 3), 421_000, tuition)
+        assertEquals(240_000, safe(listOf(tuition), bought, tuitionBefore, onBinance = 620_000, plan = 240_000).savingMinor)
     }
 }

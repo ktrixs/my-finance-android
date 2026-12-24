@@ -137,19 +137,26 @@ class MessageIngestor @Inject constructor(
                 IngestOutcome.Skipped(result.reason)
             }
             is ParseResult.Unrecognized -> {
-                reviewItems.insert(
-                    ReviewItemEntity(
-                        rawText = reviewText(message),
-                        channel = message.channel,
-                        sender = message.sender,
-                        receivedAt = message.receivedAt?.toInstant()?.toEpochMilli() ?: nowMs,
-                        reason = result.hint,
-                        fingerprint = fingerprint(message),
-                    ),
-                )
+                keepForReview(message, result.hint, nowMs)
                 IngestOutcome.NeedsReview
             }
         }
+    }
+
+    /** Keeps a message the app can't count for the review screen, with the [reason]. Once you dismissed it, it doesn't come back. */
+    suspend fun keepForReview(message: RawMessage, reason: String, nowMs: Long = System.currentTimeMillis()) {
+        val fingerprint = fingerprint(message)
+        if (!settings.keepForReview(fingerprint, Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate())) return
+        reviewItems.insert(
+            ReviewItemEntity(
+                rawText = reviewText(message),
+                channel = message.channel,
+                sender = message.sender,
+                receivedAt = message.receivedAt?.toInstant()?.toEpochMilli() ?: nowMs,
+                reason = reason,
+                fingerprint = fingerprint,
+            ),
+        )
     }
 
     private suspend fun save(entity: TransactionEntity): IngestOutcome {

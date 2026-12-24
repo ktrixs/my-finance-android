@@ -35,4 +35,27 @@ class SafeTextTest {
         assertEquals("Set aside first: ••• still to save.", SafeText.setAside(safe.copy(payments = emptyList(), bills = emptyList()), hideAmounts = true))
         assertNull(SafeText.setAside(safe.copy(payments = emptyList(), bills = emptyList(), savingMinor = 0), hideAmounts = false))
     }
+
+    @Test
+    fun `a payment that comes again says about when`() {
+        val again = safe.copy(payments = listOf(SetAside("Tuition", 450_000, about = LocalDate.of(2027, 1, 3)), SetAside("Loan", 350_000)), bills = emptyList(), savingMinor = 0)
+        assertEquals("Set aside first: 800,000 RWF of payments to make (Tuition about 3 Jan, Loan).", SafeText.setAside(again, hideAmounts = false))
+    }
+
+    @Test
+    fun `what Binance pays is told apart from what is set aside`() {
+        assertNull(SafeText.fromBinance(safe, hideAmounts = false))
+        val tuition = SetAside("Tuition", 450_000, about = LocalDate.of(2027, 1, 3))
+        val one = safe.copy(fromBinance = listOf(tuition))
+        assertEquals(
+            "Not set aside: 450,000 RWF for Tuition about 3 Jan. You last paid it from Binance, and that much is there.",
+            SafeText.fromBinance(one, hideAmounts = false),
+        )
+        assertEquals("Not set aside: ••• for Tuition about 3 Jan. You last paid it from Binance, and that much is there.", SafeText.fromBinance(one, hideAmounts = true))
+        val two = safe.copy(fromBinance = listOf(tuition, SetAside("Loan", 100_000)))
+        assertEquals(
+            "Not set aside: 450,000 RWF for Tuition about 3 Jan and 100,000 RWF for Loan. You last paid them from Binance, and that much is there.",
+            SafeText.fromBinance(two, hideAmounts = false),
+        )
+    }
 }

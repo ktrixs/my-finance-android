@@ -21,6 +21,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,16 +33,22 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.myfinance.data.Ledger
 import app.myfinance.insights.Hue
 import app.myfinance.insights.PlannedPayment
+import app.myfinance.insights.PlannedPayments
 import app.myfinance.insights.PlannedStatus
 import app.myfinance.ui.Format
+import app.myfinance.ui.TxText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.HueAvatar
+import app.myfinance.ui.components.NoticeCard
 import app.myfinance.ui.components.ThousandsSeparators
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.theme.AppTheme
+import java.time.LocalDate
+import java.time.YearMonth
 
 /** "Once" or "Every month", and when it was paid. */
 fun paymentCaption(status: PlannedStatus): String =
@@ -63,6 +70,46 @@ fun PaymentStateLabel(status: PlannedStatus, modifier: Modifier = Modifier) {
         Spacer(Modifier.width(4.dp))
         Text(text, style = MaterialTheme.typography.labelMedium, color = tint)
     }
+}
+
+/** A payment from Binance that looks like one of this month's payments to make: about as much, and not said what for. */
+@Immutable
+data class MaybePaid(
+    val txId: Long,
+    val paymentId: Long,
+    /** The payment to make: "Tuition". */
+    val payment: String,
+    /** Where the money went, as lists show it. */
+    val paidTo: String,
+    val rwfMinor: Long,
+    val date: LocalDate,
+) {
+    companion object {
+        fun of(ledger: Ledger, today: LocalDate): List<MaybePaid> {
+            val found = PlannedPayments.maybePaid(ledger.planned, ledger.inRwf, YearMonth.from(today))
+            return ledger.planned.payments.mapNotNull { payment ->
+                val txn = found[payment.id]?.txn ?: return@mapNotNull null
+                val row = ledger.rows.first { it.id == txn.id }
+                MaybePaid(txn.id, payment.id, payment.name, TxText.title(row), txn.amountMinor, txn.date)
+            }
+        }
+    }
+}
+
+/** Asks whether [maybe] was that payment to make. */
+@Composable
+fun MaybePaidCard(maybe: MaybePaid, onAnswer: (MaybePaid, yes: Boolean) -> Unit, modifier: Modifier = Modifier) {
+    NoticeCard(
+        title = "Was this for ${maybe.payment}?",
+        text = "You paid about ${moneyText(maybe.rwfMinor, "RWF")} from Binance on ${Format.dayMonth(maybe.date)}: ${maybe.paidTo}. " +
+            "If that was it, the app stops keeping money for it this month.",
+        action = "Yes, it was",
+        onAction = { onAnswer(maybe, true) },
+        refusal = "No",
+        onRefuse = { onAnswer(maybe, false) },
+        icon = AppIcons.Payments,
+        modifier = modifier,
+    )
 }
 
 /** School fees, a loan: what the salary must pay before anything is spent. */

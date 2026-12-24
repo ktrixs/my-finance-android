@@ -85,6 +85,9 @@ data class TransactionEntity(
     @ColumnInfo(name = "planned_payment_id") val plannedPaymentId: Long? = null,
 )
 
+/** A P2P order the app read from Binance: the one thing it reads there that has no [TransactionEntity.template]. */
+val TransactionEntity.isP2pOrder: Boolean get() = source == SourceChannel.API && template == null
+
 /** Money you must pay out of the salary (school fees, a loan): the plan sets it aside before spending. */
 @Entity(tableName = "planned_payments")
 data class PlannedPaymentEntity(

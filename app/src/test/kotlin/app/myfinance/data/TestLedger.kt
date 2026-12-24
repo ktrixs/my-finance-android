@@ -1,0 +1,47 @@
+package app.myfinance.data
+
+import android.app.Application
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.room.Room
+import app.myfinance.budget.BudgetWatcher
+import app.myfinance.data.db.AppDatabase
+import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.ingest.MessageIngestor
+import app.myfinance.parser.ParserEngine
+import app.myfinance.pay.PaymentsRepository
+import app.myfinance.widget.WidgetUpdater
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.robolectric.RuntimeEnvironment
+import java.io.Closeable
+import java.io.File
+
+/**
+ * The app's own ledger with nothing in it yet: the database in memory, settings in [folder], and what reads and saves
+ * them put together as the app does. One for each test, closed after it.
+ */
+class TestLedger(folder: File, context: Application = RuntimeEnvironment.getApplication()) : Closeable {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+
+    /** Its own file: the app's is made once for all tests, in a folder that goes with the first of them. */
+    val settings = SettingsRepository(PreferenceDataStoreFactory.create(scope = scope) { File(folder, "settings.preferences_pb") })
+    val analytics = AnalyticsRepository(
+        db.transactions(), db.wallets(), db.categoryRules(), db.budgets(), db.loanSettlements(), db.plannedPayments(), settings, scope,
+    )
+    val budgets = BudgetWatcher(context, analytics, settings, scope)
+    val payments = PaymentsRepository(db, db.payees(), db.startedPayments(), db.transactions())
+    val ingestor: MessageIngestor = MessageIngestor(
+        db, ParserEngine.default(), settings, db.wallets(), db.transactions(), db.reviewItems(), budgets, payments,
+    ) { widgets }
+    val ledger = LedgerRepository(db.wallets(), db.transactions(), ingestor, budgets)
+    val binance = BinanceRepository(analytics, db.balanceChecks(), db.transactions(), ledger, settings, scope)
+    val widgets: WidgetUpdater by lazy { WidgetUpdater(context, ledger, analytics, binance, settings, scope) }
+
+    override fun close() {
+        scope.cancel()
+        db.close()
+    }
+}

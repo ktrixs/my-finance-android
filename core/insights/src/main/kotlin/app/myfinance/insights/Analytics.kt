@@ -60,6 +60,8 @@ data class MonthSummary(
     /** What the overdraft cost: the fee for each use, and interest. */
     val overdraftFeesMinor: Long,
     val transactionCount: Int,
+    /** Of [spentMinor], what was paid from Binance. */
+    val fromBinanceMinor: Long = 0,
 ) {
     val netMinor: Long get() = incomeMinor - spentMinor
     val daysInMonth: Int get() = month.lengthOfMonth()
@@ -150,6 +152,7 @@ object Analytics {
             overdraftUses = overdraftUses,
             overdraftFeesMinor = overdraftFees,
             transactionCount = current.size,
+            fromBinanceMinor = current.filter { it.txn.wallet == Wallet.BINANCE }.map(::effect).sumOf { it.spent + it.fee },
         )
     }
 
@@ -218,6 +221,7 @@ object Analytics {
         t.template == Template.MOMO_ADVANCE_REPAID -> "Overdraft interest"
         t.template == Template.MOMO_MERCHANT_PAYMENT || t.template == Template.MOMO_BILL_PAYMENT ||
             t.template == Template.MOMO_REQUEST_TO_PAY -> "Payments"
+        t.wallet == Wallet.BINANCE -> "Fees on Binance"
         t.wallet == Wallet.IM_BANK || t.source == SourceChannel.EMAIL -> "Bank charges"
         else -> "Other fees"
     }
@@ -234,15 +238,29 @@ object Analytics {
         }
     }
 
-    /** What went into Savings & crypto in [month], less what came back out; never below 0. */
+    /** What was saved in [month]; see [savedBetween]. */
     fun savedIn(all: List<Categorized>, month: YearMonth, currency: String): Long =
         savedBetween(all, month.atDay(1), month.atEndOfMonth(), currency)
 
-    /** What went into Savings & crypto from [from] to [to], both included, less what came back out; never below 0. */
-    fun savedBetween(all: List<Categorized>, from: LocalDate, to: LocalDate, currency: String): Long = all
-        .filter { it.category == Categories.SAVINGS && it.txn.currency == currency && !it.txn.date.isBefore(from) && !it.txn.date.isAfter(to) }
-        .sumOf { if (it.txn.direction == Direction.DEBIT) it.txn.amountMinor else -it.txn.amountMinor }
-        .coerceAtLeast(0)
+    /**
+     * What was saved from [from] to [to], both included: what went into Savings & crypto, less what came back out of
+     * it and what was spent from Binance; never below 0. Income that lands on Binance is saved as well. What moves
+     * between Binance and other wallets of yours was saved before and still is.
+     */
+    fun savedBetween(all: List<Categorized>, from: LocalDate, to: LocalDate, currency: String): Long =
+        netSaved(all, from, to, currency).coerceAtLeast(0)
+
+    /** As [savedBetween], but below 0 when more came out of the savings than went in. */
+    internal fun netSaved(all: List<Categorized>, from: LocalDate, to: LocalDate, currency: String): Long = all
+        .filter { it.txn.currency == currency && !it.txn.date.isBefore(from) && !it.txn.date.isAfter(to) }
+        .sumOf(::saved)
+
+    private fun saved(c: Categorized): Long = when {
+        c.txn.wallet == Wallet.BINANCE -> effect(c).let { it.income - it.spent - it.fee }
+        c.category != Categories.SAVINGS -> 0
+        c.txn.direction == Direction.DEBIT -> c.txn.amountMinor
+        else -> -c.txn.amountMinor
+    }
 
     /** One category's spending for each of the [count] months ending with [end]. */
     fun categoryByMonth(

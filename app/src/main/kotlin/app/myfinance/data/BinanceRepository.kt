@@ -4,6 +4,7 @@ import app.myfinance.data.db.BalanceCheckDao
 import app.myfinance.data.db.BalanceCheckEntity
 import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.TransactionEntity
+import app.myfinance.data.db.isP2pOrder
 import app.myfinance.data.settings.AppSettings
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.data.settings.SyncedBalance
@@ -16,6 +17,7 @@ import app.myfinance.insights.Category
 import app.myfinance.insights.RateSource
 import app.myfinance.insights.UsdtBuy
 import app.myfinance.insights.UsdtRate
+import app.myfinance.insights.UsdtSale
 import app.myfinance.parser.Direction
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
@@ -40,6 +42,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 
 /** Binance connected with a read-only key, and what its last sync read. */
 data class BinanceLink(
@@ -53,6 +56,20 @@ data class BinanceLink(
     /** P2P orders the last sync read, and how many went with a MoMo or I&M payment. */
     val orders: Int?,
     val matched: Int?,
+    /** Why the last sync couldn't read some of the deposits, withdrawals and Binance Pay; null once it read them all. */
+    val movesError: String? = null,
+)
+
+/** How reading Binance's emails about card payments stands. */
+data class CardEmailsState(
+    /** You turned it on. */
+    val on: Boolean = false,
+    /** A Gmail is connected to read them in. */
+    val gmail: Boolean = false,
+    /** When all of them were last read. */
+    val lastReadAt: LocalDateTime? = null,
+    /** Why the last check had to stop; null once one gets to the end. */
+    val error: String? = null,
 )
 
 /** The Binance wallet: what is on it, what that is in RWF, and the buys that filled it. */
@@ -78,6 +95,9 @@ data class BinanceState(
     val synced: List<BalanceCheck> = emptyList(),
     /** P2P buys read from Binance that no MoMo or I&M payment went with yet, newest first. */
     val unmatched: List<LedgerRow> = emptyList(),
+    /** USDT sold for money that came to MoMo or I&M, newest first. */
+    val sales: List<UsdtSale> = emptyList(),
+    val cards: CardEmailsState = CardEmailsState(),
 ) {
     /** Everything the balance and its trend start from: what you read, and what the syncs read. */
     val allChecks: List<BalanceCheck> get() = checks + synced
@@ -94,6 +114,7 @@ data class BinanceSettings(
     val rateFromP2p: Boolean = false,
     val link: BinanceLink? = null,
     val synced: List<SyncedBalance> = emptyList(),
+    val cards: CardEmailsState = CardEmailsState(),
 ) {
     companion object {
         fun of(settings: AppSettings, zone: ZoneId = ZoneId.systemDefault()): BinanceSettings {
@@ -106,6 +127,7 @@ data class BinanceSettings(
                     wallets = settings.binanceWallets,
                     orders = settings.binanceLastOrders,
                     matched = settings.binanceLastMatched,
+                    movesError = settings.binanceMovesError,
                 )
             }
             return BinanceSettings(
@@ -115,6 +137,12 @@ data class BinanceSettings(
                 link = link,
                 // Once disconnected, what the syncs read no longer stands for the balance.
                 synced = if (link == null) emptyList() else settings.binanceBalances,
+                cards = CardEmailsState(
+                    on = settings.cardEmails,
+                    gmail = settings.imapEmail != null,
+                    lastReadAt = settings.cardEmailsLastMs?.let(local),
+                    error = settings.cardEmailsError,
+                ),
             )
         }
     }
@@ -149,6 +177,15 @@ object BinanceStateBuilder {
                 category?.key == Categories.SAVINGS.key ||
                     (tx.template in BUY_TEMPLATES && tx.amountMinor >= MIN_BUY_RWF && category?.key in OPEN_CATEGORIES)
                 )
+
+    /** USDT bought on P2P, as Binance itself says: MoMo or I&M paid for it. */
+    fun isP2pBuy(tx: TransactionEntity): Boolean = tx.isP2pOrder && tx.direction == Direction.CREDIT
+
+    /**
+     * USDT a MoMo or I&M payment may have paid for: what came to Binance in any way Binance tells of. An agent you hand
+     * cash to sends it from their own account, by Binance Pay or from another wallet.
+     */
+    fun mayBeBought(tx: TransactionEntity): Boolean = tx.source == SourceChannel.API && tx.direction == Direction.CREDIT && tx.kind != TxKind.REFUND
 
     fun build(
         ledger: Ledger,
@@ -189,8 +226,7 @@ object BinanceStateBuilder {
             .take(30)
         val entries = ledger.rows.filter { it.wallet.type == Wallet.BINANCE }
         val unmatched = entries.filter { row ->
-            row.entity.source == SourceChannel.API && row.entity.direction == Direction.CREDIT && row.entity.conversionId == null &&
-                !row.categorized.txn.date.isBefore(since)
+            isP2pBuy(row.entity) && row.entity.conversionId == null && !row.categorized.txn.date.isBefore(since)
         }
         return BinanceState(
             shown = shown || settings.link != null,
@@ -205,6 +241,8 @@ object BinanceStateBuilder {
             link = settings.link,
             synced = synced,
             unmatched = unmatched,
+            sales = BinanceBook.sales(txns),
+            cards = settings.cards,
         )
     }
 }
@@ -251,12 +289,13 @@ class BinanceRepository @Inject constructor(
 
     /**
      * Says the MoMo or I&M payment [paymentId] bought [usdt] on Binance: the USDT is added to Binance at the
-     * payment's time, the two are linked, and the payment counts as saved instead of spent. Returns the
-     * Binance entry's id, or null when the payment is gone or already linked.
+     * payment's time, unless a sync already read it, the two are linked, and the payment counts as saved instead of
+     * spent. Returns the Binance entry's id, or null when the payment is gone or already linked.
      */
     suspend fun recordBuy(paymentId: Long, usdt: BigDecimal): Long? {
         val payment = transactions.byId(paymentId) ?: return null
         if (payment.conversionId != null || payment.direction != Direction.DEBIT) return null
+        readFromBinance(payment, usdt)?.let { read -> return read.id.takeIf { linkPayment(it, paymentId) } }
         val wallet = ledger.walletOf(payment.walletId)
         val at = Instant.ofEpochMilli(payment.occurredAt).atOffset(ZoneOffset.ofTotalSeconds(payment.utcOffsetSeconds))
         val id = ledger.addManual(
@@ -276,8 +315,17 @@ class BinanceRepository @Inject constructor(
         return id
     }
 
+    /** The [usdt] that [payment] bought, when a sync read it before you said so: about as much, within a day, the closest in time. */
+    private suspend fun readFromBinance(payment: TransactionEntity, usdt: BigDecimal): TransactionEntity? {
+        val binanceId = ledger.binanceId() ?: return null
+        val minor = Money.toMinor(usdt, BinanceBook.CURRENCY)
+        return transactions.inWindow(listOf(binanceId), Direction.CREDIT, payment.occurredAt - DAY_MS, payment.occurredAt + DAY_MS)
+            .filter { BinanceStateBuilder.mayBeBought(it) && it.conversionId == null && abs(it.amountMinor - minor) <= minor / 50 }
+            .minByOrNull { abs(it.occurredAt - payment.occurredAt) }
+    }
+
     /**
-     * Says the MoMo or I&M payment [paymentId] paid for the P2P buy [usdtTxId] that a sync read: the two are
+     * Says the MoMo or I&M payment [paymentId] paid for the USDT [usdtTxId] that a sync read: the two are
      * linked, and the payment counts as saved instead of spent. False when either is gone or already linked.
      */
     suspend fun linkPayment(usdtTxId: Long, paymentId: Long): Boolean {
@@ -309,5 +357,9 @@ class BinanceRepository @Inject constructor(
             transactions.setConversion(buy.usdtTxId, null)
             ledger.remove(buy.usdtTxId)
         }
+    }
+
+    private companion object {
+        const val DAY_MS = 24L * 60 * 60 * 1000
     }
 }

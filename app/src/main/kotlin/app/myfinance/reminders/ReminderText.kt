@@ -2,11 +2,8 @@ package app.myfinance.reminders
 
 import app.myfinance.data.Money
 import app.myfinance.insights.Analytics
-import app.myfinance.insights.Categories
 import app.myfinance.insights.Categorized
 import app.myfinance.insights.RecurringPayment
-import app.myfinance.parser.Direction
-import app.myfinance.parser.Wallet
 import app.myfinance.pay.PayeeKind
 import java.time.LocalDate
 import java.time.YearMonth
@@ -79,10 +76,7 @@ object ReminderText {
         if (today.dayOfMonth > REVIEW_UNTIL_DAY) return null
         val month = YearMonth.from(today).minusMonths(1)
         val summary = Analytics.month(all, month, CURRENCY, month.atEndOfMonth())
-        val saved = all.filter {
-            it.category == Categories.SAVINGS && it.txn.direction == Direction.DEBIT && it.txn.currency == CURRENCY &&
-                it.txn.wallet != Wallet.BINANCE && it.txn.isIn(month)
-        }.sumOf { it.txn.amountMinor }
+        val saved = Analytics.savedIn(all, month, CURRENCY)
         if (summary.spentMinor == 0L && summary.incomeMinor == 0L && saved == 0L) return null
 
         val name = month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)

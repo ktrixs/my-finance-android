@@ -35,6 +35,8 @@ import app.myfinance.insights.PlannedPayments
 import app.myfinance.insights.SalaryPlan
 import app.myfinance.insights.Txn
 import app.myfinance.insights.UnnamedCharges
+import app.myfinance.insights.UsdtRate
+import app.myfinance.insights.UsdtRates
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Wallet
 import kotlinx.coroutines.CoroutineScope
@@ -62,11 +64,20 @@ data class LedgerRow(
     val wallet: WalletEntity,
     val categorized: Categorized,
     val planned: PlannedPayment? = null,
+    /** The same with its amounts in RWF: what is on Binance at the rate of its day, once a rate is known. */
+    val inRwf: Categorized = categorized,
 ) {
     val id: Long get() = entity.id
 
     /** What it cost on top, also where no message says so. */
     val feeMinor: Long get() = categorized.txn.feeMinor
+
+    /** Its amounts as they add up in [currency]: everything counts in RWF, and Binance on its own in USDT. */
+    fun countedIn(currency: String): Categorized = if (currency == RWF) inRwf else categorized
+
+    companion object {
+        const val RWF = "RWF"
+    }
 }
 
 /** Everything the app knows, categorized: what the insights, budgets and lists are built from. */
@@ -82,10 +93,20 @@ data class Ledger(
 ) {
     val categorized: List<Categorized> by lazy { rows.map { it.categorized } }
 
-    /** What budgets count: everything but the payments to make, which the salary plan sets aside. */
-    val budgetable: List<Categorized> by lazy {
-        if (planned.links.isEmpty()) categorized else rows.filter { it.planned == null }.map { it.categorized }
-    }
+    /**
+     * Everything in RWF, with what is on Binance at the rate of each day. What the month's spending, income, budgets
+     * and savings are added up from. What has no rate yet stays in USDT, and is left out of sums in RWF.
+     */
+    val inRwf: List<Categorized> by lazy { rows.map { it.inRwf } }
+
+    /** What budgets count: everything but the payments to make, which the salary plan sets aside. In RWF. */
+    val budgetable: List<Categorized> by lazy { budgetableIn(LedgerRow.RWF) }
+
+    /** Everything as it adds up in [currency]; see [LedgerRow.countedIn]. */
+    fun countedIn(currency: String): List<Categorized> = if (currency == LedgerRow.RWF) inRwf else categorized
+
+    private fun budgetableIn(currency: String): List<Categorized> =
+        if (planned.links.isEmpty()) countedIn(currency) else rows.filter { it.planned == null }.map { it.countedIn(currency) }
 
     private val plannedAmounts: Set<Long> by lazy {
         planned.payments.map { it.amountMinor }.filter { it >= SAME_PAYMENT_FROM }.toSet()
@@ -95,12 +116,12 @@ data class Ledger(
      * Whether a transaction pays a payment to make: it is linked to one, or it is an earlier payment of
      * exactly the same amount, from before you added it (last term's school fees).
      */
-    fun paysPlanned(row: LedgerRow): Boolean =
-        row.planned != null || (row.entity.direction == Direction.DEBIT && row.entity.amountMinor in plannedAmounts)
+    fun paysPlanned(row: LedgerRow): Boolean = row.planned != null ||
+        (row.entity.direction == Direction.DEBIT && row.entity.currency == LedgerRow.RWF && row.entity.amountMinor in plannedAmounts)
 
     /** [month] as your budgets see it. [everything], the month with nothing left out, is reused when it can be. */
     fun budgetMonth(month: YearMonth, currency: String, today: LocalDate, everything: MonthSummary? = null): MonthSummary =
-        if (planned.links.isEmpty() && everything != null) everything else Analytics.month(budgetable, month, currency, today)
+        if (planned.links.isEmpty() && everything != null) everything else Analytics.month(if (currency == LedgerRow.RWF) budgetable else budgetableIn(currency), month, currency, today)
 
     private companion object {
         /** From this amount up, a payment of exactly a planned amount is taken to be the same payment. */
@@ -127,6 +148,7 @@ class AnalyticsRepository @Inject constructor(
         val settlements: List<LoanSettlementEntity>,
         val planned: List<PlannedPaymentEntity>,
         val settings: CategorizerSettings,
+        val usdtRate: UsdtRate?,
     )
 
     /**
@@ -138,10 +160,12 @@ class AnalyticsRepository @Inject constructor(
         walletDao.observeAll().distinctUntilChanged(),
         ruleDao.observeAll().distinctUntilChanged(),
         combine(settlementDao.observeAll().distinctUntilChanged(), plannedDao.observeAll().distinctUntilChanged(), ::Pair),
-        settingsRepository.settings.map { it.categorizerSettings() }.distinctUntilChanged(),
-    ) { transactions, wallets, rules, (settlements, planned), settings -> Read(transactions, wallets, rules, settlements, planned, settings) }
+        settingsRepository.settings.map { it.categorizerSettings() to it.savedUsdtRate() }.distinctUntilChanged(),
+    ) { transactions, wallets, rules, (settlements, planned), (settings, usdtRate) ->
+        Read(transactions, wallets, rules, settlements, planned, settings, usdtRate)
+    }
         .conflate()
-        .map { build(it.transactions, it.wallets, it.rules, it.settlements, it.settings, it.planned) }
+        .map { build(it.transactions, it.wallets, it.rules, it.settlements, it.settings, it.planned, usdtRate = it.usdtRate) }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.WhileSubscribed(30_000), null)
 
@@ -150,14 +174,18 @@ class AnalyticsRepository @Inject constructor(
     val rules: Flow<List<CategoryRuleEntity>> = ruleDao.observeAll()
 
     /** A one-off read, for work done outside the screens (budget alerts). */
-    suspend fun snapshot(): Ledger = build(
-        transactionDao.allActive(),
-        walletDao.all(),
-        ruleDao.all(),
-        settlementDao.all(),
-        settingsRepository.current().categorizerSettings(),
-        plannedDao.all(),
-    )
+    suspend fun snapshot(): Ledger {
+        val settings = settingsRepository.current()
+        return build(
+            transactionDao.allActive(),
+            walletDao.all(),
+            ruleDao.all(),
+            settlementDao.all(),
+            settings.categorizerSettings(),
+            plannedDao.all(),
+            usdtRate = settings.savedUsdtRate(),
+        )
+    }
 
     suspend fun budgetsNow(): List<Budget> = budgetDao.all().map(::toBudget)
 
@@ -256,6 +284,9 @@ class AnalyticsRepository @Inject constructor(
      */
     suspend fun setPlannedPayment(txId: Long, choice: Long?) = transactionDao.setPlannedPayment(txId, choice)
 
+    /** Whether a transaction that looked like the payment to make [paymentId] was it; if not, it isn't asked about again. */
+    suspend fun answer(txId: Long, paymentId: Long, yes: Boolean) = setPlannedPayment(txId, if (yes) paymentId else PlannedPayments.NONE)
+
     suspend fun setBudget(categoryKey: String?, limitMinor: Long, nowMs: Long = System.currentTimeMillis()) =
         budgetDao.upsert(BudgetEntity(categoryKey ?: BudgetEntity.ALL, "RWF", limitMinor, nowMs))
 
@@ -285,6 +316,8 @@ class AnalyticsRepository @Inject constructor(
             settings: CategorizerSettings = CategorizerSettings(),
             planned: List<PlannedPaymentEntity> = emptyList(),
             today: LocalDate = LocalDate.now(),
+            /** The rate you typed, or your newest P2P order's: what values Binance besides your own buys. */
+            usdtRate: UsdtRate? = null,
         ): Ledger {
             val walletById = wallets.associateBy { it.id }
             val read = txs.mapNotNull { e ->
@@ -301,9 +334,11 @@ class AnalyticsRepository @Inject constructor(
             // Loans may re-file repayments, so they are worked out before anything is added up.
             val loans = Loans.build(first.map { it.categorized }, settlements.map(::toSettlement))
             val withLoans = first.mapIndexed { i, row -> row.copy(categorized = loans.categorized[i]) }
+            val rates = UsdtRates.of(read.map { it.third }, usdtRate)
             // Payments to make are matched last, so an own transfer or a loan is already known as one.
-            val book = PlannedPayments.match(planned.map(::toPlanned), withLoans.map { it.categorized })
-            val rows = if (book.links.isEmpty()) withLoans else withLoans.map { row -> book.paymentFor(row.id)?.let { row.copy(planned = it) } ?: row }
+            val valued = withLoans.map { rates.inRwf(it.categorized) }
+            val book = PlannedPayments.match(planned.map(::toPlanned), valued)
+            val rows = withLoans.mapIndexed { i, row -> row.copy(planned = book.paymentFor(row.id), inRwf = valued[i]) }
             val balances = rows.mapNotNull { row ->
                 val balance = row.entity.balanceAfterMinor ?: return@mapNotNull null
                 if (row.entity.currency != "RWF") return@mapNotNull null

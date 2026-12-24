@@ -1,11 +1,13 @@
 package app.myfinance.insights
 
+import app.myfinance.parser.BinanceCardEmail
 import app.myfinance.parser.Direction
 import app.myfinance.parser.ImBankNames
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
+import java.util.Locale
 
 /** Why a transaction has the category it has. */
 enum class CategorySource {
@@ -96,6 +98,10 @@ class Categorizer(
         // saved rather than spent, and coming back from savings rather than earned.
         if (txn.conversionId != null && txn.wallet != Wallet.BINANCE) {
             return Categorized(txn, Categories.SAVINGS, CategorySource.AUTO, key)
+        }
+        // The USDT itself, whichever way it came to Binance or left it, is not income or spending either.
+        if (txn.conversionId != null && txn.conversionId != txn.id) {
+            return Categorized(txn, Categories.TRANSFERS, CategorySource.AUTO, key)
         }
         if (key != null) {
             Categories.byKey(payeeRules[key])?.takeIf { fits(it, txn) }?.let {
@@ -292,7 +298,15 @@ internal object BuiltInRules {
                 ?: (Categories.OTHER to false)
             Template.MOKASH_SAVED, Template.MOKASH_TAKEN_OUT -> Categories.TRANSFERS to true
             Template.MOKASH_INTEREST -> Categories.OTHER_INCOME to true
-            Template.IMBANK_EMAIL_ALERT, null -> generic(t, text)
+            Template.BINANCE_CARD_PAYMENT -> CardShops.categoryOf(t.counterparty)?.let { it to true } ?: (Categories.CARD_PAYMENTS to false)
+            Template.BINANCE_PAY_PURCHASE, Template.BINANCE_PAY_TRANSFER -> when {
+                t.kind == TxKind.REFUND -> Categories.REFUNDS
+                t.direction == Direction.CREDIT -> Categories.FROM_PEOPLE
+                t.template == Template.BINANCE_PAY_TRANSFER -> Categories.SENT_PEOPLE
+                else -> CardShops.categoryOf(t.counterparty) ?: Categories.ONLINE_PAYMENTS
+            } to true
+            // Crypto from and to other wallets is a transfer, unless you had typed it in as something else.
+            Template.BINANCE_DEPOSIT, Template.BINANCE_WITHDRAWAL, Template.IMBANK_EMAIL_ALERT, null -> generic(t, text)
         }
     }
 
@@ -327,6 +341,29 @@ internal object BuiltInRules {
 
     private val TO_A_PHONE = Regex("""^(?:MB|IB)\s+\w+\s+(?:MOMO|MONEY)\s+TO\s+\d+""", RegexOption.IGNORE_CASE)
     private val MADE_BY_YOU = Regex("""^(?:\d+\s+)?(?:MB|IB)\s""", RegexOption.IGNORE_CASE)
+}
+
+/**
+ * What a payment with the Binance card or Binance Pay was for, by the shop. Those are mostly online and abroad, so this
+ * goes by web addresses too, and by names that mean something else on MoMo: there, "CLAUDE" is a person.
+ */
+internal object CardShops {
+    fun categoryOf(shop: String?): Category? {
+        if (shop.isNullOrBlank()) return null
+        return (if (BinanceCardEmail.isWebAddress(shop)) byAddress(shop) else null) ?: Keywords.matchShop(MatchKeys.normalize(shop))
+    }
+
+    /** Universities have addresses in ".edu" or ".ac.uk", governments in ".gov", ".gouv.fr" or ".go.ke". */
+    private fun byAddress(address: String): Category? {
+        val labels = address.lowercase(Locale.ROOT).trimEnd('/').split('.')
+        val inCountry = labels.size > 2 && labels.last().length == 2
+        val kind = if (inCountry) labels[labels.size - 2] else labels.last()
+        return when {
+            kind == "edu" || (inCountry && kind == "ac") -> Categories.EDUCATION
+            kind == "gov" || (inCountry && (kind == "gouv" || kind == "go")) -> Categories.TAXES_GOV
+            else -> null
+        }
+    }
 }
 
 /** Words in payee names and bank descriptions that give the category away. Whole words only. */
@@ -470,8 +507,21 @@ internal object Keywords {
         Entry(Categories.SAVINGS, listOf("BINANCE", "EJO HEZA", "SACCO")),
     )
 
+    /** What only the name of a shop paid by card can say; a payment on MoMo with these words is something else. */
+    private val shops = listOf(
+        Entry(
+            Categories.TV_SUBSCRIPTIONS,
+            listOf(
+                "SUB", "SUBSCR", "SUBSCRIPTION", "SUBSCRIPTIONS", "MEMBERSHIP", "ADOBE", "ANTHROPIC", "AUDIBLE", "CANVA",
+                "CLAUDE", "DROPBOX", "GITHUB", "LINKEDIN", "MICROSOFT", "NOTION", "PATREON", "SUBSTACK", "TRADINGVIEW",
+            ),
+        ),
+        Entry(Categories.ENTERTAINMENT, listOf("STEAMGAMES", "NINTENDO", "XBOX")),
+    )
+
     private val debitIndex = Index(debit)
     private val paymentIndex = Index(debit.filter { it.category != Categories.FEES })
+    private val shopIndex = Index(shops + debit.filter { it.category != Categories.FEES })
     private val creditIndex = Index(credit)
 
     /**
@@ -483,6 +533,9 @@ internal object Keywords {
         bankCharges -> debitIndex
         else -> paymentIndex
     }.match(text)
+
+    /** As [match], for the name of a shop paid by card. */
+    fun matchShop(name: String): Category? = shopIndex.match(name)
 
     /** The words of [entries] by their first word, so a text is read once however many words there are. */
     private class Index(private val entries: List<Entry>) {

@@ -244,6 +244,13 @@ fun SettingsScreen(
                         )
                     }
                     current.imapLastError?.let { StatusLine(false, it) }
+                    if (current.cardEmails) {
+                        Text(
+                            "Binance's emails about card payments are read here too. You can turn that off on the Binance page.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = viewModel::syncGmailNow) { Text("Check now") }
                         TextButton(onClick = viewModel::rereadGmail) { Text("Read all again") }
@@ -279,7 +286,8 @@ fun SettingsScreen(
                 Text(
                     "My Finance ${BuildConfig.VERSION_NAME}. Your data stays on this phone in an encrypted database. " +
                         "Only the backups you make under Your data keep a copy anywhere else. The app only reads from " +
-                        "the accounts you connect (Gmail for I&M's alerts, Binance with a read-only key) and sends them nothing.",
+                        "the accounts you connect (Gmail for I&M's alerts and, if you turn that on, Binance's about card " +
+                        "payments; Binance with a read-only key) and sends them nothing.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
@@ -313,8 +321,8 @@ private fun BinanceSection(settings: AppSettings, onConnect: () -> Unit, onSyncN
         val hint = settings.binanceKeyHint
         if (hint == null) {
             Text(
-                "Let the app read your Binance balance and P2P orders with a read-only key. P2P buys are matched to the " +
-                    "MoMo or I&M payment that paid for them. The key can't trade or withdraw.",
+                "Let the app read your Binance balance, P2P orders, transfers and Binance Pay with a read-only key. P2P buys " +
+                    "are matched to the MoMo or I&M payment that paid for them. The key can't trade or withdraw.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Button(onClick = onConnect) { Text("Connect Binance") }
@@ -343,7 +351,7 @@ private fun BinanceSection(settings: AppSettings, onConnect: () -> Unit, onSyncN
             title = { Text("Disconnect Binance?") },
             text = {
                 Text(
-                    "The app forgets the key and stops syncing. P2P orders already read stay, and the balance goes back " +
+                    "The app forgets the key and stops syncing. What it already read stays, and the balance goes back " +
                         "to what you type in. To be sure the key can't be used, delete it in Binance's API Management too.",
                 )
             },

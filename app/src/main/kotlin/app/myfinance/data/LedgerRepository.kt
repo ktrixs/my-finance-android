@@ -7,6 +7,7 @@ import app.myfinance.data.db.WalletDao
 import app.myfinance.data.db.WalletEntity
 import app.myfinance.ingest.MessageIngestor
 import app.myfinance.ingest.TransactionMapper
+import app.myfinance.insights.BinanceBook
 import app.myfinance.parser.Direction
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.TxKind
@@ -103,6 +104,9 @@ class LedgerRepository @Inject constructor(
         ingestor.walletId(type, currency)
         walletDao.setEnabled(type, true)
     }
+
+    /** The wallet row of what is on Binance; null before there is one. */
+    suspend fun binanceId(): Long? = walletDao.find(Wallet.BINANCE, BinanceBook.CURRENCY)?.id
 
     /** Which kind of account a wallet row is. */
     suspend fun walletOf(walletId: Long): Wallet? = walletDao.all().firstOrNull { it.id == walletId }?.type

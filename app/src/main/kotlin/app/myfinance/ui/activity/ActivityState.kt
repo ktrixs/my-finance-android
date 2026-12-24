@@ -59,7 +59,7 @@ object ActivityStateBuilder {
         val rows = ledger.rows.filter { row ->
             (activeWallet.types == null || row.wallet.type in activeWallet.types) && fits(row, flow) && matches(row, words)
         }
-        val rwf = rows.filter { it.entity.currency == "RWF" }
+        val rwf = rows.filter { it.inRwf.txn.currency == LedgerRow.RWF }
         return ActivityUiState(
             loading = false,
             walletFilters = if (filters.size > 2) filters else listOf(WalletFilter.ALL),
@@ -70,7 +70,7 @@ object ActivityStateBuilder {
             count = rows.size,
             outMinor = rwf.sumOf { it.spendingMinor() }.coerceAtLeast(0),
             inMinor = rwf.filter { it.categorized.category.type == CategoryType.INCOME }
-                .sumOf { if (it.entity.direction == Direction.CREDIT) it.entity.amountMinor else -it.entity.amountMinor }
+                .sumOf { row -> row.inRwf.txn.let { if (it.direction == Direction.CREDIT) it.amountMinor else -it.amountMinor } }
                 .coerceAtLeast(0),
             binanceShown = Wallet.BINANCE in shownTypes,
         )

@@ -38,6 +38,7 @@ import app.myfinance.insights.CategoryTotal
 import app.myfinance.insights.Hue
 import app.myfinance.insights.Insight
 import app.myfinance.insights.InsightKind
+import app.myfinance.insights.MonthSummary
 import app.myfinance.insights.PlaceTotal
 import app.myfinance.insights.RecurringPayment
 import app.myfinance.ui.Format
@@ -125,6 +126,18 @@ fun InsightCard(insight: Insight, onClick: () -> Unit, modifier: Modifier = Modi
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+/** How much of a month's spending was paid from Binance, under the total; nothing when none was. */
+@Composable
+fun FromBinanceNote(summary: MonthSummary) {
+    if (summary.fromBinanceMinor <= 0 || summary.currency != "RWF") return
+    Spacer(Modifier.height(8.dp))
+    Text(
+        "${moneyText(summary.fromBinanceMinor, summary.currency)} of it was paid from Binance.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** An observation as a list row, for the Insights screen. */

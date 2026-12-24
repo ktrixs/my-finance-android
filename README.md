@@ -18,11 +18,26 @@ Everything stays on the phone, in an SQLCipher-encrypted database, behind a PIN.
 |---|---|---|
 | MoMo and MoKash SMS | Notification access: the SMS app's notifications, only from the `M-Money` and `MoKash` senders | `app/.../ingest/MomoNotificationListener.kt` |
 | MoMo and MoKash SMS (`sms` build only) | `RECEIVE_SMS` broadcast and a one-off inbox import, `READ_SMS` | `app/src/sms/` |
-| I&M alerts | Gmail over IMAP with an app password, every 30 minutes; only mail from `imbank.co.rw` is fetched | `app/.../ingest/imap/` |
-| Binance | Its API every 6 hours, with a read-only key (a key that can trade, withdraw or transfer is refused); or typed in by hand | `app/.../ingest/binance/` |
+| I&M alerts | Gmail over IMAP with an app password, every 30 minutes; only mail from `imbank.co.rw` is fetched, and the card emails below once they are turned on | `app/.../ingest/imap/` |
+| Binance: balance, P2P orders, deposits, withdrawals and Binance Pay | Its API every 6 hours, with a read-only key (a key that can trade, withdraw or transfer is refused); or typed in by hand | `app/.../ingest/binance/` |
+| Binance: card payments | Binance's emails about them, in the same Gmail, off until turned on: the API doesn't tell a read-only key about the card | `CardEmailSync` |
 
 Every source goes through `MessageIngestor`: parse, find or create the wallet, save once (a unique
 dedup key per transaction). Alerts from MoMo, MoKash or I&M in an unknown layout go to a review list.
+
+## Binance in the month's figures
+
+What is on Binance is savings, in USDT. A P2P buy moves money there and isn't spending; what is paid from there, by card
+or with Binance Pay, is.
+
+- `UsdtRates` turns it into RWF at the rate of that moment, which is that of the last buy or sale by then or the one
+  typed in. Every total in RWF is taken from `Ledger.inRwf`; `Ledger.categorized` keeps each account in its own currency.
+- What was spent from Binance comes off what was saved, and so do sales.
+- Transfers to and from other wallets are neither spending nor income until someone picks a category for them.
+- A payment in euros or another coin counts at Binance's closing price of its day (`UsdtPrices`), dollars one for one.
+- Paid from Binance, a payment to make seldom matches to the franc. Within 10% Home asks whether it was that payment.
+- What was last paid from Binance is expected to be paid from there again, as far as the balance goes, so safe to spend
+  keeps no MoMo or I&M money for it (`SafeToSpendCalculator`).
 
 ## Paying from the app
 

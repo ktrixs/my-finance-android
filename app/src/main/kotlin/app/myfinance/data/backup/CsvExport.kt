@@ -6,6 +6,7 @@ import app.myfinance.insights.CategorySource
 import app.myfinance.insights.Names
 import app.myfinance.parser.Direction
 import app.myfinance.ui.TxText
+import java.math.BigDecimal
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -17,7 +18,7 @@ import java.time.format.DateTimeFormatter
 object CsvExport {
     val HEADER = listOf(
         "Date", "Time", "Account", "What", "Category", "Counts as", "Payment to make", "Amount", "Fee", "Currency",
-        "Balance after", "Who", "Phone", "Details", "Note", "Sorted by", "Reference",
+        "Balance after", "Who", "Phone", "Details", "Note", "Sorted by", "Reference", "Amount in RWF",
     )
 
     private val DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd")
@@ -33,7 +34,6 @@ object CsvExport {
     fun cells(row: LedgerRow): List<String> {
         val e = row.entity
         val at = Instant.ofEpochMilli(e.occurredAt).atOffset(ZoneOffset.ofTotalSeconds(e.utcOffsetSeconds))
-        val amount = Money.fromMinor(e.amountMinor, e.currency).let { if (e.direction == Direction.DEBIT) it.negate() else it }
         return listOf(
             text(at.format(DATE)),
             text(at.format(TIME)),
@@ -42,7 +42,7 @@ object CsvExport {
             text(row.categorized.category.name),
             text(TxText.kind(row)),
             text(row.planned?.name),
-            number(amount),
+            number(signed(e.amountMinor, e.currency, e.direction)),
             number(Money.fromMinor(row.feeMinor, e.currency)),
             text(e.currency),
             e.balanceAfterMinor?.let { number(Money.fromMinor(it, e.currency)) }.orEmpty(),
@@ -52,8 +52,13 @@ object CsvExport {
             text(e.note),
             text(sortedBy(row.categorized.source)),
             text(e.externalId),
+            // Binance at the rate of the day; empty while the app knows no rate.
+            row.inRwf.txn.takeIf { it.currency == LedgerRow.RWF }?.let { number(signed(it.amountMinor, it.currency, it.direction)) }.orEmpty(),
         )
     }
+
+    private fun signed(minor: Long, currency: String, direction: Direction): BigDecimal =
+        Money.fromMinor(minor, currency).let { if (direction == Direction.DEBIT) it.negate() else it }
 
     private fun sortedBy(source: CategorySource): String = when (source) {
         CategorySource.YOU -> "You"
@@ -72,7 +77,7 @@ object CsvExport {
         out.append("\r\n")
     }
 
-    private fun number(value: java.math.BigDecimal): String = value.stripTrailingZeros().toPlainString()
+    private fun number(value: BigDecimal): String = value.stripTrailingZeros().toPlainString()
 
     /**
      * A text cell, quoted when it needs to be. Text starting like a formula (=, +, -, @) gets a

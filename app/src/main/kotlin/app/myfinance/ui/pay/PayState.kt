@@ -1,6 +1,7 @@
 package app.myfinance.ui.pay
 
 import androidx.compose.runtime.Immutable
+import app.myfinance.data.BinanceState
 import app.myfinance.data.Ledger
 import app.myfinance.data.LedgerRow
 import app.myfinance.data.WalletSummary
@@ -101,6 +102,7 @@ class PayData(
     /** Payments opened from the app that MoMo has said nothing about yet, the last one first. */
     val waiting: List<StartedPaymentEntity> = emptyList(),
     val plan: PlanSettings = PlanSettings(),
+    val binance: BinanceState? = null,
     val codeWay: (PayRoute) -> CodeWay = { CodeWay.START },
 ) {
     val txns: List<Txn> = ledger.rows.filter { it.wallet.type == Wallet.MOMO }.map { it.categorized.txn }
@@ -253,9 +255,9 @@ object PayUi {
             quickAmounts = quickAmounts(form, payee),
             cost = if (amount == null || fee == null) null else AfterPayment(amount, fee, data.momoMinor, data.ledger.overdraft.availableMinor),
             filed = filed,
-            planned = paid?.let { PlannedPayments.match(data.ledger.planned.payments, data.ledger.categorized + it).paymentFor(DraftMessage.ID)?.name },
-            safeNow = SafeNow.of(data.summaries, data.ledger, data.plan, today),
-            safeAfter = paid?.let { SafeNow.after(it, data.summaries, data.ledger, data.plan, today) },
+            planned = paid?.let { PlannedPayments.match(data.ledger.planned.payments, data.ledger.inRwf + it).paymentFor(DraftMessage.ID)?.name },
+            safeNow = SafeNow.of(data.summaries, data.ledger, data.plan, today, data.binance),
+            safeAfter = paid?.let { SafeNow.after(it, data.summaries, data.ledger, data.plan, today, data.binance) },
             same = if (digits == null || amount == null) null else same(route, payee, digits, amount, data, now),
             tooLarge = tooLarge,
             missing = missing,

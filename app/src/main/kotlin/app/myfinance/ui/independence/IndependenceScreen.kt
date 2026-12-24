@@ -362,7 +362,7 @@ private fun NumbersCard(state: IndependenceUiState, inputs: IndependenceInputs, 
             NumberLine(
                 if (stays < 0) "Short by" else "You keep" + (basis.keptPercent?.let { " ($it%)" } ?: ""),
                 if (stays < 0) -stays else stays,
-                note = usual.savedMinor.takeIf { it > 0 }?.let { "${roughMoneyText(it, CURRENCY)} went to Savings & crypto" },
+                note = usual.savedMinor.takeIf { it > 0 }?.let { "Your savings grew by ${roughMoneyText(it, CURRENCY)}" },
                 strong = true,
             )
         }

@@ -168,13 +168,14 @@ class IndependenceTest {
             usdt(11, 60_000_000, Direction.CREDIT, "transfers"),
             usdt(11, 10_000_000, Direction.DEBIT, "tv_subscriptions"),
         )
-        val rate = UsdtRate(BigDecimal("1460"), RateSource.TYPED, null)
-        val flow = Independence.usualFlow(all, today, rate)!!
+        val rates = UsdtRates(listOf(UsdtRate(BigDecimal("1460"), RateSource.TYPED, null)))
+        val flow = Independence.usualFlow(all.map(rates::inRwf), today)!!
         assertEquals(1, flow.months.size)
         assertEquals(900_000, flow.incomeMinor)
         assertEquals(414_600, flow.spentMinor)
         assertEquals(14_600, flow.binanceSpentMinor)
-        assertEquals(120_000, flow.savedMinor)
+        // 150,000 went in and 30,000 came back out; the subscription was paid out of what is saved.
+        assertEquals(105_400, flow.savedMinor)
         // Without a rate, USDT can't be counted.
         assertEquals(400_000, Independence.usualFlow(all, today)!!.spentMinor)
     }
