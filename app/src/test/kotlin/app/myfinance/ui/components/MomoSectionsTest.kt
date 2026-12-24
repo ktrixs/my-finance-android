@@ -34,6 +34,8 @@ class MomoSectionsTest {
         override val permissions = listOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
 
         override suspend fun importInbox(): IngestSummary = error("not read here")
+
+        override suspend fun momoSim(cards: List<Int>): Int? = error("not read here")
     }
 
     private fun show(smsBuild: Boolean) = compose.setContent {

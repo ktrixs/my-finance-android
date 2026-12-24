@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app's icon to pay. Each only opens the screen, on one of the names in Opens: nothing is filled in. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:icon="@drawable/ic_shortcut_send"
+        android:shortcutId="send"
+        android:shortcutLongLabel="@string/shortcut_send_long"
+        android:shortcutShortLabel="@string/shortcut_send">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="app.myfinance.MainActivity"
+            android:targetPackage="app.myfinance">
+            <extra
+                android:name="app.myfinance.OPEN"
+                android:value="SEND" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:icon="@drawable/ic_shortcut_shop"
+        android:shortcutId="shop"
+        android:shortcutLongLabel="@string/shortcut_shop_long"
+        android:shortcutShortLabel="@string/shortcut_shop">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="app.myfinance.MainActivity"
+            android:targetPackage="app.myfinance">
+            <extra
+                android:name="app.myfinance.OPEN"
+                android:value="PAY_SHOP" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:icon="@drawable/ic_shortcut_bank"
+        android:shortcutId="bank"
+        android:shortcutLongLabel="@string/shortcut_bank_long"
+        android:shortcutShortLabel="@string/shortcut_bank">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="app.myfinance.MainActivity"
+            android:targetPackage="app.myfinance">
+            <extra
+                android:name="app.myfinance.OPEN"
+                android:value="TO_BANK" />
+        </intent>
+    </shortcut>
+</shortcuts>

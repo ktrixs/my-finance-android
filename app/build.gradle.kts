@@ -19,8 +19,8 @@ android {
         applicationId = "app.myfinance"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.4.1"
+        versionCode = 18
+        versionName = "0.5.3"
     }
 
     // "notif" reads MoMo alerts from notifications only and is the first Play release.
@@ -100,6 +100,7 @@ ksp {
 dependencies {
     implementation(project(":core:parser"))
     implementation(project(":core:insights"))
+    implementation(project(":core:pay"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

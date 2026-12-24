@@ -6,9 +6,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,6 +55,7 @@ import app.myfinance.insights.Hue
 import app.myfinance.insights.InsightKind
 import app.myfinance.insights.SafeToSpend
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.PayeeKind
 import app.myfinance.ui.Tab
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
@@ -110,6 +114,7 @@ data class HomeActions(
     val onOpenSort: () -> Unit = {},
     val onOpenLoans: () -> Unit = {},
     val onOpenBinance: () -> Unit = {},
+    val onPay: (PayeeKind) -> Unit = {},
 )
 
 @Composable
@@ -162,6 +167,9 @@ fun HomeContent(state: HomeUiState, momoAlertsOff: Boolean, actions: HomeActions
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
         ) {
             item("hero") { BalanceCard(state, actions.onToggleHide, Modifier.padding(horizontal = ScreenPadding)) }
+            if (state.momoShown) {
+                item("pay") { PayButtons(actions.onPay, Modifier.padding(horizontal = ScreenPadding)) }
+            }
             if (state.wallets.isNotEmpty()) {
                 item("wallets") {
                     MoneyCard(
@@ -372,6 +380,27 @@ private fun FlowPill(label: String, minor: Long?, icon: ImageVector, modifier: M
         Column {
             Text(label, style = MaterialTheme.typography.labelSmall, color = colors.onHeroMuted, maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 11.sp, 0.5.sp))
             RollingAmount(minor, "RWF", style = MaterialTheme.typography.titleSmall.merge(TabularNumbers), color = colors.onHero, signed = true, currencyScale = 0.7f)
+        }
+    }
+}
+
+/** Paying from MoMo, one tap from the balance it comes out of. */
+@Composable
+private fun PayButtons(onPay: (PayeeKind) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        PayButton("Send money", AppIcons.Send, Modifier.weight(1f)) { onPay(PayeeKind.NUMBER) }
+        PayButton("Pay a shop", AppIcons.Storefront, Modifier.weight(1f)) { onPay(PayeeKind.SHOP) }
+        PayButton("To my bank", AppIcons.AccountBalance, Modifier.weight(1f)) { onPay(PayeeKind.BANK) }
+    }
+}
+
+@Composable
+private fun PayButton(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    AppCard(modifier.fillMaxHeight(), onClick = onClick, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 14.dp)) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            HueAvatar(icon, Hue.GREEN)
+            Spacer(Modifier.height(8.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
         }
     }
 }

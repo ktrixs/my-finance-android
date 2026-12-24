@@ -1,4 +1,4 @@
-package app.myfinance.ui.plan
+package app.myfinance.ui.components
 
 import androidx.compose.ui.text.AnnotatedString
 import org.junit.Assert.assertEquals

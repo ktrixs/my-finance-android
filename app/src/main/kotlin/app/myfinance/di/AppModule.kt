@@ -9,13 +9,17 @@ import app.myfinance.data.db.CategoryRuleDao
 import app.myfinance.data.db.DatabaseFile
 import app.myfinance.data.db.DeferredOpenHelper
 import app.myfinance.data.db.LoanSettlementDao
+import app.myfinance.data.db.PayeeDao
 import app.myfinance.data.db.PlannedPaymentDao
 import app.myfinance.data.db.ReviewItemDao
+import app.myfinance.data.db.StartedPaymentDao
 import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.WalletDao
 import app.myfinance.ingest.binance.BinanceApi
 import app.myfinance.ingest.binance.BinanceClients
 import app.myfinance.parser.ParserEngine
+import app.myfinance.pay.CodeOpener
+import app.myfinance.pay.PhoneCodeOpener
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -62,8 +66,17 @@ object AppModule {
     fun balanceChecks(db: AppDatabase): BalanceCheckDao = db.balanceChecks()
 
     @Provides
+    fun payees(db: AppDatabase): PayeeDao = db.payees()
+
+    @Provides
+    fun startedPayments(db: AppDatabase): StartedPaymentDao = db.startedPayments()
+
+    @Provides
     @Singleton
     fun parserEngine(): ParserEngine = ParserEngine.default()
+
+    @Provides
+    fun codeOpener(phone: PhoneCodeOpener): CodeOpener = phone
 
     /** Binance over the network; tests answer with Binance's documented replies instead. */
     @Provides

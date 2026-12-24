@@ -10,6 +10,7 @@ import app.myfinance.data.WalletSummary
 import app.myfinance.data.db.BalanceCheckEntity
 import app.myfinance.data.db.CategoryRuleEntity
 import app.myfinance.data.db.PlannedPaymentEntity
+import app.myfinance.data.db.StartedPaymentEntity
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletEntity
 import app.myfinance.data.settings.SyncedBalance
@@ -20,6 +21,10 @@ import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.PayeeKind
+import app.myfinance.pay.SavedPayee
+import app.myfinance.ui.home.PlanSettings
+import app.myfinance.ui.pay.PayData
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -466,6 +471,18 @@ object SampleData {
             syncedLedger, binanceChecks, binanceSync.rate, binanceSync.rateAtMs, today, shown = true, settings = binanceSync, zone = offset,
         )
     }
+
+    /** Payees remembered from payments made in the app, and the owner's own account. Every number and code is made up. */
+    val payees = listOf(
+        SavedPayee(1, PayeeKind.NUMBER, "0780000001", name = "Aline", momoName = "ALINE UWASE", lastUsedAt = today.minusDays(3).atTime(12, 10)),
+        SavedPayee(2, PayeeKind.NUMBER, "0720000002", momoName = "PATRICK NSHUTI", lastUsedAt = today.minusDays(18).atTime(20, 5)),
+        SavedPayee(3, PayeeKind.SHOP, "052341", momoName = "Hillview Market", lastUsedAt = today.minusDays(2).atTime(17, 40)),
+        SavedPayee(4, PayeeKind.BANK, "20000000123", name = "I&M Bank", lastUsedAt = today.minusDays(9).atTime(8, 15)),
+    )
+
+    /** What the Pay screen works with. */
+    fun payData(saved: List<SavedPayee> = payees, waiting: List<StartedPaymentEntity> = emptyList()) =
+        PayData(summaries, binanceLedger, rules, settings, saved, waiting, PlanSettings(salaryMinor = 865_000, savePercent = 20))
 
     val summaries: List<WalletSummary> by lazy {
         wallets.map { wallet ->

@@ -8,4 +8,10 @@
     <string name="widget_waiting">…</string>
     <string name="widget_safe">Safe to spend</string>
     <string name="widget_spent">Spent this month</string>
+    <string name="shortcut_send">Send money</string>
+    <string name="shortcut_send_long">Send money by MoMo</string>
+    <string name="shortcut_shop">Pay a shop</string>
+    <string name="shortcut_shop_long">Pay a shop by MoMoPay</string>
+    <string name="shortcut_bank">To my bank</string>
+    <string name="shortcut_bank_long">Move money to my bank</string>
 </resources>

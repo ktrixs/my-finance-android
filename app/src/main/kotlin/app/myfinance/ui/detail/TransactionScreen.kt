@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Icon
@@ -69,6 +70,8 @@ import app.myfinance.parser.Direction
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.PayeeKind
+import app.myfinance.pay.PaymentMatch
 import app.myfinance.ui.Format
 import app.myfinance.ui.TxText
 import app.myfinance.ui.binance.BinanceUi
@@ -87,6 +90,7 @@ import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.components.sourceText
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
+import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -125,6 +129,8 @@ data class TransactionDetail(
     val syncedBuyUnpaired: Boolean = false,
     /** The USDT side of [buy] was read from Binance rather than typed in. */
     val buySynced: Boolean = false,
+    /** Paid from MoMo, to someone the app can open MTN's code for again. */
+    val payAgain: PayeeKind? = null,
 )
 
 @HiltViewModel
@@ -160,6 +166,7 @@ class TransactionViewModel @Inject constructor(
                     syncedBuyUnpaired = buy == null && it.source == SourceChannel.API && it.direction == Direction.CREDIT &&
                         (it.conversionId == null || it.conversionId == it.id),
                     buySynced = buy != null && book?.rows?.firstOrNull { r -> r.id == buy.usdtTxId }?.entity?.source == SourceChannel.API,
+                    payAgain = row?.categorized?.txn?.let(PaymentMatch::routesOf)?.firstOrNull()?.to,
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -221,6 +228,7 @@ fun TransactionScreen(
     onOpenBinance: () -> Unit = {},
     onOpenTransaction: (Long) -> Unit = {},
     onPickPayment: (Long) -> Unit = {},
+    onPayAgain: (Long) -> Unit = {},
     viewModel: TransactionViewModel = hiltViewModel(),
 ) {
     val detail by viewModel.detail.collectAsStateWithLifecycle()
@@ -239,6 +247,7 @@ fun TransactionScreen(
         onOpenTransaction = onOpenTransaction,
         onUndoBuy = viewModel::undoBuy,
         onPickPayment = onPickPayment,
+        onPayAgain = onPayAgain,
     )
 }
 
@@ -259,6 +268,7 @@ fun TransactionContent(
     onOpenTransaction: (Long) -> Unit = {},
     onUndoBuy: () -> Unit = {},
     onPickPayment: (Long) -> Unit = {},
+    onPayAgain: (Long) -> Unit = {},
     today: LocalDate = LocalDate.now(),
 ) {
     var confirmRemove by remember { mutableStateOf(false) }
@@ -318,6 +328,14 @@ fun TransactionContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 5.dp),
                     )
+                }
+                current.payAgain?.let { kind ->
+                    Spacer(Modifier.height(12.dp))
+                    FilledTonalButton(onClick = { onPayAgain(tx.id) }, modifier = Modifier.opensNext(20.dp)) {
+                        Icon(AppIcons.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (kind == PayeeKind.BANK) "Move money again" else "Pay again")
+                    }
                 }
             }
 

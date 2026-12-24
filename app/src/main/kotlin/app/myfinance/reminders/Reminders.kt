@@ -28,8 +28,6 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
@@ -149,19 +147,5 @@ class ReminderWorker @AssistedInject constructor(
             Log.w("ReminderWorker", "Reminders failed", e)
         }
         return Result.success()
-    }
-}
-
-/** Where a tapped reminder asked to go, for the screens to pick up once the app is open (and unlocked). */
-object OpenRequests {
-    private val pending = MutableStateFlow<Opens?>(null)
-    val requests: StateFlow<Opens?> = pending
-
-    fun ask(opens: Opens?) {
-        if (opens != null && opens != Opens.HOME) pending.value = opens
-    }
-
-    fun done() {
-        pending.value = null
     }
 }

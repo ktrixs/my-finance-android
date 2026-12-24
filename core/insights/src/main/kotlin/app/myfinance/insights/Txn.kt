@@ -25,6 +25,8 @@ data class Txn(
     /** Local time as the provider stated it (Kigali time for MoMo and I&M). */
     val at: LocalDateTime,
     val counterparty: String? = null,
+    /** The other side's phone number as the message shows it: whole, or with most of it masked. */
+    val counterpartyPhone: String? = null,
     val counterpartyBank: String? = null,
     val description: String? = null,
     /** The category you picked for this one transaction, if any. */

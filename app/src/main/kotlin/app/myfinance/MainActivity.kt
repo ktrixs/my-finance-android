@@ -12,9 +12,9 @@ import androidx.activity.viewModels
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import app.myfinance.data.AnalyticsRepository
-import app.myfinance.reminders.OpenRequests
 import app.myfinance.reminders.Opens
 import app.myfinance.ui.AppRoot
+import app.myfinance.ui.OpenRequests
 import app.myfinance.ui.RootState
 import app.myfinance.ui.RootViewModel
 import app.myfinance.ui.theme.MyFinanceTheme
@@ -31,11 +31,12 @@ class MainActivity : FragmentActivity() {
     @Inject lateinit var analytics: Lazy<AnalyticsRepository>
 
     private val root: RootViewModel by viewModels()
+    private val requests: OpenRequests by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) OpenRequests.ask(opensFrom(intent))
+        if (savedInstanceState == null) requests.ask(opensFrom(intent))
         // The database is opened and read while the first screen is being put together, not after it.
         lifecycleScope.launch(Dispatchers.Default) { analytics.get().ledger.first { it != null } }
         holdOpeningScreen()
@@ -46,7 +47,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        OpenRequests.ask(opensFrom(intent))
+        requests.ask(opensFrom(intent))
     }
 
     /** Leaves Android's opening screen up for the moment it takes to know whether to show setup, the lock or Home. */
@@ -68,7 +69,10 @@ class MainActivity : FragmentActivity() {
         private const val EXTRA_OPEN = "app.myfinance.OPEN"
         private const val HOLD_AT_MOST_MS = 1_000L
 
-        /** Opens the app (behind its lock, if set) on [opens]: what a reminder or the widget does when tapped. */
+        /**
+         * Opens the app (behind its lock, if set) on [opens]: what a reminder or the widget does when tapped, and the
+         * shortcuts in shortcuts.xml. Any app can send this, so it never carries more than which screen to show.
+         */
         fun open(context: Context, opens: Opens = Opens.HOME): Intent = Intent(context, MainActivity::class.java)
             .putExtra(EXTRA_OPEN, opens.name)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)

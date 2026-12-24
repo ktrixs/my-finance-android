@@ -34,7 +34,8 @@ object TxText {
             }
             Template.MOMO_RECEIVED, Template.MOMO_RECEIVED_WITH_SENDER_INFO ->
                 if (e.counterpartyBank == "IMBANK") "From your I&M" else "From your own account"
-            Template.MOMO_BANK_TRANSFER -> "To your I&M"
+            Template.MOMO_BANK_TRANSFER ->
+                if (e.counterpartyBank == null || e.counterpartyBank == "IMBANK") "To your I&M" else "To your own account"
             Template.MOMO_P2P_SENT -> "To your own number"
             else -> null
         }

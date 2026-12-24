@@ -4,6 +4,7 @@ import app.myfinance.data.db.BalanceCheckEntity
 import app.myfinance.data.db.BudgetEntity
 import app.myfinance.data.db.CategoryRuleEntity
 import app.myfinance.data.db.LoanSettlementEntity
+import app.myfinance.data.db.PayeeEntity
 import app.myfinance.data.db.PlannedPaymentEntity
 import app.myfinance.data.db.ReviewItemEntity
 import app.myfinance.data.db.TransactionEntity
@@ -14,6 +15,8 @@ import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.Network
+import app.myfinance.pay.PayeeKind
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -55,6 +58,8 @@ data class BackupData(
     val plannedPayments: List<PlannedPaymentEntity> = emptyList(),
     /** Balances you read in the Binance app. */
     val balanceChecks: List<BalanceCheckEntity> = emptyList(),
+    /** Who you pay from the app, and your own bank accounts. */
+    val payees: List<PayeeEntity> = emptyList(),
 ) {
     /** Transactions still shown (not removed). */
     val activeTransactions: Int get() = transactions.count { it.status != TxStatus.VOID }
@@ -85,6 +90,7 @@ object BackupJson {
             .put("review_items", JSONArray(data.reviewItems.map(::reviewItem)))
             .put("planned_payments", JSONArray(data.plannedPayments.map(::planned)))
             .put("balance_checks", JSONArray(data.balanceChecks.map(::balanceCheck)))
+            .put("payees", JSONArray(data.payees.map(::payee)))
             .put("settings", settings(data.settings))
         val out = ByteArrayOutputStream()
         GZIPOutputStream(out).use { it.write(root.toString().toByteArray(Charsets.UTF_8)) }
@@ -113,6 +119,7 @@ object BackupJson {
                 settings = root.optJSONObject("settings")?.let(::settings) ?: BackupSettings(),
                 plannedPayments = root.rows("planned_payments", ::planned),
                 balanceChecks = root.rows("balance_checks", ::balanceCheck),
+                payees = root.rows("payees", ::payee),
             )
         } catch (e: JSONException) {
             throw NotABackupException()
@@ -315,6 +322,27 @@ object BackupJson {
         balanceMinor = o.getLong("balance_minor"),
         checkedAt = o.getLong("checked_at"),
         utcOffsetSeconds = o.getInt("utc_offset_seconds"),
+        createdAt = o.getLong("created_at"),
+    )
+
+    private fun payee(p: PayeeEntity) = JSONObject()
+        .put("id", p.id)
+        .put("kind", p.kind.name)
+        .put("digits", p.digits)
+        .putNullable("name", p.name)
+        .putNullable("momo_name", p.momoName)
+        .putNullable("network", p.network?.name)
+        .putNullable("last_used_at", p.lastUsedAt)
+        .put("created_at", p.createdAt)
+
+    private fun payee(o: JSONObject) = PayeeEntity(
+        id = o.getLong("id"),
+        kind = PayeeKind.valueOf(o.getString("kind")),
+        digits = o.getString("digits"),
+        name = o.str("name"),
+        momoName = o.str("momo_name"),
+        network = o.str("network")?.let(Network::valueOf),
+        lastUsedAt = o.long("last_used_at"),
         createdAt = o.getLong("created_at"),
     )
 

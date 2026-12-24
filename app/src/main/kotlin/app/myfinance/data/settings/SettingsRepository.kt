@@ -1,6 +1,7 @@
 package app.myfinance.data.settings
 
 import android.content.Context
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -14,6 +15,8 @@ import app.myfinance.insights.CategorizerSettings
 import app.myfinance.insights.Independence
 import app.myfinance.insights.Names
 import app.myfinance.insights.SalaryPlanner
+import app.myfinance.pay.CodeWay
+import app.myfinance.pay.PayRoute
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -87,7 +90,17 @@ data class AppSettings(
     /** P2P orders the last sync read, and how many it matched to a MoMo or I&M payment. */
     val binanceLastOrders: Int? = null,
     val binanceLastMatched: Int? = null,
+    /** You were told what the phone permission is for when paying, and answered; without it, codes open in the dialer. */
+    val phoneExplained: Boolean = false,
+    /** You were shown what to paste and type in MTN's own menu. */
+    val menuExplained: Boolean = false,
+    /** The SIM card you said your MoMo is on, by Android's number for it; null leaves that to the app to find out. */
+    val momoSim: Int? = null,
+    /** How much the app fills in for each kind of payment, where that is no longer how it started out. */
+    val codeWays: Map<PayRoute, CodeWay> = emptyMap(),
 ) {
+    fun codeWay(route: PayRoute): CodeWay = codeWays[route] ?: CodeWay.START
+
     /** What sorting transactions needs from your settings. */
     fun categorizerSettings() = CategorizerSettings(
         ownerNames = (listOf(ownerName) + learnedNames).filter { it.isNotBlank() }.distinct(),
@@ -96,7 +109,9 @@ data class AppSettings(
 }
 
 @Singleton
-class SettingsRepository @Inject constructor(@ApplicationContext private val context: Context) {
+class SettingsRepository(private val store: DataStore<Preferences>) {
+    @Inject constructor(@ApplicationContext context: Context) : this(context.settingsStore)
+
     private object Keys {
         val OWNER_NAME = stringPreferencesKey("owner_name")
         val ONBOARDED = booleanPreferencesKey("onboarded")
@@ -133,13 +148,22 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val BINANCE_WALLETS = stringPreferencesKey("binance_wallets")
         val BINANCE_LAST_ORDERS = intPreferencesKey("binance_last_orders")
         val BINANCE_LAST_MATCHED = intPreferencesKey("binance_last_matched")
+        val PHONE_EXPLAINED = booleanPreferencesKey("phone_explained")
+        val MENU_EXPLAINED = booleanPreferencesKey("menu_explained")
+        val MOMO_SIM = intPreferencesKey("momo_sim")
+
+        /** Not "code_ways": what was in there could come from a SIM card without MoMo, where MTN refuses everything. */
+        val CODE_WAYS = stringPreferencesKey("code_ways_on_sim")
+
+        /** The SIM card on which [CODE_WAYS] was found out. */
+        val CODE_WAYS_SIM = intPreferencesKey("code_ways_sim")
         val BINANCE_ALL = listOf(
             BINANCE_KEY_HINT, BINANCE_LAST_SYNC, BINANCE_LAST_ERROR, BINANCE_BALANCES, BINANCE_WALLETS,
             BINANCE_LAST_ORDERS, BINANCE_LAST_MATCHED,
         )
     }
 
-    val settings: Flow<AppSettings> = context.settingsStore.data.map { it.toSettings() }
+    val settings: Flow<AppSettings> = store.data.map { it.toSettings() }
 
     suspend fun current(): AppSettings = settings.first()
 
@@ -295,7 +319,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setMonthReview(enabled: Boolean) = edit { it[Keys.MONTH_REVIEW] = enabled }
 
     /** Reminders already sent, as "bills|2026-12-23" or "month|2026-11". */
-    suspend fun remindersSent(): Set<String> = context.settingsStore.data.first()[Keys.REMINDERS_SENT].orEmpty()
+    suspend fun remindersSent(): Set<String> = store.data.first()[Keys.REMINDERS_SENT].orEmpty()
 
     /** Remembers a sent reminder, forgetting those older than about two months. */
     suspend fun markReminderSent(key: String, today: LocalDate) = edit { prefs ->
@@ -306,8 +330,32 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
 
     suspend fun setHideAmounts(hidden: Boolean) = edit { it[Keys.HIDE_AMOUNTS] = hidden }
 
+    suspend fun setPhoneExplained() = edit { it[Keys.PHONE_EXPLAINED] = true }
+
+    suspend fun setMenuExplained() = edit { it[Keys.MENU_EXPLAINED] = true }
+
+    /** You said which SIM card your MoMo is on. */
+    suspend fun setMomoSim(card: Int) = edit { it[Keys.MOMO_SIM] = card }
+
+    /** The next codes go out on [card]. What MTN took or refused on another one says nothing about it. */
+    suspend fun dialOn(card: Int) = edit { prefs ->
+        val before = prefs[Keys.CODE_WAYS_SIM]
+        if (before != null && before != card) prefs.remove(Keys.CODE_WAYS)
+        prefs[Keys.CODE_WAYS_SIM] = card
+    }
+
+    /** Changes how much the app fills in for payments by [route]. */
+    suspend fun changeCodeWay(route: PayRoute, to: (CodeWay) -> CodeWay) = edit { prefs ->
+        val ways = waysOf(prefs[Keys.CODE_WAYS])
+        val before = ways[route] ?: CodeWay.START
+        val after = to(before)
+        if (after != before) {
+            prefs[Keys.CODE_WAYS] = (ways + (route to after)).entries.joinToString(";") { (r, way) -> "${r.name}=${way.format()}" }
+        }
+    }
+
     /** Alerts already sent, as "yyyy-MM|category|level", so each fires once a month. */
-    suspend fun budgetAlertsSent(): Set<String> = context.settingsStore.data.first()[Keys.BUDGET_ALERTS_SENT].orEmpty()
+    suspend fun budgetAlertsSent(): Set<String> = store.data.first()[Keys.BUDGET_ALERTS_SENT].orEmpty()
 
     /** Records [key] as sent and forgets alerts from months before [month] ("yyyy-MM"). */
     suspend fun markBudgetAlertSent(key: String, month: String) = edit { prefs ->
@@ -316,7 +364,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
-        context.settingsStore.edit { block(it) }
+        store.edit { block(it) }
     }
 
     private fun Preferences.toSettings() = AppSettings(
@@ -353,7 +401,18 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         binanceWallets = walletsOf(this[Keys.BINANCE_WALLETS]),
         binanceLastOrders = this[Keys.BINANCE_LAST_ORDERS],
         binanceLastMatched = this[Keys.BINANCE_LAST_MATCHED],
+        phoneExplained = this[Keys.PHONE_EXPLAINED] ?: false,
+        menuExplained = this[Keys.MENU_EXPLAINED] ?: false,
+        momoSim = this[Keys.MOMO_SIM],
+        codeWays = waysOf(this[Keys.CODE_WAYS]),
     )
+
+    /** "MOMO_NUMBER=KIND,ALL,42;MOMO_PAY=ALL,ALL". */
+    private fun waysOf(text: String?): Map<PayRoute, CodeWay> =
+        text.orEmpty().split(';').mapNotNull { part ->
+            val route = PayRoute.entries.firstOrNull { it.name == part.substringBefore('=') } ?: return@mapNotNull null
+            CodeWay.parse(part.substringAfter('='))?.let { route to it }
+        }.toMap()
 
     /** "Funding=280120000;Spot=8800000", in the order Binance listed them. */
     private fun walletsOf(text: String?): Map<String, Long> =

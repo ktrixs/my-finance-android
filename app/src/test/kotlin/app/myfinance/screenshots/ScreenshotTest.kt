@@ -56,6 +56,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithText
@@ -77,6 +78,15 @@ import app.myfinance.ui.budgets.BudgetsStateBuilder
 import app.myfinance.ui.category.CategoryContent
 import app.myfinance.ui.category.CategoryStateBuilder
 import app.myfinance.data.BinanceStateBuilder
+import app.myfinance.data.db.PaymentStatus
+import app.myfinance.pay.FilledIn
+import app.myfinance.pay.KnownPayee
+import app.myfinance.pay.MomoSim
+import app.myfinance.pay.Opened
+import app.myfinance.pay.PayRoute
+import app.myfinance.pay.PayeeKind
+import app.myfinance.pay.Sim
+import app.myfinance.pay.SimCard
 import app.myfinance.ui.binance.AddBinanceContent
 import app.myfinance.ui.binance.AddBinanceUiState
 import app.myfinance.ui.binance.BalanceFields
@@ -102,6 +112,15 @@ import app.myfinance.ui.insights.InsightsStateBuilder
 import app.myfinance.ui.loans.LoansContent
 import app.myfinance.ui.loans.LoansStateBuilder
 import app.myfinance.ui.loans.LoansUiState
+import app.myfinance.ui.pay.PayContent
+import app.myfinance.ui.pay.PayData
+import app.myfinance.ui.pay.PayForm
+import app.myfinance.ui.pay.PayUi
+import app.myfinance.ui.pay.ReadyContent
+import app.myfinance.ui.pay.ReadyUi
+import app.myfinance.ui.pay.SimUsed
+import app.myfinance.ui.pay.StartedContent
+import app.myfinance.ui.pay.StartedUi
 import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanContent
 import app.myfinance.ui.plan.PaymentDraft
@@ -474,6 +493,10 @@ class ScreenshotTest {
 
     @Test fun loansEmpty() = shoot("09-loans-empty") { LoansContent(LoansUiState(loading = false)) }
 
+    /** Someone the owner still owes: MoMo is one tap away. */
+    @Test @Config(qualifiers = TALL)
+    fun loansPayBack() = shoot("09-loans-pay-back") { LoansContent(loansState(), expandedKeys = setOf("n:GRACE INGABIRE")) }
+
     @Test fun activityTransfers() = shoot("03-activity-between-accounts") {
         ActivityContent(ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.MOVES, data.today), query = "")
     }
@@ -621,6 +644,169 @@ class ScreenshotTest {
         assertEquals(0, undone)
         compose.onNodeWithText("Undo the buy").performClick()
         assertEquals(1, undone)
+    }
+
+    private val payAt = data.today.atTime(18, 30)
+
+    private fun aline() = data.payData().people.first { it.digits == "0780000001" }
+
+    /** Two SIM cards, both MTN's, with MoMo on the second. */
+    private val sims = listOf(SimCard(id = 3, slot = 1, name = "Work", mtn = true), SimCard(id = 7, slot = 2, name = "MTN Rwandacell", mtn = true))
+    private val knownSim = MomoSim.among(sims, chosen = null, messages = 7)
+
+    @Composable
+    private fun Paying(form: PayForm, payData: PayData = data.payData(), sim: Sim = Sim.FINE, momoSim: MomoSim = MomoSim()) =
+        PayContent(form, PayUi.build(form, payData, payAt, momoSim), sim = sim, today = data.today, zone = data.offset)
+
+    @Test fun pay() = shoot("16-pay") { Paying(PayForm()) }
+
+    @Test fun payDark() = shoot("16-pay-dark", dark = true) { Paying(PayForm()) }
+
+    @Test fun paySomeone() = shoot("16-pay-someone") { Paying(PayForm(picked = aline(), amountText = "5000")) }
+
+    @Test fun paySomeoneDark() = shoot("16-pay-someone-dark", dark = true) { Paying(PayForm(picked = aline(), amountText = "5000")) }
+
+    /** A number typed in full, on Airtel, that the app has never paid; on a phone with another operator's SIM. */
+    @Test fun payNewAirtelNumber() = shoot("16-pay-airtel") { Paying(PayForm(query = "0730000003", amountText = "20000"), sim = Sim.OTHER) }
+
+    /** Someone paid before whose number MoMo hides, while it is typed; and more than there is on MoMo. */
+    @Test fun payNumberNeeded() = shoot("16-pay-number-needed") {
+        val landlord = data.payData().people.first { it.momoName == "ERIC HABIMANA" }
+        Paying(PayForm(picked = landlord, digits = "07800", amountText = "250000"))
+    }
+
+    /** MoMo has shortened a name, so it can be someone whose number the app has. Only the owner knows. */
+    @Test fun payMaybeSame() = shoot("16-pay-maybe-same") {
+        val shortened = KnownPayee(PayeeKind.NUMBER, digits = null, momoName = "Patrick N.", times = 1, lastAt = data.today.atTime(9, 12), lastAmounts = listOf(7_000))
+        Paying(PayForm(picked = shortened, amountText = "7000"))
+    }
+
+    @Test fun payShop() = shoot("16-pay-shop") {
+        val shop = data.payData().shops.first { it.digits == "052341" }
+        Paying(PayForm(PayeeKind.SHOP, picked = shop, amountText = "18400"))
+    }
+
+    @Test fun payMyBank() = shoot("16-pay-bank") { Paying(PayForm(PayeeKind.BANK, amountText = "50000")) }
+
+    @Test fun payFromOneOfTwoSims() = shoot("16-pay-two-sims") { Paying(PayForm(picked = aline(), amountText = "5000"), momoSim = knownSim) }
+
+    @Test fun payFromOneOfTwoSimsDark() =
+        shoot("16-pay-two-sims-dark", dark = true) { Paying(PayForm(picked = aline(), amountText = "5000"), momoSim = knownSim) }
+
+    /** Both SIM cards are MTN's and the app can't see MoMo's messages: only the owner knows which one MoMo is on. */
+    @Test fun payWhichSim() = shoot("16-pay-which-sim") { Paying(PayForm(), momoSim = MomoSim.among(sims, null, null)) }
+
+    @Test fun payWhichSimDark() = shoot("16-pay-which-sim-dark", dark = true) { Paying(PayForm(), momoSim = MomoSim.among(sims, null, null)) }
+
+    @Test fun payChangingSim() {
+        still("16-pay-change-sim") { Paying(PayForm(), momoSim = knownSim) }
+        compose.onNodeWithText("Change").performClick()
+        compose.onNodeWithText("MoMo's messages come in here").assertIsDisplayed()
+        save("16-pay-change-sim", picture())
+    }
+
+    @Test fun payMyBankFirst() = shoot("16-pay-bank-first") { Paying(PayForm(PayeeKind.BANK), data.payData(saved = emptyList())) }
+
+    private fun startedPayment(
+        status: PaymentStatus = PaymentStatus.WAITING,
+        paid: StartedUi.Paid? = null,
+        minutesAgo: Int = 0,
+        filledIn: FilledIn = FilledIn.ALL,
+    ) = StartedUi(
+        id = 1, status = status, route = PayRoute.MOMO_NUMBER, name = "Aline", to = "0780 000 001", nameAtMtn = "Aline Uwase", amountMinor = 5_000,
+        digits = "0780000001", filledIn = filledIn, startedAt = System.currentTimeMillis() - minutesAgo * 60_000L, paid = paid,
+    )
+
+    private val paidInFull = StartedUi.Paid(
+        txId = 1, amountMinor = 5_000, feeMinor = 100, balanceMinor = 597_200, name = "Aline Uwase", category = Categories.SENT_PEOPLE,
+    )
+
+    /** Before the first payment, with a reason for what Android is about to ask. */
+    @Test fun payReady() {
+        still("16-pay-ready") { ReadyContent(ReadyUi(startedPayment(), asksForCalls = true, severalSims = true)) }
+        compose.onNodeWithText("Type your MoMo PIN there").assertIsDisplayed()
+    }
+
+    @Test fun payReadyDark() =
+        still("16-pay-ready-dark", dark = true) { ReadyContent(ReadyUi(startedPayment(), asksForCalls = true, severalSims = true)) }
+
+    /** The first time by MTN's menu: all there is to paste and type there is in sight on a small phone. */
+    @Test fun payReadyForMenu() {
+        still("16-pay-ready-menu") { ReadyContent(ReadyUi(startedPayment(filledIn = FilledIn.KIND), asksForCalls = false)) }
+        compose.onNodeWithText("Type your MoMo PIN there").assertIsDisplayed()
+    }
+
+    /** Only the PIN is left to type. MTN may refuse the code, and the way out is in sight below its window. */
+    @Test fun payWaiting() {
+        still("16-pay-waiting") { StartedContent(startedPayment(), Opened.DIALLED) }
+        compose.onNodeWithText("Type your MoMo PIN there").assertIsDisplayed()
+        compose.onNodeWithText("Open MTN's menu").assertIsDisplayed()
+        compose.onNodeWithText("Open the code again").assertIsDisplayed()
+    }
+
+    @Test fun payWaitingDark() = still("16-pay-waiting-dark", dark = true) { StartedContent(startedPayment(), Opened.DIALLED) }
+
+    /** It went out on the SIM card you chose, and MoMo's messages don't say that it is the right one. */
+    private val chosenSim = SimUsed(sims[0], other = sims[1], sure = false)
+
+    @Test fun payOnOtherSim() {
+        still("16-pay-other-sim") { StartedContent(startedPayment(), Opened.DIALLED, chosenSim, severalSims = true) }
+        compose.onNodeWithText("Use SIM 2 instead").assertIsDisplayed()
+    }
+
+    @Test fun payOnOtherSimDark() =
+        still("16-pay-other-sim-dark", dark = true) { StartedContent(startedPayment(), Opened.DIALLED, chosenSim, severalSims = true) }
+
+    @Test fun payByMenu() {
+        still("16-pay-menu") { StartedContent(startedPayment(filledIn = FilledIn.KIND), Opened.DIALLED) }
+        compose.onNodeWithText("Type your MoMo PIN there").assertIsDisplayed()
+        compose.onNodeWithText("Open the menu again").assertIsDisplayed()
+    }
+
+    @Test fun payByMenuDark() = still("16-pay-menu-dark", dark = true) { StartedContent(startedPayment(filledIn = FilledIn.KIND), Opened.DIALLED) }
+
+    @Test fun payByWholeMenu() = still("16-pay-whole-menu") { StartedContent(startedPayment(filledIn = FilledIn.NOTHING), Opened.DIALLED) }
+
+    /** No message for minutes: what may have happened is in sight, instead of steps that are over. */
+    @Test fun payLate() {
+        still("16-pay-late") { StartedContent(startedPayment(minutesAgo = 3), Opened.DIALLED) }
+        compose.onNodeWithText("Nothing from MoMo yet").assertIsDisplayed()
+        compose.onNodeWithText("Did MTN refuse it?").assertIsDisplayed()
+        compose.onNodeWithText("Check the name MTN shows").assertDoesNotExist()
+    }
+
+    /** A code for another phone has to stay readable, however long it takes. */
+    @Test fun payNowhereLate() {
+        still("16-pay-nowhere") { StartedContent(startedPayment(minutesAgo = 3), Opened.NOWHERE) }
+        compose.onNodeWithText("*182*1*1*0780000001*5000#").assertIsDisplayed()
+        compose.onNodeWithText("Nothing from MoMo yet").assertDoesNotExist()
+        compose.onNodeWithText("Open MTN's menu").assertDoesNotExist()
+    }
+
+    @Test fun payInDialer() = still("16-pay-in-dialer") {
+        StartedContent(startedPayment(), Opened.IN_DIALER, severalSims = true, momoReadable = false, opensByItself = false)
+    }
+
+    @Test fun payPaid() = shoot("16-pay-paid") { StartedContent(startedPayment(PaymentStatus.PAID, paidInFull)) }
+
+    @Test fun payPaidDark() = shoot("16-pay-paid-dark", dark = true) { StartedContent(startedPayment(PaymentStatus.PAID, paidInFull)) }
+
+    @Test fun payPaidByMenu() = shoot("16-pay-paid-by-menu") {
+        val less = StartedUi.LessToType(FilledIn.ALL, chosen = false)
+        StartedContent(startedPayment(PaymentStatus.PAID, paidInFull.copy(less = less), filledIn = FilledIn.KIND))
+    }
+
+    /** Ten times as much was typed in MTN's window, and less typing was chosen for the next time. */
+    @Test fun payPaidOtherAmount() = shoot("16-pay-paid-other-amount") {
+        val less = StartedUi.LessToType(FilledIn.ALL, chosen = true)
+        StartedContent(startedPayment(PaymentStatus.PAID, paidInFull.copy(amountMinor = 50_000, less = less), filledIn = FilledIn.KIND))
+    }
+
+    @Test fun payFailed() = still("16-pay-failed") { StartedContent(startedPayment(PaymentStatus.FAILED)) }
+
+    @Test fun transactionPayAgain() = shoot("06-transaction-pay-again") {
+        val row = data.ledger.rows.first { it.entity.counterparty == "ALINE UWASE" && it.entity.direction == Direction.DEBIT }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, payAgain = PayeeKind.NUMBER), today = data.today)
     }
 
     @Test fun rules() = shoot("08-rules") { RulesContent(RulesStateBuilder.build(data.rules, data.ledger)) }

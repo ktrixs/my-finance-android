@@ -7,14 +7,27 @@ import app.myfinance.insights.Categorized
 import app.myfinance.insights.RecurringPayment
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.PayeeKind
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Where tapping a reminder takes you. */
-enum class Opens { HOME, INSIGHTS }
+/**
+ * Where tapping a reminder, or a shortcut on the app's icon, takes you. Reminders are numbered by these, so new ones
+ * go at the end.
+ */
+enum class Opens(
+    /** Opens the screen to pay from, on this kind of payee and with nothing filled in: who and how much is yours to say. */
+    val pays: PayeeKind? = null,
+) {
+    HOME,
+    INSIGHTS,
+    SEND(PayeeKind.NUMBER),
+    PAY_SHOP(PayeeKind.SHOP),
+    TO_BANK(PayeeKind.BANK),
+}
 
 /**
  * One reminder. [key] makes sure it is sent once; a locked screen shows only [publicTitle], so amounts stay

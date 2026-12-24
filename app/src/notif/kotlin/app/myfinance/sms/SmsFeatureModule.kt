@@ -12,6 +12,8 @@ private object NoSms : SmsFeature {
     override val permissions = emptyList<String>()
 
     override suspend fun importInbox() = IngestSummary()
+
+    override suspend fun momoSim(cards: List<Int>): Int? = null
 }
 
 @Module

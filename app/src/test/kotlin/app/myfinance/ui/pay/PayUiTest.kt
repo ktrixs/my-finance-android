@@ -1,0 +1,378 @@
+package app.myfinance.ui.pay
+
+import app.myfinance.data.AnalyticsRepository
+import app.myfinance.data.WalletSummary
+import app.myfinance.data.db.CategoryRuleEntity
+import app.myfinance.data.db.PlannedPaymentEntity
+import app.myfinance.data.db.StartedPaymentEntity
+import app.myfinance.data.db.TransactionEntity
+import app.myfinance.insights.Categories
+import app.myfinance.insights.CategorySource
+import app.myfinance.parser.Direction
+import app.myfinance.parser.SourceChannel
+import app.myfinance.parser.Template
+import app.myfinance.parser.TxKind
+import app.myfinance.parser.Wallet
+import app.myfinance.pay.Network
+import app.myfinance.pay.PayRoute
+import app.myfinance.pay.PayeeKind
+import app.myfinance.pay.SavedPayee
+import app.myfinance.screenshots.SampleData
+import app.myfinance.ui.home.PlanSettings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+
+/** What the Pay screen makes of what is filled in. People, numbers, codes and amounts are made up. */
+class PayUiTest {
+    private val now = LocalDateTime.of(2026, 12, 21, 18, 30)
+    private val zone = ZoneOffset.ofHours(2)
+    private var nextId = 1L
+
+    private fun LocalDateTime.ms() = toInstant(zone).toEpochMilli()
+
+    private fun tx(
+        template: Template,
+        name: String?,
+        amount: Long,
+        at: LocalDateTime = now.minusDays(3),
+        phone: String? = null,
+        bank: String? = null,
+        direction: Direction = Direction.DEBIT,
+        fee: Long = 0,
+        balance: Long? = null,
+        description: String? = null,
+        category: String? = null,
+        loanWith: String? = null,
+    ): TransactionEntity {
+        val id = nextId++
+        return SampleData.schoolFees.copy(
+            id = id, walletId = 1, direction = direction, kind = if (direction == Direction.DEBIT) TxKind.EXPENSE else TxKind.INCOME, amountMinor = amount,
+            feeMinor = fee, balanceAfterMinor = balance, occurredAt = at.ms(), counterparty = name, counterpartyPhone = phone, counterpartyBank = bank,
+            description = description, source = SourceChannel.SMS, template = template, externalId = "T$id", dedupKey = "test:$id", categoryKey = category,
+            loanWith = loanWith,
+        )
+    }
+
+    private fun sent(name: String, amount: Long, at: LocalDateTime = now.minusDays(3), phone: String? = "2507XXXXXXXX", category: String? = null) =
+        tx(Template.MOMO_P2P_SENT, name, amount, at, phone, category = category)
+
+    private fun shop(name: String, amount: Long, at: LocalDateTime = now.minusDays(3)) = tx(Template.MOMO_MERCHANT_PAYMENT, name, amount, at)
+
+    private fun data(
+        vararg txs: TransactionEntity,
+        saved: List<SavedPayee> = emptyList(),
+        waiting: List<StartedPaymentEntity> = emptyList(),
+        planned: List<PlannedPaymentEntity> = emptyList(),
+        rules: List<CategoryRuleEntity> = emptyList(),
+        momo: Long? = 60_000,
+        plan: PlanSettings = PlanSettings(),
+    ): PayData {
+        val ledger = AnalyticsRepository.build(txs.sortedByDescending { it.occurredAt }, SampleData.wallets, rules, planned = planned)
+        val wallet = SampleData.wallets.first { it.type == Wallet.MOMO }
+        val summaries = listOf(WalletSummary(wallet, momo, now.minusHours(1).ms(), null, null, null))
+        return PayData(summaries, ledger, rules, saved = saved, waiting = waiting, plan = plan)
+    }
+
+    private fun build(form: PayForm, data: PayData = data()) = PayUi.build(form, data, now)
+
+    private val aline = SavedPayee(1, PayeeKind.NUMBER, "0780000001", name = "My sister", momoName = "ALINE UWASE")
+    private val account = SavedPayee(2, PayeeKind.BANK, "20000000123", name = "I&M Bank")
+
+    // Who
+
+    @Test
+    fun `a whole number is who gets it, known or not`() {
+        val known = build(PayForm(query = "+250 780 000 001"), data(saved = listOf(aline)))
+        assertEquals("My sister", known.payee?.name)
+        val new = build(PayForm(query = "0780 000 002"), data(saved = listOf(aline)))
+        assertEquals("0780 000 002", new.payee?.name)
+        assertEquals(Missing.AMOUNT, new.missing)
+        assertTrue(new.first)
+        assertNull(build(PayForm(query = "078000000")).payee)
+    }
+
+    @Test
+    fun `finds people by part of a number or of any of their names`() {
+        val data = data(sent("SILAS SIBOMANA", 5_000), sent("GRACE INGABIRE", 5_000), saved = listOf(aline))
+        fun found(typed: String) = build(PayForm(query = typed), data).choices.map { it.name }
+        assertEquals(listOf("My sister"), found("sis"))
+        assertEquals(listOf("My sister"), found("uwa"))
+        assertEquals(listOf("My sister"), found("07800"))
+        assertEquals(listOf("My sister"), found("+250 780"))
+        assertEquals(listOf("Grace Ingabire"), found("ingabire gr"))
+        assertEquals(emptyList<String>(), found("0733"))
+        assertEquals(Missing.PAYEE, build(PayForm(query = "sis"), data).missing)
+    }
+
+    @Test
+    fun `lists a few people at first, more when you ask, and never hundreds at once`() {
+        val people = data(*Array(300) { sent("SILAS P${'A' + it / 26}${'A' + it % 26}", 5_000, now.minusHours(it.toLong())) })
+        fun shown(form: PayForm) = build(form, people).let { it.choices.size to it.moreChoices }
+        assertEquals(PayUi.FEW to 300 - PayUi.FEW, shown(PayForm()))
+        assertEquals("searching", 8 to 292, shown(PayForm(query = "silas")))
+        assertEquals("the one meant", 1 to 0, shown(PayForm(query = "silas pbc")))
+        val asked = PayForm(showing = PayUi.FEW + PayUi.MORE)
+        assertEquals(25 to 275, shown(asked))
+        assertEquals(25 to 275, shown(asked.copy(query = "silas")))
+    }
+
+    @Test
+    fun `lists all your own accounts`() {
+        val accounts = List(7) { SavedPayee(it + 1L, PayeeKind.BANK, "2000000010$it", name = "Bank $it") }
+        val state = build(PayForm(PayeeKind.BANK), data(saved = accounts))
+        assertEquals(7 to 0, state.choices.size to state.moreChoices)
+    }
+
+    @Test
+    fun `a short code can be a shop of its own and the start of another's`() {
+        val state = build(PayForm(PayeeKind.SHOP, query = "0523"), data(shop("HILLVIEW MARKET 052341", 9_000)))
+        assertEquals("Shop 0523", state.payee?.name)
+        assertEquals(listOf("Hillview Market"), state.choices.map { it.name })
+        assertEquals("Hillview Market", build(PayForm(PayeeKind.SHOP, query = "052341"), data(shop("HILLVIEW MARKET 052341", 9_000))).payee?.name)
+    }
+
+    @Test
+    fun `someone whose number MoMo hides needs it typed once`() {
+        val data = data(sent("Silas S.", 5_000, phone = "*********996"))
+        val silas = data.people.single()
+        val before = build(PayForm(picked = silas, amountText = "5000"), data)
+        assertEquals(Missing.DIGITS, before.missing)
+        assertNull(before.payment)
+        val wrong = build(PayForm(picked = silas, digits = "0780000001", amountText = "5000"), data)
+        assertEquals("the messages show another end", "996", wrong.shouldEndWith)
+        val right = build(PayForm(picked = silas, digits = "0780000996", amountText = "5000"), data)
+        assertNull(right.shouldEndWith)
+        assertEquals("0780000996", right.payment?.payee?.digits)
+        assertEquals("Silas S.", right.payment?.payee?.momoName)
+        assertFalse("paid before, only never by number", right.first)
+    }
+
+    @Test
+    fun `offers the number of someone with the same name in full, unless it can't be theirs`() {
+        val whole = sent("SILAS SIBOMANA", 5_000, now.minusDays(200), phone = "250780000996")
+        fun offered(vararg more: TransactionEntity, end: String = "2507XXXXXXXX", typed: String = ""): String? {
+            val data = data(whole, sent("Silas S.", 5_000, phone = end), *more)
+            val silas = data.people.first { it.digits == null }
+            return build(PayForm(picked = silas, digits = typed), data).maybeSame?.digits
+        }
+        assertEquals("0780000996", offered())
+        assertEquals("0780000996", offered(end = "*********996"))
+        assertNull("another end", offered(end = "*********111"))
+        assertNull("two of them", offered(sent("SILAS SEBUHORO", 5_000, now.minusDays(100), phone = "250780000997")))
+        assertNull("you are typing it", offered(typed = "078"))
+    }
+
+    @Test
+    fun `pays by MoMo within MTN and by eKash to Airtel, unless you know better`() {
+        fun route(form: PayForm, data: PayData = data()) = build(form.withAmount("20000"), data).payment?.route
+        assertEquals(PayRoute.MOMO_NUMBER, route(PayForm(query = "0780000001")))
+        assertEquals(PayRoute.EKASH_NUMBER, route(PayForm(query = "0730000001")))
+        assertEquals(PayRoute.EKASH_NUMBER, route(PayForm(query = "0780000001", network = Network.AIRTEL)))
+        val moved = data(saved = listOf(aline.copy(network = Network.AIRTEL)))
+        assertEquals("as it was paid before", PayRoute.EKASH_NUMBER, route(PayForm(query = "0780000001"), moved))
+        assertEquals(PayRoute.MOMO_NUMBER, route(PayForm(query = "0780000001", network = Network.MTN), moved))
+        assertEquals(PayRoute.MOMO_PAY, route(PayForm(PayeeKind.SHOP, query = "052341")))
+        assertEquals(PayRoute.EKASH_ACCOUNT, route(PayForm(PayeeKind.BANK), data(saved = listOf(account))))
+    }
+
+    // How much
+
+    @Test
+    fun `takes an amount however it is typed, up to what MoMo sends`() {
+        assertEquals(12_500L, PayForm().withAmount("12,500 RWF").amountMinor)
+        assertEquals(500L, PayForm().withAmount("00500").amountMinor)
+        assertNull(PayForm().withAmount("0").amountMinor)
+        assertNull(PayForm().withAmount("").amountMinor)
+        val most = build(PayForm(query = "0780000001", amountText = "10000000"))
+        assertNull(most.missing)
+        val more = build(PayForm(query = "0780000001").withAmount("10000001"))
+        assertTrue(more.tooLarge)
+        assertEquals(Missing.AMOUNT, more.missing)
+        assertNull(more.payment)
+    }
+
+    @Test
+    fun `counts the fee, and says where the rest would come from`() {
+        fun cost(form: PayForm) = build(form).cost!!
+        val sent = cost(PayForm(query = "0780000001", amountText = "20000"))
+        assertEquals(listOf(250L, 39_750L), listOf(sent.feeMinor, sent.leftMinor))
+        assertEquals(20L, cost(PayForm(query = "0730000001", amountText = "20000")).feeMinor)
+        assertEquals(0L, cost(PayForm(PayeeKind.SHOP, query = "052341", amountText = "20000")).feeMinor)
+        assertTrue(cost(PayForm(query = "0780000001", amountText = "60000")).tooMuch)
+        assertNull("nothing typed, nothing to count", build(PayForm(query = "0780000001")).cost)
+        assertNull("no message with a balance yet", build(PayForm(query = "0780000001", amountText = "500"), data(momo = null)).cost!!.leftMinor)
+    }
+
+    @Test
+    fun `offers what you paid them last, then round amounts`() {
+        val data = data(shop("HILLVIEW MARKET 052341", 9_400), shop("HILLVIEW MARKET 052341", 1_000, now.minusDays(9)))
+        assertEquals(listOf(9_400L, 1_000L, 2_000L, 5_000L), build(PayForm(PayeeKind.SHOP, picked = data.shops.single()), data).quickAmounts)
+        assertEquals(listOf(1_000L, 2_000L, 5_000L, 10_000L), build(PayForm()).quickAmounts)
+    }
+
+    @Test
+    fun `what stays safe to spend goes down by what a payment costs`() {
+        val plan = PlanSettings(salaryMinor = 900_000, savePercent = 0)
+        val data = data(tx(Template.MOMO_RECEIVED, "BRIGHTWAVE LTD", 900_000, now.minusDays(1), direction = Direction.CREDIT), momo = 600_000, plan = plan)
+        val state = build(PayForm(query = "0780000001", amountText = "60000"), data)
+        assertEquals(state.safeNow!!.safeMinor - 60_250, state.safeAfter!!.safeMinor)
+        assertNull("your own money moving", build(PayForm(PayeeKind.BANK, amountText = "60000"), data).safeAfter)
+    }
+
+    @Test
+    fun `a payment to make isn't taken off twice when this pays it`() {
+        val tuition = PlannedPaymentEntity(1, "Tuition", 450_000, "RWF", monthly = false, createdAt = now.minusDays(10).ms(), utcOffsetSeconds = zone.totalSeconds)
+        val data = data(shop("SOMEWHERE", 4_000), planned = listOf(tuition), momo = 800_000)
+        val state = build(PayForm(PayeeKind.SHOP, query = "052341", amountText = "450000"), data)
+        assertEquals("Tuition", state.planned)
+        assertEquals(state.safeNow!!.safeMinor, state.safeAfter!!.safeMinor)
+        assertNull(build(PayForm(PayeeKind.SHOP, query = "052341", amountText = "45000"), data).planned)
+    }
+
+    // What for
+
+    @Test
+    fun `files it as it will be once MoMo's message is in`() {
+        val rule = CategoryRuleEntity("n:ALINE UWASE", Categories.GIFTS.key, "Aline Uwase", 0)
+        fun filed(form: PayForm, data: PayData = data()) = build(form, data).filed?.let { it.category to it.source }
+        assertEquals(Categories.TRANSPORT to CategorySource.GUESS, filed(PayForm(query = "0780000001", amountText = "1500")))
+        assertEquals(Categories.SENT_PEOPLE to CategorySource.AUTO, filed(PayForm(query = "0780000001", amountText = "15000")))
+        assertEquals(Categories.GIFTS to CategorySource.RULE, filed(PayForm(query = "0780000001", amountText = "1500"), data(saved = listOf(aline), rules = listOf(rule))))
+        assertEquals(Categories.HEALTH to CategorySource.YOU, filed(PayForm(query = "0780000001", amountText = "1500", categoryKey = Categories.HEALTH.key)))
+        assertNull("no one to say it of yet", filed(PayForm(amountText = "1500")))
+        assertNull("your own money", filed(PayForm(PayeeKind.BANK, amountText = "1500"), data(saved = listOf(account))))
+    }
+
+    @Test
+    fun `paying back what you owe is a loan, and anything well above it isn't`() {
+        val borrowed = tx(Template.MOMO_RECEIVED, "GRACE INGABIRE", 30_000, direction = Direction.CREDIT, category = Categories.LOANS.key)
+        val data = data(borrowed, saved = listOf(aline.copy(name = null, momoName = "GRACE INGABIRE")))
+        fun filed(amount: String) = build(PayForm(query = "0780000001", amountText = amount), data).filed
+        assertEquals(Filed(Categories.LOANS, CategorySource.LOAN), filed("30000"))
+        assertEquals(Filed(Categories.LOANS, CategorySource.LOAN), filed("10000"))
+        assertEquals(Categories.SENT_PEOPLE, filed("90000")?.category)
+    }
+
+    // Twice
+
+    @Test
+    fun `warns about paying the same again within minutes`() {
+        val paid = data(sent("ALINE UWASE", 5_000, now.minusMinutes(4)), saved = listOf(aline))
+        val form = PayForm(query = "0780000001", amountText = "5000")
+        assertEquals(SamePayment(now.minusMinutes(4), confirmed = true), build(form, paid).same)
+        assertNull("another amount", build(form.withAmount("6000"), paid).same)
+        assertNull("someone else", build(form.copy(query = "0780000002"), paid).same)
+        assertNull("a while ago", build(form, data(sent("ALINE UWASE", 5_000, now.minusMinutes(40)), saved = listOf(aline))).same)
+    }
+
+    @Test
+    fun `warns about a code opened moments ago that MoMo hasn't answered`() {
+        fun opened(at: LocalDateTime) = StartedPaymentEntity(
+            id = 1, route = PayRoute.MOMO_NUMBER, digits = "0780000001", name = null, momoName = null, amountMinor = 5_000,
+            startedAt = at.ms(), utcOffsetSeconds = zone.totalSeconds, categoryKey = null, note = null, loanWith = null,
+        )
+        val form = PayForm(query = "0780000001", amountText = "5000")
+        assertEquals(SamePayment(now.minusMinutes(2), confirmed = false), build(form, data(waiting = listOf(opened(now.minusMinutes(2))))).same)
+        assertNull(build(form, data(waiting = listOf(opened(now.minusMinutes(20))))).same)
+        assertNull("the same number on Airtel is another payment", build(form.copy(network = Network.AIRTEL), data(waiting = listOf(opened(now)))).same)
+    }
+
+    // From a past payment, or a loan
+
+    @Test
+    fun `pays the same again, to the same one`() {
+        val past = sent("ALINE UWASE", 7_500, category = Categories.GIFTS.key)
+        val data = data(past, shop("HILLVIEW MARKET 052341", 9_400), saved = listOf(aline))
+        val person = PayUi.again(data.ledger.rows.first { it.id == past.id }, data)
+        assertEquals(listOf(PayeeKind.NUMBER, "0780000001", "7500", Categories.GIFTS.key), listOf(person.kind, person.picked?.digits, person.amountText, person.categoryKey))
+        assertNull("ready to pay", build(person, data).missing)
+        val market = PayUi.again(data.ledger.rows.first { it.entity.template == Template.MOMO_MERCHANT_PAYMENT }, data)
+        assertEquals(listOf(PayeeKind.SHOP, "052341", "9400"), listOf(market.kind, market.picked?.digits, market.amountText))
+    }
+
+    @Test
+    fun `pays again someone two people share a name with, once you give the number`() {
+        val past = sent("Silas S.", 7_500, phone = "*********996")
+        val data = data(past, saved = listOf(aline.copy(momoName = "Silas S."), aline.copy(id = 5, digits = "0780000002", momoName = "Silas S.")))
+        val form = PayUi.again(data.ledger.rows.single(), data)
+        assertNull(form.picked!!.digits)
+        assertEquals("996", form.picked!!.numberEnd)
+        assertEquals(Missing.DIGITS, build(form, data).missing)
+    }
+
+    @Test
+    fun `pays again to your own account by eKash`() {
+        val moved = tx(Template.MOMO_BANK_TRANSFER, "JEAN MUGISHA", 50_000, bank = "IMBANK")
+        val data = data(moved, saved = listOf(account))
+        val form = PayUi.again(data.ledger.rows.single(), data)
+        assertEquals(PayRoute.EKASH_ACCOUNT, build(form, data).payment?.route)
+        assertEquals(50_000L, build(form, data).payment?.amountMinor)
+    }
+
+    @Test
+    fun `pays back all that is owed`() {
+        val borrowed = tx(Template.MOMO_RECEIVED, "GRACE INGABIRE", 30_000, direction = Direction.CREDIT, category = Categories.LOANS.key)
+        val back = sent("GRACE INGABIRE", 10_000, now.minusDays(1), category = Categories.LOANS.key)
+        val data = data(borrowed, back, saved = listOf(aline.copy(name = null, momoName = "Grace I.")))
+        val state = build(PayUi.payBack(data.ledger.loans.accounts.single(), data), data)
+        assertEquals("Grace I.", state.payee?.name)
+        assertEquals(20_000L, state.payment?.amountMinor)
+        assertEquals("Grace Ingabire", state.payment?.loanWith)
+        assertEquals(Categories.LOANS, state.filed?.category)
+    }
+
+    @Test
+    fun `someone else than the loan was with is an ordinary payment`() {
+        val form = PayForm(query = "0780000001", categoryKey = Categories.LOANS.key, loanWith = "Grace Ingabire").withoutPayee()
+        assertEquals(listOf(null, null, ""), listOf(form.loanWith, form.categoryKey, form.query))
+        assertEquals(Categories.GIFTS.key, PayForm(categoryKey = Categories.GIFTS.key).withoutPayee().categoryKey)
+    }
+
+    // Your own accounts
+
+    @Test
+    fun `moves money to the account you used last unless you pick another`() {
+        val other = SavedPayee(3, PayeeKind.BANK, "99990000111122", name = "Savings", lastUsedAt = now.minusDays(2))
+        val data = data(saved = listOf(account.copy(lastUsedAt = now.minusDays(9)), other))
+        assertEquals("Savings", build(PayForm(PayeeKind.BANK), data).payee?.name)
+        assertEquals("I&M Bank", build(PayForm(PayeeKind.BANK, picked = data.accounts.last()), data).payee?.name)
+        assertEquals(Missing.PAYEE, build(PayForm(PayeeKind.BANK, adding = true, amountText = "5000"), data).missing)
+        assertEquals(Missing.PAYEE, build(PayForm(PayeeKind.BANK, amountText = "5000")).missing)
+    }
+
+    @Test
+    fun `offers the account MoMo's messages name, and checks the one you type against them`() {
+        fun fromBank(account: String) = tx(
+            Template.MOMO_RECEIVED_WITH_SENDER_INFO, "JEAN MUGISHA", 50_000, direction = Direction.CREDIT, bank = "IMBANK",
+            description = "Sender:JEAN MUGISHA,AcctId:$account,FSP:IM Bank", category = Categories.TRANSFERS.key,
+        )
+        val whole = data(fromBank("20000000123"))
+        assertEquals("20000000123", build(PayForm(PayeeKind.BANK), whole).accountOffered)
+        assertNull("it is saved already", build(PayForm(PayeeKind.BANK, adding = true), data(fromBank("20000000123"), saved = listOf(account))).accountOffered)
+        val masked = data(fromBank("XXXXXXXX123"))
+        assertNull(build(PayForm(PayeeKind.BANK), masked).accountOffered)
+        assertEquals("123", build(PayForm(PayeeKind.BANK, digits = "20000000124"), masked).shouldEndWith)
+        assertNull(build(PayForm(PayeeKind.BANK, digits = "20000000123"), masked).shouldEndWith)
+        assertNull("another bank's", build(PayForm(PayeeKind.BANK, digits = "20000000124", bank = "Savings"), masked).shouldEndWith)
+    }
+
+    @Test
+    fun `another kind of payee keeps how much, not who`() {
+        val form = PayForm(query = "0780000001", network = Network.AIRTEL, amountText = "5000", note = "Lunch", categoryKey = Categories.GIFTS.key)
+        assertEquals(PayForm(PayeeKind.SHOP, amountText = "5000", note = "Lunch"), form.to(PayeeKind.SHOP))
+        assertEquals(form, form.to(PayeeKind.NUMBER))
+    }
+
+    @Test
+    fun `half a year of payments has regulars to pick from`() {
+        val state = PayUi.build(PayForm(), SampleData.payData(), now)
+        assertNotNull(state.choices.firstOrNull { it.name == "Aline" })
+        assertTrue("the ones with a number first", state.choices.first().digits != null)
+    }
+}

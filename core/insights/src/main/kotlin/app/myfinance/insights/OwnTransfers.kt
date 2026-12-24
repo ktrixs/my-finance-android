@@ -18,7 +18,10 @@ internal object OwnTransfers {
 
     /** Whether [t] can be one side of a transfer between I&M and MoMo. */
     fun isBetweenBankAndMoMo(t: Txn): Boolean =
-        t.template == Template.IMBANK_EMAIL_ALERT || t.template == Template.MOMO_BANK_TRANSFER || cameFromBank(t)
+        t.template == Template.IMBANK_EMAIL_ALERT || canReachBank(t) || cameFromBank(t)
+
+    /** MoMo money that can have gone to an I&M account. MoMo has also written those as a bill paid to "eKash". */
+    private fun canReachBank(t: Txn): Boolean = t.template == Template.MOMO_BANK_TRANSFER || t.template == Template.MOMO_BILL_PAYMENT
 
     /** MoMo money that came out of an I&M account, or out of a bank account MoMo's old message doesn't name. */
     private fun cameFromBank(t: Txn): Boolean = when (t.template) {
@@ -66,7 +69,7 @@ internal object OwnTransfers {
             it.template == Template.IMBANK_EMAIL_ALERT && it.direction == Direction.CREDIT && it.linkedReference != null
         }.associateBy { it.linkedReference }
         if (arrived.isEmpty()) return emptySet()
-        return txns.filter { it.template == Template.MOMO_BANK_TRANSFER && it.reference != null }
+        return txns.filter { canReachBank(it) && it.reference != null }
             .flatMap { sent -> arrived[sent.reference]?.let { listOf(sent.id, it.id) }.orEmpty() }
             .toSet()
     }

@@ -9,6 +9,7 @@ Everything stays on the phone, in an SQLCipher-encrypted database, behind a PIN.
 |---|---|
 | `core:parser` | Pure Kotlin parser engine (one strategy per provider) with JUnit 5 tests. No Android dependency. |
 | `core:insights` | Pure Kotlin money logic: categories, loans, budgets, the salary plan, safe to spend, living off savings. |
+| `core:pay` | Pure Kotlin rules for paying: MTN's codes, phone and account numbers, fees, who you paid before, and which MoMo message belongs to which payment. |
 | `app` | The Android app: Jetpack Compose (Material 3), Hilt, Room on SQLCipher, WorkManager. |
 
 ## How data gets in
@@ -23,6 +24,47 @@ Everything stays on the phone, in an SQLCipher-encrypted database, behind a PIN.
 Every source goes through `MessageIngestor`: parse, find or create the wallet, save once (a unique
 dedup key per transaction). Alerts from MoMo or I&M in an unknown layout go to a review list.
 
+## Paying from the app
+
+The app doesn't pay. It dials MTN's own `*182#` code for the payment, with who gets it and how much already filled in.
+MTN shows the name and asks for the PIN, in a window the app can't see into.
+
+| To | Dials | If MTN refuses that |
+|---|---|---|
+| An MTN number | `*182*1*1*NUMBER*AMOUNT#` | `*182*1*1#` |
+| An Airtel number, by eKash | `*182*1*2*NUMBER*AMOUNT#` | `*182*1*2#` |
+| Your own bank account, by eKash | `*182*1*2*ACCOUNT*AMOUNT#` | `*182*1*2#` |
+| A shop, by MoMoPay | `*182*8*1*CODE*AMOUNT#` | `*182*8*1*CODE#` |
+
+The codes on the left are what people pass on and what other apps in Rwanda open (December 2026). Those on the right
+are the ones MTN and Airtel tell people to dial, and if they fail too there is MTN's whole menu, `*182#`. All codes are
+in `MtnCodes`, so that a changed menu is one place to follow.
+
+With two SIM cards, the right one matters (`MomoSim`). MTN's codes open on any of its lines, but on a line without MoMo
+MTN refuses every payment at once, with an error that names no reason. So the app never just takes the first card. It
+dials on the one the person chose, or else on the one that MoMo's messages come in on, or else on the only one that is
+MTN's. The Pay page says which card that is, and asks when nothing tells.
+
+The app can't see a refusal, so it is for the person to say (`CodeWay`):
+
+- While a payment waits, "Did MTN refuse it?" opens the same payment on the other SIM card, if MoMo may be on that one,
+  or else a code with less filled in.
+- What a code leaves out is to be typed in MTN's window. The app copies the number or account to paste, and shows what
+  to do before that window covers it: on a page of its own the first time, under the Pay button from then on.
+- Later payments of that kind start the same way. After one went through, the app offers to fill in everything again.
+  That stays if MoMo's message says that payment went through too, and otherwise the next one goes the way that worked.
+
+What happens with a payment:
+
+1. `PayViewModel` saves it as waiting (`started_payments`), and `PhoneCodeOpener` dials the code. Without the
+   permission to make calls, the code opens in the phone's dialer instead.
+2. MoMo's own message comes in like any other. `PaymentMatch` ties it to the waiting payment by its kind, its amount,
+   the time and what it shows of the payee; with another amount only if it shows the payee beyond doubt, since the
+   amount may have been typed in MTN's window. Only that message turns the payment into a transaction, with what it
+   says.
+3. The transaction gets the category and note chosen beforehand, and the payee is remembered (`payees`), with the
+   number that MoMo's messages mask.
+
 ## Build flavours
 
 - `notif`: reads MoMo from notifications. No SMS permission, so it can ship on Google Play first.
@@ -33,7 +75,7 @@ dedup key per transaction). Alerts from MoMo or I&M in an unknown layout go to a
 Needs JDK 17+ and an Android SDK with platform `android-37.2` (set `sdk.dir` in `local.properties`).
 
 ```
-./gradlew :core:parser:test :core:insights:test :app:testNotifDebugUnitTest   # unit tests
+./gradlew :core:parser:test :core:insights:test :core:pay:test :app:testNotifDebugUnitTest   # unit tests
 ./gradlew :app:assembleNotifDebug                         # app/build/outputs/apk/notif/debug/, to try things out
 ./gradlew :app:assembleNotifRelease :app:assembleSmsRelease   # app/build/outputs/apk/<flavour>/release/, for phones
 ```
@@ -68,3 +110,5 @@ no harm, so it only needs recording again after bigger changes:
 - The Gmail app password and the Binance key are stored the same way.
 - PIN: PBKDF2-HMAC-SHA256, 120,000 iterations, random salt. The app locks after a minute in the background.
 - Backups and device-to-device transfer are off (`allowBackup=false`, `data_extraction_rules.xml`).
+- The app never asks for the MoMo PIN. It uses no accessibility service and doesn't read MTN's window.
+- A payment only starts with a tap on Pay. What other apps can send (the shortcuts' intents) opens the empty screen.

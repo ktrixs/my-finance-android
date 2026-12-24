@@ -8,6 +8,7 @@ import androidx.room.Update
 import androidx.room.Upsert
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.PayeeKind
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -277,4 +278,51 @@ interface BalanceCheckDao {
 
     @Query("DELETE FROM balance_checks WHERE id = :id")
     suspend fun delete(id: Long)
+}
+
+@Dao
+interface PayeeDao {
+    @Query("SELECT * FROM payees ORDER BY id")
+    fun observeAll(): Flow<List<PayeeEntity>>
+
+    @Query("SELECT * FROM payees ORDER BY id")
+    suspend fun all(): List<PayeeEntity>
+
+    @Query("SELECT * FROM payees WHERE kind = :kind AND digits = :digits LIMIT 1")
+    suspend fun find(kind: PayeeKind, digits: String): PayeeEntity?
+
+    @Insert
+    suspend fun insert(payee: PayeeEntity): Long
+
+    @Update
+    suspend fun update(payee: PayeeEntity)
+
+    @Query("DELETE FROM payees WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface StartedPaymentDao {
+    @Query("SELECT * FROM started_payments WHERE id = :id")
+    fun observe(id: Long): Flow<StartedPaymentEntity?>
+
+    @Query("SELECT * FROM started_payments WHERE id = :id")
+    suspend fun byId(id: Long): StartedPaymentEntity?
+
+    /** Payments MoMo has said nothing about, the last one first. */
+    @Query("SELECT * FROM started_payments WHERE status = 'WAITING' ORDER BY started_at DESC, id DESC")
+    fun observeWaiting(): Flow<List<StartedPaymentEntity>>
+
+    /** Payments not known to have gone through, started between two moments: what a message can be about. */
+    @Query("SELECT * FROM started_payments WHERE status != 'PAID' AND started_at BETWEEN :fromMs AND :toMs")
+    suspend fun unpaid(fromMs: Long, toMs: Long): List<StartedPaymentEntity>
+
+    @Insert
+    suspend fun insert(payment: StartedPaymentEntity): Long
+
+    @Update
+    suspend fun update(payment: StartedPaymentEntity)
+
+    @Query("DELETE FROM started_payments WHERE started_at < :beforeMs")
+    suspend fun forgetBefore(beforeMs: Long)
 }

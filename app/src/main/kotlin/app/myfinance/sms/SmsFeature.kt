@@ -15,4 +15,7 @@ interface SmsFeature {
 
     /** Reads every MoMo SMS already in the inbox, oldest first, and saves the new ones. */
     suspend fun importInbox(): IngestSummary
+
+    /** Which of the SIM [cards] MoMo's messages come in on, by Android's numbers for them; null when that can't be seen. */
+    suspend fun momoSim(cards: List<Int>): Int?
 }
