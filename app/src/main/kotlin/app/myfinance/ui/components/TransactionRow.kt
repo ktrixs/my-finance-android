@@ -2,8 +2,10 @@ package app.myfinance.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -26,6 +28,7 @@ import app.myfinance.insights.Categories
 import app.myfinance.insights.Category
 import app.myfinance.insights.CategoryType
 import app.myfinance.parser.Direction
+import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
 import app.myfinance.ui.TxText
 import app.myfinance.ui.motion.arrives
@@ -101,12 +104,16 @@ fun groupByDay(
         )
     }
 
-/** With [today], the row names the day ("Yesterday", "19 Dec") instead of the time, for lists not grouped by day. */
-fun LedgerRow.toItem(today: LocalDate? = null): TxItem {
+/**
+ * With [today], the row names the day ("Yesterday", "19 Dec") instead of the time, for lists not grouped by day.
+ * In a list of one account, [within], it doesn't name that account again.
+ */
+fun LedgerRow.toItem(today: LocalDate? = null, within: Wallet? = null): TxItem {
     val e = entity
     val moneyIn = e.direction == Direction.CREDIT
     val whenText = if (today != null) Format.rowTime(e.occurredAt, e.utcOffsetSeconds, today) else Format.time(e.occurredAt, e.utcOffsetSeconds)
-    val subtitle = "${TxText.categoryLabel(this)} · ${wallet.displayName}"
+    val label = TxText.categoryLabel(this)
+    val subtitle = if (wallet.type == within) label else "$label · ${wallet.displayName}"
     return TxItem(
         id = e.id,
         title = TxText.title(this),
@@ -128,46 +135,55 @@ fun TransactionRow(item: TxItem, onClick: () -> Unit, modifier: Modifier = Modif
     ) {
         CategoryAvatar(item.category, size = 42.dp)
         Spacer(Modifier.width(14.dp))
+        // Each line shares its own room: a long worth in RWF under the amount takes nothing from the name above it.
         Column(Modifier.weight(1f)) {
-            Text(
-                item.title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                moneyWords(item.subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            AmountText(
-                item.signedMinor,
-                item.currency,
-                style = MaterialTheme.typography.titleSmall,
-                signed = true,
-                tabular = true,
-                currencyScale = 0.72f,
-                color = when {
-                    item.transfer -> MaterialTheme.colorScheme.onSurfaceVariant
-                    item.signedMinor > 0 -> AppTheme.colors.moneyIn
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-            )
-            Text(
-                (item.rwfMinor?.let { moneyText(it, LedgerRow.RWF) + " · " } ?: "") + item.time,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
+            TwoSided {
+                Text(
+                    item.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                AmountText(
+                    item.signedMinor,
+                    item.currency,
+                    style = MaterialTheme.typography.titleSmall,
+                    signed = true,
+                    tabular = true,
+                    currencyScale = 0.72f,
+                    color = when {
+                        item.transfer -> MaterialTheme.colorScheme.onSurfaceVariant
+                        item.signedMinor > 0 -> AppTheme.colors.moneyIn
+                        else -> MaterialTheme.colorScheme.onSurface
+                    },
+                )
+            }
+            TwoSided {
+                Text(
+                    moneyWords(item.subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    (item.rwfMinor?.let { moneyText(it, LedgerRow.RWF) + " · " } ?: "") + item.time,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
+
+/** One line of a row, with something at either end of it. */
+@Composable
+private fun TwoSided(content: @Composable RowScope.() -> Unit) =
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically, content = content)
 
 /** A day heading in a list: "Today" on the left, what went out that day on the right. */
 @Composable

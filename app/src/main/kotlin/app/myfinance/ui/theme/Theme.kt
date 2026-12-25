@@ -152,14 +152,22 @@ private val DarkColors = darkColorScheme(
 @Immutable
 data class HueColors(val container: Color, val content: Color)
 
-/** Colours Material's scheme has no slot for: the balance card, charts, money in, status. */
+/** The colours a card in the deck on Home goes through, from its top left to its bottom right. */
+@Immutable
+data class CardColors(val start: Color, val end: Color)
+
+/** Colours Material's scheme has no slot for: the cards on Home, charts, money in, status. */
 @Immutable
 data class AppColors(
     val dark: Boolean,
     /** Cards sit on the background in this colour. */
     val card: Color,
-    val heroStart: Color,
-    val heroEnd: Color,
+    /** The card with everything you have, and one for each account, in that account's hue. White words stay readable all over them. */
+    val hero: CardColors,
+    val momoCard: CardColors,
+    val bankCard: CardColors,
+    val mokashCard: CardColors,
+    val binanceCard: CardColors,
     val onHero: Color,
     val onHeroMuted: Color,
     val moneyIn: Color,
@@ -190,10 +198,13 @@ data class AppColors(
 private val LightAppColors = AppColors(
     dark = false,
     card = Color.White,
-    heroStart = Color(0xFF0A5E44),
-    heroEnd = Color(0xFF14946B),
+    hero = CardColors(Color(0xFF0A5E44), Color(0xFF108060)),
+    momoCard = CardColors(Color(0xFF0B4F63), Color(0xFF117A89)),
+    bankCard = CardColors(Color(0xFF173F86), Color(0xFF2B6FCB)),
+    mokashCard = CardColors(Color(0xFF631B5C), Color(0xFFA0357F)),
+    binanceCard = CardColors(Color(0xFF7A3208), Color(0xFFB54F12)),
     onHero = Color.White,
-    onHeroMuted = Color.White.copy(alpha = 0.74f),
+    onHeroMuted = Color.White.copy(alpha = 0.82f),
     moneyIn = Color(0xFF0E7A44),
     chart = Emerald,
     chartMuted = Color(0xFFC3CCC7),
@@ -226,10 +237,13 @@ private val LightAppColors = AppColors(
 private val DarkAppColors = AppColors(
     dark = true,
     card = Color(0xFF121815),
-    heroStart = Color(0xFF0A3F2F),
-    heroEnd = Color(0xFF0E6B4D),
+    hero = CardColors(Color(0xFF0A3F2F), Color(0xFF0E6B4D)),
+    momoCard = CardColors(Color(0xFF083945), Color(0xFF0D6775)),
+    bankCard = CardColors(Color(0xFF122E5E), Color(0xFF1F56A3)),
+    mokashCard = CardColors(Color(0xFF45143F), Color(0xFF842C70)),
+    binanceCard = CardColors(Color(0xFF552408), Color(0xFF99440F)),
     onHero = Color.White,
-    onHeroMuted = Color.White.copy(alpha = 0.70f),
+    onHeroMuted = Color.White.copy(alpha = 0.76f),
     moneyIn = Color(0xFF6FD69A),
     chart = Color(0xFF5FD3A6),
     chartMuted = Color(0xFF424D47),

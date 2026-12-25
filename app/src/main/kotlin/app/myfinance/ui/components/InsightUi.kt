@@ -18,28 +18,33 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.myfinance.insights.CategoryTotal
 import app.myfinance.insights.Hue
 import app.myfinance.insights.Insight
@@ -54,7 +59,24 @@ import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.theme.AppTheme
 import java.time.LocalDate
 
-/** The bar at the top of a screen: the background colour, tinted once the content scrolls under it. */
+/**
+ * What tints the bar over a [list] once something is scrolled under it. The bar only hears of scrolling by hand, so a
+ * list that goes back to its top by itself, as when its tab is tapped again, clears the tint here.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun rememberBarOver(list: LazyListState): TopAppBarScrollBehavior {
+    val bar = TopAppBarDefaults.pinnedScrollBehavior()
+    LaunchedEffect(list, bar.state) {
+        snapshotFlow { list.canScrollBackward }.collect { scrolled -> if (!scrolled) bar.state.contentOffset = 0f }
+    }
+    return bar
+}
+
+/**
+ * The bar at the top of a screen: the background colour, tinted once the content scrolls under it. A tab has its
+ * name large on the left. A page over the tabs has a round button back, and its name in the middle.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppTopBar(
@@ -65,37 +87,83 @@ fun AppTopBar(
     scrollBehavior: TopAppBarScrollBehavior? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    TopAppBar(
-        title = {
-            Column {
-                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (subtitle != null) {
-                    AnimatedContent(
-                        subtitle,
-                        transitionSpec = {
-                            (fadeIn(tween(220)) + slideInVertically { it / 2 }) togetherWith (fadeOut(tween(110)) + slideOutVertically { -it / 2 }) using null
-                        },
-                        label = "subtitle",
-                    ) {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        },
-        modifier = modifier,
-        navigationIcon = {
-            if (onBack != null) {
-                IconButton(onClick = onBack) { Icon(AppIcons.ArrowBack, contentDescription = "Back") }
-            }
-        },
-        actions = actions,
-        scrollBehavior = scrollBehavior,
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
-            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-        ),
+    val colors = TopAppBarDefaults.topAppBarColors(
+        containerColor = MaterialTheme.colorScheme.background,
+        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
     )
+    val height = barHeight(subtitle != null)
+    if (onBack == null) {
+        TopAppBar(
+            title = {
+                Column {
+                    Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Subtitle(subtitle)
+                }
+            },
+            modifier = modifier,
+            actions = {
+                actions()
+                Spacer(Modifier.width(BAR_EDGE))
+            },
+            expandedHeight = height,
+            scrollBehavior = scrollBehavior,
+            colors = colors,
+        )
+    } else {
+        CenterAlignedTopAppBar(
+            title = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    SlidesOn(title, Alignment.Center) {
+                        Text(it, style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Subtitle(subtitle, Alignment.Center)
+                }
+            },
+            modifier = modifier,
+            navigationIcon = { CircleIconButton(AppIcons.ArrowBack, "Back", onBack, Modifier.padding(start = BAR_EDGE)) },
+            actions = {
+                actions()
+                Spacer(Modifier.width(BAR_EDGE))
+            },
+            expandedHeight = height,
+            scrollBehavior = scrollBehavior,
+            colors = colors,
+        )
+    }
 }
+
+/** Room for the title and the line under it at the text size set on the phone. */
+@Composable
+private fun barHeight(twoLines: Boolean): Dp {
+    val type = MaterialTheme.typography
+    val words = with(LocalDensity.current) { type.titleLarge.lineHeight.toDp() + if (twoLines) type.bodySmall.lineHeight.toDp() else 0.dp }
+    return maxOf(TopAppBarDefaults.TopAppBarExpandedHeight, words + 12.dp)
+}
+
+/** The line under a title. */
+@Composable
+private fun Subtitle(text: String?, align: Alignment = Alignment.CenterStart) {
+    if (text == null) return
+    SlidesOn(text, align) {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Words in the bar that slide up into place when they change. */
+@Composable
+private fun SlidesOn(text: String, align: Alignment, words: @Composable (String) -> Unit) {
+    AnimatedContent(
+        text,
+        transitionSpec = {
+            (fadeIn(tween(220)) + slideInVertically { it / 2 }) togetherWith (fadeOut(tween(110)) + slideOutVertically { -it / 2 }) using null
+        },
+        contentAlignment = align,
+        label = "words",
+    ) { words(it) }
+}
+
+/** What the bar's round buttons need beside them to line up with the edges of the cards below. */
+private val BAR_EDGE = 8.dp
 
 fun insightIcon(kind: InsightKind): ImageVector = when (kind) {
     InsightKind.BUDGET -> AppIcons.PieChart

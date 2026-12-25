@@ -201,7 +201,8 @@ fun AmountText(
 
 /**
  * An amount whose digits turn when it changes, for the main figures of a screen. Without [minor] it keeps its
- * place, empty, until the figure is known. [atEnd] is for one set against the right side of its place.
+ * place, empty, until the figure is known. [atEnd] is for one set against the right side of its place. Without
+ * [counts] it is there at once the first time, and only turns when it changes.
  */
 @Composable
 fun RollingAmount(
@@ -215,6 +216,7 @@ fun RollingAmount(
     showCurrency: Boolean = true,
     currencyScale: Float = 0.5f,
     atEnd: Boolean = false,
+    counts: Boolean = true,
 ) {
     if (minor == null) {
         Text("", modifier, style = style)
@@ -229,6 +231,7 @@ fun RollingAmount(
         description = if (hidden) "Hidden amount" else Money.format(minor, currency, signed),
         modifier = modifier,
         atEnd = atEnd,
+        counts = counts,
     )
 }
 

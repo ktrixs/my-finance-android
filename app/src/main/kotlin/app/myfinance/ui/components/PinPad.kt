@@ -5,21 +5,10 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,7 +16,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -37,7 +25,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.Motion
 import kotlin.math.PI
 import kotlin.math.sin
@@ -85,6 +73,7 @@ private fun PinDot(typed: Boolean) {
     )
 }
 
+/** The keys to type the PIN with: what was typed goes back on the left, and the tick on the right tries it. */
 @Composable
 fun PinPad(
     onDigit: (Char) -> Unit,
@@ -93,34 +82,11 @@ fun PinPad(
     submitEnabled: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-) {
-    val haptics = LocalHapticFeedback.current
-    val rows = listOf("123", "456", "789")
-    val type: (Char) -> Unit = {
-        haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
-        onDigit(it)
-    }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        rows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                row.forEach { digit -> DigitKey(digit, enabled, type) }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onDelete, enabled = enabled, modifier = Modifier.size(72.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Delete last digit")
-            }
-            DigitKey('0', enabled, type)
-            FilledTonalIconButton(onClick = onSubmit, enabled = enabled && submitEnabled, modifier = Modifier.size(72.dp)) {
-                Icon(Icons.Filled.Check, contentDescription = "Unlock")
-            }
-        }
-    }
-}
-
-@Composable
-private fun DigitKey(digit: Char, enabled: Boolean, onDigit: (Char) -> Unit) {
-    TextButton(onClick = { onDigit(digit) }, enabled = enabled, modifier = Modifier.size(72.dp), shape = CircleShape) {
-        Text(digit.toString(), fontSize = 26.sp, modifier = Modifier.width(24.dp))
-    }
-}
+) = KeyPad(
+    onDigit = onDigit,
+    left = PadKey("Delete last digit", icon = AppIcons.Backspace, onPress = onDelete),
+    right = PadKey("Unlock", icon = AppIcons.Check, enabled = submitEnabled, strong = submitEnabled, onPress = onSubmit),
+    modifier = modifier,
+    enabled = enabled,
+    keyHeight = 64.dp,
+)

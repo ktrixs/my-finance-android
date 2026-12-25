@@ -4,14 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -24,6 +20,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.myfinance.ui.components.CardGap
+import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.icons.AppIcons
 
@@ -42,12 +39,12 @@ fun ReadyContent(ready: ReadyUi, onOpen: () -> Unit = {}, onBack: () -> Unit = {
     Scaffold(
         topBar = { PaymentTopBar(ready.payment, onBack) },
         bottomBar = {
-            Button(
-                onClick = onOpen,
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.background(MaterialTheme.colorScheme.background).navigationBarsPadding()
-                    .padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 16.dp).fillMaxWidth().height(54.dp),
-            ) { Text("Open MTN's window", style = MaterialTheme.typography.titleMedium) }
+            MainButton(
+                "Open MTN's window",
+                onOpen,
+                Modifier.background(MaterialTheme.colorScheme.background).navigationBarsPadding()
+                    .padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 12.dp),
+            )
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->

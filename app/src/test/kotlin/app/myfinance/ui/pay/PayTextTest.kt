@@ -1,5 +1,7 @@
 package app.myfinance.ui.pay
 
+import app.myfinance.insights.Categories
+import app.myfinance.insights.CategorySource
 import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.Network
 import app.myfinance.pay.PayRoute
@@ -41,39 +43,46 @@ class PayTextTest {
         assertEquals(listOf("Number ends in 996 · 1 payment", "Number ends in 996"), words(diane.copy(digits = null, numberEnd = "996", times = 1)))
         assertEquals(listOf("New number", "New number"), words(new))
         assertEquals(listOf("•••• 123", "•••• 123"), words(account))
-        assertEquals("Type the number of Diane K.", PayText.missing(PayUiState(payee = diane.copy(digits = null), missing = Missing.DIGITS)))
+        assertEquals("Pick someone, or type a number", PayText.missing(PayUiState()))
+        assertEquals("Pick a shop, or type its code", PayText.missing(PayUiState(kind = PayeeKind.SHOP)))
+        assertEquals("Type their number", PayText.missing(PayUiState(payee = diane.copy(digits = null), missing = Missing.DIGITS)))
         assertEquals("Add your account first", PayText.missing(PayUiState(kind = PayeeKind.BANK, missing = Missing.PAYEE)))
-        assertEquals("MoMo sends at most 10,000,000 RWF at a time", PayText.missing(PayUiState(payee = diane, tooLarge = true, missing = Missing.AMOUNT)))
+        assertEquals("Type how much", PayText.missing(PayUiState(payee = diane, missing = Missing.AMOUNT)))
+        assertEquals("At most 10,000,000 RWF at a time", PayText.missing(PayUiState(payee = diane, tooLarge = true, missing = Missing.AMOUNT)))
         assertEquals("Choose the SIM your MoMo is on", PayText.missing(PayUiState(payee = diane, missing = Missing.SIM)))
         assertNull(PayText.missing(PayUiState(payee = diane, missing = null)))
     }
 
     @Test
-    fun `says how the money gets to the other network`() {
-        fun words(network: Network, startsLike: Network? = null) = PayText.network(PayUiState(network = network, startsLike = startsLike))
-        assertNull(words(Network.MTN))
-        assertEquals("By eKash, from your MoMo to their Airtel Money.", words(Network.AIRTEL))
-        assertEquals(
-            "This number starts like an Airtel number, so it goes by eKash. If they use MTN MoMo with it, tap MTN above.",
-            words(Network.AIRTEL, startsLike = Network.AIRTEL),
-        )
-        assertEquals(
-            "This number starts like an MTN number, so it goes by MoMo. If they use Airtel Money with it, tap Airtel above.",
-            words(Network.MTN, startsLike = Network.MTN),
-        )
-        assertEquals(
-            "This number starts like an MTN number. Keep Airtel only if they use Airtel Money with it.",
-            words(Network.AIRTEL, startsLike = Network.MTN),
-        )
-        assertEquals(
-            "This number starts like an Airtel number. Keep MTN only if they use MTN MoMo with it.",
-            words(Network.MTN, startsLike = Network.AIRTEL),
-        )
-        assertNull("a shop is on neither", PayText.network(PayUiState(kind = PayeeKind.SHOP)))
-        assertEquals("Pick someone, or type their Airtel number", PayText.missing(PayUiState(network = Network.AIRTEL)))
-        assertEquals("Pick someone, or type their number", PayText.missing(PayUiState(network = Network.MTN)))
+    fun `says how the money gets to the other network, and how to correct that`() {
+        fun words(network: Network, startsLike: Network? = null) = PayUiState(network = network, startsLike = startsLike).let { PayText.network(it) to PayText.otherNetwork(it) }
+        val toMomo = "It's on MTN MoMo" to PayRoute.MOMO_NUMBER
+        val toAirtel = "It's on Airtel Money" to PayRoute.EKASH_NUMBER
+        assertEquals(null to null, words(Network.MTN))
+        assertEquals("By eKash, from your MoMo to their Airtel Money." to null, words(Network.AIRTEL))
+        assertEquals("This number starts like an Airtel number, so it goes by eKash." to toMomo, words(Network.AIRTEL, startsLike = Network.AIRTEL))
+        assertEquals("This number starts like an MTN number, so it goes by MoMo." to toAirtel, words(Network.MTN, startsLike = Network.MTN))
+        assertEquals("This number starts like an MTN number. Is it really on Airtel Money?" to toMomo, words(Network.AIRTEL, startsLike = Network.MTN))
+        assertEquals("This number starts like an Airtel number. Is it really on MTN MoMo?" to toAirtel, words(Network.MTN, startsLike = Network.AIRTEL))
+        val shop = PayUiState(kind = PayeeKind.SHOP)
+        assertEquals("a shop is on neither", null to null, PayText.network(shop) to PayText.otherNetwork(shop))
         assertEquals("every way to pay is offered, once", PayRoute.entries.toSet(), PayText.ROUTES.toSet())
         assertEquals(PayRoute.entries.size, PayText.ROUTES.size)
+    }
+
+    @Test
+    fun `says once more who gets it, over how much`() {
+        assertEquals("0780 000 202 · MTN", PayText.goesTo(PayUiState(network = Network.MTN), diane))
+        assertEquals("New number · Airtel", PayText.goesTo(PayUiState(network = Network.AIRTEL), new))
+        assertEquals("Code 052341", PayText.goesTo(PayUiState(kind = PayeeKind.SHOP), KnownPayee(PayeeKind.SHOP, "052341", momoName = "HILLVIEW MARKET 052341")))
+        assertEquals("•••• 123", PayText.goesTo(PayUiState(kind = PayeeKind.BANK), account))
+    }
+
+    @Test
+    fun `says what it will be filed under, and asks where the app can't tell`() {
+        assertEquals("Groceries", PayText.filed(Filed(Categories.GROCERIES, CategorySource.RULE)))
+        assertEquals("Transport (guess)", PayText.filed(Filed(Categories.TRANSPORT, CategorySource.GUESS)))
+        assertEquals("What is it for?", PayText.filed(Filed(Categories.OTHER, CategorySource.UNSORTED)))
     }
 
     @Test

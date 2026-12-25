@@ -101,7 +101,7 @@ class PayViewModel @Inject constructor(
         .conflate()
         .map { (form, data, sim) -> build(form, data, sim) }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PayUiState(kind = form.kind, network = form.network))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PayUiState(step = stepAsked(), kind = form.kind, network = form.network))
 
     /** The SIM card the code went out on; null on a phone where there is nothing to choose. */
     val simUsed: StateFlow<SimUsed?> = combine(sims.filterNotNull(), savedState.getStateFlow(OTHER_SIM_TRIED, false)) { sim, tried ->
@@ -151,9 +151,21 @@ class PayViewModel @Inject constructor(
             ?: PayRoute.of(PayeeKind.entries.firstOrNull { it.name == name } ?: PayeeKind.NUMBER)
     }
 
+    /** Which page that most likely starts with, for the moment until everything saved is read. */
+    private fun stepAsked(): PayStep {
+        val someone = (savedState.get<Long>("tx") ?: 0) > 0 || savedState.get<String>("loan") != null
+        return if (someone || form.kind == PayeeKind.BANK) PayStep.HOW_MUCH else PayStep.WHO
+    }
+
     fun setRoute(route: PayRoute) = change { it.to(route) }
 
-    fun setQuery(text: String) = change { it.copy(query = text.take(MAX_QUERY)) }
+    /** On to how much, once it is clear who gets it. */
+    fun next() = change { it.copy(step = PayStep.HOW_MUCH) }
+
+    /** Back to who gets it. What is filled in stays. */
+    fun backToWho() = change { it.copy(step = PayStep.WHO) }
+
+    fun setQuery(text: String) = change { it.looking(text.take(MAX_QUERY)) }
 
     fun setDigits(text: String) = change { it.copy(digits = text.take(MAX_QUERY)) }
 
@@ -169,6 +181,11 @@ class PayViewModel @Inject constructor(
     fun clearPayee() = change { it.withoutPayee(state.value.network) }
 
     fun setAmount(text: String) = change { it.withAmount(text) }
+
+    /** The number keys: each works on the amount as it is by then, however fast they follow each other. */
+    fun typeAmount(digits: String) = change { it.typing(digits) }
+
+    fun takeBackDigit() = change { it.takingBack() }
 
     fun setCategory(key: String) = change { it.copy(categoryKey = key) }
 

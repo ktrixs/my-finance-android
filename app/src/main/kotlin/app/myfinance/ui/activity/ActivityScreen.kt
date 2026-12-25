@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -16,11 +17,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,6 +34,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.LedgerRepository
+import app.myfinance.parser.Wallet
+import app.myfinance.ui.LocalBarRoom
 import app.myfinance.ui.Tab
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
@@ -38,8 +43,10 @@ import app.myfinance.ui.components.ChoicePill
 import app.myfinance.ui.components.EmptyState
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.moneyText
+import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.components.transactionDays
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.rememberTabListState
 import app.myfinance.ui.theme.AppTheme
@@ -89,11 +96,18 @@ class ActivityViewModel @Inject constructor(analytics: AnalyticsRepository, ledg
     fun setFlow(value: FlowFilter) {
         flow.value = value
     }
+
+    /** All of one account, or of every account: whatever was searched for before is out of the way. */
+    fun showAllOf(account: Wallet?) {
+        wallet.value = WalletFilter.of(account)
+        flow.value = FlowFilter.ALL
+        setQuery("")
+    }
 }
 
 @Composable
 fun ActivityScreen(onOpenTransaction: (Long) -> Unit, onAddBinance: () -> Unit, viewModel: ActivityViewModel = hiltViewModel()) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectWhenSeen { it.loading }
     val query by viewModel.query.collectAsStateWithLifecycle()
     ActivityContent(
         state = state,
@@ -117,8 +131,15 @@ fun ActivityContent(
     onOpenTransaction: (Long) -> Unit = {},
     onAddBinance: () -> Unit = {},
 ) {
-    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
     val list = rememberTabListState(Tab.ACTIVITY)
+    val scroll = rememberBarOver(list)
+    // Another account or another kind of money, chosen on Home, is another list: it starts at its top.
+    val chosen = state.wallet to state.flow
+    var listed by remember { mutableStateOf(chosen) }
+    LaunchedEffect(chosen) {
+        if (chosen != listed && list.firstVisibleItemIndex >= FILTERS) list.scrollToItem(0)
+        listed = chosen
+    }
     // The button is wide at the top and on the way back up, and makes room while you read down the list.
     val wide by remember { derivedStateOf { list.firstVisibleItemIndex == 0 || list.lastScrolledBackward } }
     Scaffold(
@@ -131,7 +152,8 @@ fun ActivityContent(
                     icon = { Icon(AppIcons.CurrencyExchange, contentDescription = null) },
                     text = { Text("Binance") },
                     expanded = wide,
-                    modifier = Modifier.opensNext(16.dp),
+                    modifier = Modifier.padding(bottom = LocalBarRoom.current).opensNext(28.dp),
+                    shape = CircleShape,
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 )
@@ -142,7 +164,7 @@ fun ActivityContent(
         ArrivingList(
             ready = !state.loading,
             list = list,
-            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 96.dp),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + LocalBarRoom.current + 96.dp),
             gap = 0.dp,
         ) {
             item("search") {
@@ -211,3 +233,6 @@ fun ActivityContent(
         }
     }
 }
+
+/** The search field and the two rows of filters, at the top of the list. As long as one of them is in sight, the list stays where it is. */
+private const val FILTERS = 3

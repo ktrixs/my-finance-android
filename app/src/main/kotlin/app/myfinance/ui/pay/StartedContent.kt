@@ -30,10 +30,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -75,6 +74,7 @@ import app.myfinance.pay.SimCard
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.CardGap
+import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.NoticeCard
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.moneyText
@@ -119,9 +119,12 @@ fun StartedContent(
             else -> Unit
         }
     }
+    // By then the steps are behind you, one way or the other, and what to do next has to be in sight. A code to dial
+    // on another phone stays: MoMo's message comes there too.
+    val late = isLate(payment) && momoReadable && opened != Opened.NOWHERE
     Scaffold(
         topBar = { if (payment.status == PaymentStatus.WAITING) PaymentTopBar(payment, actions.onBack) else AppTopBar("Pay", onBack = actions.onBack) },
-        bottomBar = { StartedBar(payment, opened, actions) },
+        bottomBar = { StartedBar(payment, opened, expecting = momoReadable && !late, actions) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         AnimatedContent(
@@ -167,9 +170,7 @@ fun StartedContent(
                                 icon = AppIcons.Notifications,
                             )
                         }
-                        // By then the steps are behind you, one way or the other, and what to do next has to be in sight.
-                        // A code to dial on another phone stays: MoMo's message comes there too.
-                        if (isLate(shown) && momoReadable && opened != Opened.NOWHERE) {
+                        if (late) {
                             Note(
                                 "Nothing from MoMo yet",
                                 "If you paid, its message can take a while. You can leave this page: the payment is recorded when the message comes.",
@@ -299,20 +300,27 @@ internal fun Note(title: String, text: String, icon: ImageVector, color: Color =
     }
 }
 
-/** MoMo's message in short. */
+/** MoMo's message in short, as a receipt. */
 @Composable
 private fun PaidCard(payment: StartedUi) {
     val paid = payment.paid ?: return
-    AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 12.dp)) {
-        if (paid.amountMinor != payment.amountMinor) CostLine("You filled in", PayText.money(payment.amountMinor), MaterialTheme.colorScheme.tertiary)
+    val left = paid.balanceMinor?.let { moneyText(it, "RWF") }
+    val lines = buildList {
+        if (paid.amountMinor != payment.amountMinor) add("You filled in" to PayText.money(payment.amountMinor))
         // Who really got it, when the app calls them something else.
-        paid.name?.takeIf { !it.equals(payment.name, ignoreCase = true) }?.let { CostLine("Name on MoMo", it) }
-        CostLine("Fee", if (paid.feeMinor == 0L) "None" else PayText.money(paid.feeMinor))
-        paid.balanceMinor?.let { CostLine("Left on MoMo", moneyText(it, "RWF")) }
+        paid.name?.takeIf { !it.equals(payment.name, ignoreCase = true) }?.let { add("Name on MoMo" to it) }
+        add("Fee" to if (paid.feeMinor == 0L) "None" else PayText.money(paid.feeMinor))
+        left?.let { add("Left on MoMo" to it) }
         if (payment.kind == PayeeKind.BANK) {
-            CostLine("Spending", "Not counted, it's your own money")
+            add("Spending" to "Not counted, it's your own money")
         } else {
-            paid.category?.let { CostLine("Filed under", it.name) }
+            paid.category?.let { add("Filed under" to it.name) }
+        }
+    }
+    AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp)) {
+        lines.forEachIndexed { i, (label, value) ->
+            if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = AppTheme.colors.grid)
+            CostLine(label, value, Modifier.padding(vertical = 6.dp), if (label == "You filled in") MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -330,38 +338,46 @@ private fun FailedCard(payment: StartedUi) {
     }
 }
 
-/** What to do next, in reach of a thumb. */
+/** What to do next, in reach of a thumb. While MoMo's message is [expecting] there is nothing to do but wait for it. */
 @Composable
-private fun StartedBar(payment: StartedUi, opened: Opened?, actions: StartedActions) {
+private fun StartedBar(payment: StartedUi, opened: Opened?, expecting: Boolean, actions: StartedActions) {
+    val waiting = payment.status == PaymentStatus.WAITING
     Column(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).navigationBarsPadding()
-            .padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 6.dp),
+            .padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val wide = Modifier.fillMaxWidth().height(54.dp)
-        val shape = RoundedCornerShape(18.dp)
+        if (!waiting || opened != Opened.NOWHERE) {
+            MainButton(
+                when {
+                    payment.status == PaymentStatus.PAID -> "Done"
+                    payment.status == PaymentStatus.FAILED -> "Try again"
+                    expecting -> "Waiting for MoMo's message…"
+                    else -> "Leave this page"
+                },
+                onClick = if (payment.status == PaymentStatus.FAILED) actions.onOpenAgain else actions.onBack,
+                enabled = !waiting || !expecting,
+            )
+        }
         when (payment.status) {
-            PaymentStatus.PAID -> {
-                Button(onClick = actions.onBack, shape = shape, modifier = wide) { Text("Done", style = MaterialTheme.typography.titleMedium) }
-                payment.paid?.let { paid -> TextButton(onClick = { actions.onOpenTransaction(paid.txId) }) { Text("Open the payment") } }
-            }
-            PaymentStatus.FAILED -> {
-                Button(onClick = actions.onOpenAgain, shape = shape, modifier = wide) { Text("Try again", style = MaterialTheme.typography.titleMedium) }
-                TextButton(onClick = actions.onNotPaid) { Text("Change something") }
-            }
+            PaymentStatus.PAID -> payment.paid?.let { paid -> TextButton(onClick = { actions.onOpenTransaction(paid.txId) }) { Text("Open the payment") } }
+            PaymentStatus.FAILED -> TextButton(onClick = actions.onNotPaid) { Text("Change something") }
             else -> {
                 if (opened != Opened.NOWHERE) {
                     Text(
-                        "Only if MTN's window closed before you typed your PIN:",
+                        "Did MTN's window close before you typed your PIN?",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 6.dp),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 10.dp),
                     )
-                    OutlinedButton(onClick = actions.onOpenAgain, shape = shape, modifier = wide) {
-                        Text(if (payment.filledIn <= FilledIn.KIND) "Open the menu again" else "Open the code again", style = MaterialTheme.typography.titleMedium)
-                    }
                 }
-                TextButton(onClick = actions.onNotPaid) { Text("I didn't pay") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (opened != Opened.NOWHERE) {
+                        TextButton(onClick = actions.onOpenAgain) { Text(if (payment.filledIn <= FilledIn.KIND) "Open the menu again" else "Open the code again") }
+                    }
+                    TextButton(onClick = actions.onNotPaid) { Text("I didn't pay") }
+                }
             }
         }
     }
@@ -407,19 +423,26 @@ internal fun WaitingMark(waiting: Boolean = true) {
     }
 }
 
-/** A tick that draws itself. */
+/** A tick that draws itself, in a pale ring that goes out from it and stays. */
 @Composable
 private fun DoneMark() {
     val still = LocalInspectionMode.current
     val circle = remember { Animatable(if (still) 1f else 0.6f) }
     val tick = remember { Animatable(if (still) 1f else 0f) }
+    val ring = remember { Animatable(if (still) 1f else 0f) }
     LaunchedEffect(Unit) {
         launch { circle.animateTo(1f, Motion.lively()) }
         delay(TICK_AFTER_MS)
+        launch { ring.animateTo(1f, Motion.lively(stiffness = 200f)) }
         tick.animateTo(1f, tween(380, easing = Motion.Landing))
     }
     val color = AppTheme.colors.good
-    Box(Modifier.size(MARK_ROOM), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier.size(MARK_ROOM).drawBehind {
+            if (ring.value > 0f) drawCircle(color, lerp(MARK.toPx() * 0.4f, RING.toPx() / 2, ring.value), alpha = 0.16f)
+        },
+        contentAlignment = Alignment.Center,
+    ) {
         Canvas(
             Modifier.size(MARK).graphicsLayer {
                 scaleX = circle.value
@@ -451,6 +474,7 @@ private fun StillMark(content: @Composable () -> Unit) {
 
 private val MARK = 72.dp
 private val MARK_ROOM = 148.dp
+private val RING = 112.dp
 
 /** Smaller while there are steps to read below it. */
 private val WAITING = 52.dp

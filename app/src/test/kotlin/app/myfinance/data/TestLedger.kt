@@ -13,7 +13,9 @@ import app.myfinance.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
 import org.robolectric.RuntimeEnvironment
 import java.io.Closeable
 import java.io.File
@@ -40,8 +42,9 @@ class TestLedger(folder: File, context: Application = RuntimeEnvironment.getAppl
     val binance = BinanceRepository(analytics, db.balanceChecks(), db.transactions(), ledger, settings, scope)
     val widgets: WidgetUpdater by lazy { WidgetUpdater(context, ledger, analytics, binance, settings, scope) }
 
+    /** What still reads or saves something ends first: nothing may ask for more once the database is closed. */
     override fun close() {
-        scope.cancel()
+        runBlocking { scope.coroutineContext.job.cancelAndJoin() }
         db.close()
     }
 }

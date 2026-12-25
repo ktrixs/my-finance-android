@@ -18,7 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,6 +63,7 @@ import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingColumn
 import app.myfinance.ui.components.HueAvatar
+import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.theme.AppTheme
@@ -290,7 +290,7 @@ fun AddBinanceContent(
                 OutlinedButton(onClick = onPickDate) { Text("Date: " + Format.date(state.date)) }
             }
             if (state.type == EntryType.SPENT) {
-                AppCard {
+                AppCard(Modifier.fillMaxWidth()) {
                     Text("Category", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "So it lands in your spending and budgets with the rest.",
@@ -309,7 +309,7 @@ fun AddBinanceContent(
                     }
                 }
             }
-            Button(onClick = onSave, enabled = !state.saving, modifier = Modifier.fillMaxWidth()) { Text("Save") }
+            MainButton("Save the entry", onSave, enabled = !state.saving)
             Spacer(Modifier.height(16.dp))
         }
     }

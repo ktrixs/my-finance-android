@@ -16,7 +16,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -46,6 +45,7 @@ import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.HueAvatar
+import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.StatusLine
 import app.myfinance.ui.icons.AppIcons
@@ -169,11 +169,7 @@ fun BinanceConnectContent(
                             state.error != null -> StatusLine(false, state.error)
                             state.connected -> StatusLine(true, "Connected. Reading your Binance…")
                         }
-                        Button(
-                            onClick = onConnect,
-                            enabled = !state.checking && apiKey.text.isNotBlank() && secret.text.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("Check and connect") }
+                        MainButton("Check and connect", onConnect, enabled = !state.checking && apiKey.text.isNotBlank() && secret.text.isNotBlank())
                     }
                 }
             }

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -51,6 +50,7 @@ import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.CategoryAvatar
+import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SectionHeader
 import app.myfinance.ui.components.moneyWords
@@ -339,7 +339,7 @@ fun BuyUsdtContent(
                             }
                         }
                         Spacer(Modifier.height(12.dp))
-                        Button(onClick = onSave, enabled = !state.form.saving, modifier = Modifier.fillMaxWidth()) { Text("Save the buy") }
+                        MainButton("Save the buy", onSave, enabled = !state.form.saving)
                     }
                 }
             }
@@ -382,9 +382,11 @@ private fun SyncedBuyCard(state: BuyUiState, target: LinkTarget, onAlways: (Bool
             }
         }
         Spacer(Modifier.height(12.dp))
-        Button(onClick = onSave, enabled = !state.form.saving && state.form.selected != null, modifier = Modifier.fillMaxWidth()) {
-            Text(if (state.form.selected == BuyUiState.NOT_LINKED) "Save: not from MoMo or I&M" else "Save the payment")
-        }
+        MainButton(
+            if (state.form.selected == BuyUiState.NOT_LINKED) "Save: not from MoMo or I&M" else "Save the payment",
+            onSave,
+            enabled = !state.form.saving && state.form.selected != null,
+        )
     }
 }
 

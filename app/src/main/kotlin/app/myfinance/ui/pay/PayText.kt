@@ -1,6 +1,7 @@
 package app.myfinance.ui.pay
 
 import app.myfinance.data.Money
+import app.myfinance.insights.CategorySource
 import app.myfinance.pay.BankAccounts
 import app.myfinance.pay.FilledIn
 import app.myfinance.pay.KnownPayee
@@ -76,20 +77,21 @@ object PayText {
         val starts = state.startsLike
         return when {
             starts == null -> "By eKash, from your MoMo to their Airtel Money.".takeIf { state.network == Network.AIRTEL }
-            starts == state.network -> {
-                val (goes, other) = if (starts == Network.MTN) "by MoMo" to Network.AIRTEL else "by eKash" to Network.MTN
-                "This number starts like ${an(starts)} number, so it goes $goes. If they use ${wallet(other)} with it, tap ${name(other)} above."
-            }
-            else -> {
-                val said = if (starts == Network.MTN) Network.AIRTEL else Network.MTN
-                "This number starts like ${an(starts)} number. Keep ${name(said)} only if they use ${wallet(said)} with it."
-            }
+            starts == state.network -> "This number starts like an ${name(starts)} number, so it goes ${if (starts == Network.MTN) "by MoMo" else "by eKash"}."
+            else -> "This number starts like an ${name(starts)} number. Is it really on ${wallet(other(starts))}?"
         }
     }
 
-    private fun name(network: Network) = if (network == Network.MTN) "MTN" else "Airtel"
+    /** What to tap when [network] is wrong about a number, and the way to pay that goes with it. */
+    fun otherNetwork(state: PayUiState): Pair<String, PayRoute>? {
+        val network = state.network?.takeIf { state.startsLike != null } ?: return null
+        val instead = other(network)
+        return "It's on ${wallet(instead)}" to PayRoute.of(PayeeKind.NUMBER, instead)
+    }
 
-    private fun an(network: Network) = "an ${name(network)}"
+    private fun other(network: Network) = if (network == Network.MTN) Network.AIRTEL else Network.MTN
+
+    private fun name(network: Network) = if (network == Network.MTN) "MTN" else "Airtel"
 
     private fun wallet(network: Network) = if (network == Network.MTN) "MTN MoMo" else "Airtel Money"
 
@@ -97,14 +99,35 @@ object PayText {
     fun missing(state: PayUiState): String? = when (state.missing) {
         Missing.SIM -> "Choose the SIM your MoMo is on"
         Missing.PAYEE -> when (state.kind) {
-            PayeeKind.NUMBER -> if (state.network == Network.AIRTEL) "Pick someone, or type their Airtel number" else "Pick someone, or type their number"
-            PayeeKind.SHOP -> "Pick a shop, or type its MoMoPay code"
+            PayeeKind.NUMBER -> "Pick someone, or type a number"
+            PayeeKind.SHOP -> "Pick a shop, or type its code"
             PayeeKind.BANK -> "Add your account first"
         }
-        Missing.DIGITS -> state.payee?.let { if (it.kind == PayeeKind.SHOP) "Type the MoMoPay code of ${it.name}" else "Type the number of ${it.name}" }
-        Missing.AMOUNT -> if (state.tooLarge) "MoMo sends at most ${money(MtnCodes.MOST)} at a time" else "Type how much"
+        Missing.DIGITS -> if (state.kind == PayeeKind.SHOP) "Type its MoMoPay code" else "Type their number"
+        Missing.AMOUNT -> if (state.tooLarge) "At most ${money(MtnCodes.MOST)} at a time" else "Type how much"
         null -> null
     }
+
+    /** Where a list of people or shops would be, when there is no one in it. */
+    fun nobody(nothingTyped: Boolean, route: PayRoute): String {
+        val shop = route == PayRoute.MOMO_PAY
+        return when {
+            !nothingTyped -> "No one like that yet. Type the whole ${if (shop) "code" else "number"}."
+            shop -> "Type the code a shop shows for MoMoPay. Shops you paid before show up here."
+            route == PayRoute.EKASH_NUMBER -> "Type a number that starts with 072 or 073, or pick someone from your contacts. People you paid on Airtel show up here."
+            else -> "Type a number, or pick someone from your contacts. People you paid before show up here."
+        }
+    }
+
+    /** What it will be filed under, as the lists will have it. */
+    fun filed(filed: Filed): String = when (filed.source) {
+        CategorySource.UNSORTED -> "What is it for?"
+        CategorySource.GUESS -> "${filed.category.name} (guess)"
+        else -> filed.category.name
+    }
+
+    /** Under who gets it, once that is settled: "0780 000 001 · MTN", "Code 052341", "•••• 123". */
+    fun goesTo(state: PayUiState, payee: KnownPayee): String = listOfNotNull(number(payee), state.network?.let(::name)).joinToString(" · ")
 
     fun button(state: PayUiState, amountMinor: Long?): String {
         val verb = if (state.kind == PayeeKind.BANK) "Move" else "Pay"

@@ -18,12 +18,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,8 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -65,6 +61,8 @@ import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingColumn
 import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.LocalHideAmounts
+import app.myfinance.ui.components.MainButton
+import app.myfinance.ui.components.PercentRuler
 import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.ShareBar
@@ -87,7 +85,6 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 import javax.inject.Inject
-import kotlin.math.roundToInt
 
 /** What the plan is made from: your spending history, the salary the alerts show, and this month's payments to make. */
 data class PlanBasis(
@@ -319,11 +316,7 @@ fun PlanContent(
                         modifier = Modifier.padding(horizontal = 4.dp),
                     )
                 }
-                Button(
-                    onClick = { if (state.hasBudgets) confirming = true else onUse() },
-                    enabled = plan.spendMinor > 0,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                ) { Text("Use this plan") }
+                MainButton("Use this plan", onClick = { if (state.hasBudgets) confirming = true else onUse() }, enabled = plan.spendMinor > 0)
                 Text(
                     "Your monthly budget becomes ${moneyText(plan.spendMinor, "RWF")}" +
                         (if (plan.lines.isNotEmpty()) ", and each category above with an amount gets it as a budget" else "") +
@@ -438,12 +431,14 @@ private fun SaveCard(state: PlanUiState, onSavePercent: (Int) -> Unit, onOpenInd
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Slider(
-            value = state.savePercent.toFloat(),
-            onValueChange = { onSavePercent((it / 5).roundToInt() * 5) },
-            valueRange = 0f..SalaryPlanner.MAX_SAVE_PERCENT.toFloat(),
-            steps = SalaryPlanner.MAX_SAVE_PERCENT / 5 - 1,
-            modifier = Modifier.semantics { contentDescription = "Share of the salary saved" },
+        Spacer(Modifier.height(10.dp))
+        PercentRuler(
+            state.savePercent,
+            onSavePercent,
+            0..SalaryPlanner.MAX_SAVE_PERCENT,
+            "Share of the salary saved",
+            step = 5,
+            gap = 30.dp,
         )
         Text(
             "20% is a common goal. Start lower if money is tight, and raise it as the plan settles. " +

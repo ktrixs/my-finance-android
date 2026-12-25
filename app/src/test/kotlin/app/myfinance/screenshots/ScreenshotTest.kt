@@ -120,12 +120,15 @@ import app.myfinance.ui.loans.LoansUiState
 import app.myfinance.ui.pay.PayContent
 import app.myfinance.ui.pay.PayData
 import app.myfinance.ui.pay.PayForm
+import app.myfinance.ui.pay.PayStep
 import app.myfinance.ui.pay.PayUi
 import app.myfinance.ui.pay.ReadyContent
 import app.myfinance.ui.pay.ReadyUi
 import app.myfinance.ui.pay.SimUsed
+import app.myfinance.ui.pay.SimsToPickFrom
 import app.myfinance.ui.pay.StartedContent
 import app.myfinance.ui.pay.StartedUi
+import app.myfinance.ui.pay.WHICH_SIM
 import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanContent
 import app.myfinance.ui.plan.PaymentDraft
@@ -214,6 +217,21 @@ class ScreenshotTest {
     @Test fun homeDark() = shoot("01-home-dark", dark = true) {
         HomeContent(homeState(), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
     }
+
+    /** One account in front: its card, and only what is its own under it. */
+    private fun homeOf(account: Wallet, name: String, dark: Boolean = false) = shoot(name, dark) {
+        HomeContent(homeState(), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30), bring = account)
+    }
+
+    @Test fun homeMomo() = homeOf(Wallet.MOMO, "01-home-momo")
+
+    @Test fun homeMomoDark() = homeOf(Wallet.MOMO, "01-home-momo-dark", dark = true)
+
+    @Test fun homeBankDark() = homeOf(Wallet.IM_BANK, "01-home-bank-dark", dark = true)
+
+    @Test fun homeBinance() = homeOf(Wallet.BINANCE, "01-home-binance")
+
+    @Test fun homeBinanceDark() = homeOf(Wallet.BINANCE, "01-home-binance-dark", dark = true)
 
     @Test @Config(qualifiers = TALL)
     fun homeFull() = shoot("01-home-full") { HomeContent(homeState(), momoAlertsOff = true, actions = HomeActions(), now = LocalTime.of(18, 30)) }
@@ -429,33 +447,35 @@ class ScreenshotTest {
         compose.onNodeWithText("Use this plan").performScrollTo().assertIsNotEnabled()
     }
 
-    /** The add-a-payment dialog's content, drawn on the dialog's colour (the dialog is a separate window). */
     /**
-     * The add-a-payment dialog's fields, drawn in place over the plan with a scrim: Robolectric
-     * can't capture a dialog window (and its text fields never settle there).
+     * What a dialog asks, drawn in place over its [page] with a scrim: Robolectric can't capture a dialog's window where a
+     * phone shows it (and its text fields never settle there).
      */
-    @Test fun addPaymentFields() = shoot("12-plan-add-payment") {
-        Box {
-            PlanContent(PlanStateBuilder.build(PlanBasis(emptyMap(), 0, null), "", 20, hasBudgets = false))
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)), contentAlignment = Alignment.Center) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(28.dp),
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                ) {
-                    Column(Modifier.padding(24.dp)) {
-                        Text("Add a payment to make", style = MaterialTheme.typography.headlineSmall)
-                        Spacer(Modifier.height(16.dp))
-                        PaymentFields(PaymentDraft("School fees", "450000", monthly = false), onChange = {})
-                        Spacer(Modifier.height(24.dp))
-                        Row(Modifier.align(Alignment.End)) {
-                            TextButton(onClick = {}) { Text("Cancel") }
-                            TextButton(onClick = {}) { Text("Add") }
-                        }
-                    }
+    @Composable
+    private fun Asking(title: String, vararg buttons: String, page: @Composable () -> Unit, content: @Composable () -> Unit) = Box {
+        page()
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)), contentAlignment = Alignment.Center) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(28.dp),
+                modifier = Modifier.padding(horizontal = 24.dp),
+            ) {
+                Column(Modifier.padding(24.dp)) {
+                    Text(title, style = MaterialTheme.typography.headlineSmall)
+                    Spacer(Modifier.height(16.dp))
+                    content()
+                    Spacer(Modifier.height(24.dp))
+                    Row(Modifier.align(Alignment.End)) { buttons.forEach { TextButton(onClick = {}) { Text(it) } } }
                 }
             }
         }
+    }
+
+    @Test fun addPaymentFields() = shoot("12-plan-add-payment") {
+        Asking(
+            "Add a payment to make", "Cancel", "Add",
+            page = { PlanContent(PlanStateBuilder.build(PlanBasis(emptyMap(), 0, null), "", 20, hasBudgets = false)) },
+        ) { PaymentFields(PaymentDraft("School fees", "450000", monthly = false), onChange = {}) }
     }
 
     @Test @Config(qualifiers = TALL)
@@ -799,13 +819,23 @@ class ScreenshotTest {
     private fun Paying(form: PayForm, payData: PayData = data.payData(), sim: Sim = Sim.FINE, momoSim: MomoSim = MomoSim()) =
         PayContent(form, PayUi.build(form, payData, payAt, momoSim), sim = sim, today = data.today, zone = data.offset)
 
+    /** The first page: who gets it. */
     @Test fun pay() = shoot("16-pay") { Paying(PayForm()) }
 
     @Test fun payDark() = shoot("16-pay-dark", dark = true) { Paying(PayForm()) }
 
+    /** Back on it with someone chosen, who is on top of the others now. */
+    @Test fun payChosen() = shoot("16-pay-chosen") { Paying(PayForm(picked = aline(), amountText = "5000", step = PayStep.WHO)) }
+
+    /** The second page: how much. */
+    @Test fun payHowMuchDark() = shoot("16-pay-how-much-dark", dark = true) { Paying(PayForm(picked = aline())) }
+
     @Test fun paySomeone() = shoot("16-pay-someone") { Paying(PayForm(picked = aline(), amountText = "5000")) }
 
     @Test fun paySomeoneDark() = shoot("16-pay-someone-dark", dark = true) { Paying(PayForm(picked = aline(), amountText = "5000")) }
+
+    /** More than there is on MoMo, and the overdraft with it. */
+    @Test fun payTooMuch() = shoot("16-pay-too-much") { Paying(PayForm(picked = aline(), amountText = "2500000")) }
 
     private val onAirtel by lazy { data.payData(ledger = data.airtelLedger) }
 
@@ -818,18 +848,22 @@ class ScreenshotTest {
 
     @Test fun payAirtelNumberNeeded() = shoot("16-pay-airtel-number-needed-dark", dark = true) {
         val sandrine = onAirtel.people.first { it.momoName == "SANDRINE UWERA" }
-        Paying(PayForm(picked = sandrine, digits = "0730000004", amountText = "15000"), onAirtel, momoSim = knownSim)
+        Paying(PayForm(picked = sandrine, digits = "0730000004", amountText = "15000", step = PayStep.WHO), onAirtel, momoSim = knownSim)
     }
 
     /** A number typed in full, on Airtel, that the app has never paid; on a phone with another operator's SIM. */
-    @Test fun payNewAirtelNumber() = shoot("16-pay-airtel-new") { Paying(PayForm(query = "0730000003", amountText = "20000"), sim = Sim.OTHER) }
+    private val newOnAirtel = PayForm(query = "0730000003", amountText = "20000")
+
+    @Test fun payNewAirtelNumber() = shoot("16-pay-airtel-new") { Paying(newOnAirtel, sim = Sim.OTHER) }
+
+    @Test fun payNewAirtelNumberHowMuch() = shoot("16-pay-airtel-new-how-much") { Paying(newOnAirtel.copy(step = PayStep.HOW_MUCH), sim = Sim.OTHER) }
 
     /** What you chose goes against how the number starts. */
     @Test fun payMovedNumber() = shoot("16-pay-airtel-moved") {
         Paying(PayForm(query = "0780000003", amountText = "20000").to(PayRoute.EKASH_NUMBER))
     }
 
-    /** Someone paid before whose number MoMo hides, while it is typed; and more than there is on MoMo. */
+    /** Someone paid before whose number MoMo hides, while it is typed. */
     @Test fun payNumberNeeded() = shoot("16-pay-number-needed") {
         val landlord = data.payData().people.first { it.momoName == "ERIC HABIMANA" }
         Paying(PayForm(picked = landlord, digits = "07800", amountText = "250000"))
@@ -841,12 +875,16 @@ class ScreenshotTest {
         Paying(PayForm(picked = shortened, amountText = "7000"))
     }
 
+    @Test fun payShops() = shoot("16-pay-shops-dark", dark = true) { Paying(PayForm(PayeeKind.SHOP)) }
+
     @Test fun payShop() = shoot("16-pay-shop") {
         val shop = data.payData().shops.first { it.digits == "052341" }
         Paying(PayForm(PayeeKind.SHOP, picked = shop, amountText = "18400"))
     }
 
     @Test fun payMyBank() = shoot("16-pay-bank") { Paying(PayForm(PayeeKind.BANK, amountText = "50000")) }
+
+    @Test fun payMyAccounts() = shoot("16-pay-accounts-dark", dark = true) { Paying(PayForm(PayeeKind.BANK, amountText = "50000", step = PayStep.WHO)) }
 
     @Test fun payFromOneOfTwoSims() = shoot("16-pay-two-sims") { Paying(PayForm(picked = aline(), amountText = "5000"), momoSim = knownSim) }
 
@@ -858,11 +896,8 @@ class ScreenshotTest {
 
     @Test fun payWhichSimDark() = shoot("16-pay-which-sim-dark", dark = true) { Paying(PayForm(), momoSim = MomoSim.among(sims, null, null)) }
 
-    @Test fun payChangingSim() {
-        still("16-pay-change-sim") { Paying(PayForm(), momoSim = knownSim) }
-        compose.onNodeWithText("Change").performClick()
-        compose.onNodeWithText("MoMo's messages come in here").assertIsDisplayed()
-        save("16-pay-change-sim", picture())
+    @Test fun payChangingSim() = shoot("16-pay-change-sim") {
+        Asking(WHICH_SIM, "Close", page = { Paying(PayForm(picked = aline(), amountText = "5000"), momoSim = knownSim) }) { SimsToPickFrom(knownSim, {}) }
     }
 
     @Test fun payMyBankFirst() = shoot("16-pay-bank-first") { Paying(PayForm(PayeeKind.BANK), data.payData(saved = emptyList())) }

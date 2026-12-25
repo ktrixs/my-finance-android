@@ -50,6 +50,23 @@ for it.
 - The lists show every payment as it was: a bet is money out, a payout money in.
 - The page says what it came to, and sets a limit when asked. It never proposes one (`BudgetMath.suggestFor`).
 
+## How it looks and moves
+
+A few rules hold on every page, so that new ones fit in (`ui/motion`, `ui/components`):
+
+- **One gesture moves everything that belongs to it.** Home is a deck of cards, one for all the money and one for each
+  account (`HomeDeck`). A swipe turns the card. What is under it goes with the finger, and that account's comes in.
+- **What you tap becomes the next page.** A page grows out of the row, button or card that was touched, and folds back into
+  it (`Opening`). `Modifier.opensNext` marks the part it grows out of.
+- **Things change where you can see it.** While a page lies over Home, Home keeps what it showed (`collectWhenSeen`). So a
+  payment comes off the balance and lands in the list once you are back.
+- **One large button says what comes next** (`MainButton`): grey while something is missing, in words that name it.
+- **Figures follow the hand.** The app has its own number keys (`KeyPad`), typed digits come into their places
+  (`TypedNumber`), and a percentage is dragged on a ruler (`PercentRuler`) while everything that depends on it moves along.
+
+All of it stands still where Android's animations are off, a screen reader hears figures as words, and pages must hold at
+the largest text size and on a phone on its side.
+
 ## Paying from the app
 
 The app doesn't pay. It dials MTN's own `*182#` code for the payment, with who gets it and how much already filled in.
@@ -62,7 +79,8 @@ MTN shows the name and asks for the PIN, in a window the app can't see into.
 | Your own bank account, by eKash | `*182*1*2*ACCOUNT*AMOUNT#` | `*182*1*2#` |
 | A shop, by MoMoPay | `*182*8*1*CODE*AMOUNT#` | `*182*8*1*CODE#` |
 
-Home, the Pay page and the app's icon have a button for each of these four. A number typed under the wrong network moves
+Paying is two pages: who gets it, then how much, with the fee and what is left next to the amount as it is typed. Home, the
+first of those pages and the app's icon have a button for each of these four. A number typed under the wrong network moves
 to its own by how it starts (078 and 079 are MTN's, 072 and 073 Airtel's), unless an earlier payment to it, or the person
 paying, says otherwise (`PayUi`).
 

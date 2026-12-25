@@ -4,22 +4,22 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
@@ -31,6 +31,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.myfinance.ui.motion.LastTouched
+import app.myfinance.ui.motion.LocalCovered
 import app.myfinance.ui.motion.LocalLastTouched
 import app.myfinance.ui.motion.OpeningScreen
 import app.myfinance.ui.motion.Openings
@@ -105,23 +106,34 @@ internal fun Shell(
 ) {
     val openings = remember(touched) { Openings(touched) }
     val tabs = remember { TabsShowing() }
+    val covered = remember(tabs) { derivedStateOf { tabs.covered > 0f } }
     val again = remember { MutableSharedFlow<Tab>(extraBufferCapacity = 1) }
     val focus = LocalFocusManager.current
     CompositionLocalProvider(LocalLastTouched provides touched, LocalTabAgain provides again) {
         Box(Modifier.fillMaxSize().notesTouches(touched)) {
-            Scaffold(
-                modifier = Modifier.placedWhile { tabs.open != null }.stepsBack { tabs.covered },
-                contentWindowInsets = WindowInsets(0),
-                containerColor = MaterialTheme.colorScheme.background,
-                bottomBar = {
-                    TabBar(tab, onSelect = {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .placedWhile { tabs.open != null }
+                    .stepsBack { tabs.covered }
+                    .background(MaterialTheme.colorScheme.background),
+            ) {
+                CompositionLocalProvider(
+                    LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                    LocalCovered provides covered,
+                    LocalBarRoom provides barRoom(),
+                ) {
+                    TabPages(tab, made, page = page)
+                }
+                TabBar(
+                    tab,
+                    onSelect = {
                         // A tab you leave stays put together, so its search box must let go of the keyboard.
                         focus.clearFocus()
                         if (it == tab) again.tryEmit(it) else onTab(it)
-                    })
-                },
-            ) { padding ->
-                TabPages(tab, made, Modifier.padding(padding).consumeWindowInsets(padding), page)
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
             }
             // Back from another tab goes Home first. A screen over the tabs has its own back, which comes before this.
             BackHandler(enabled = tab != Tab.HOME) { onTab(Tab.HOME) }

@@ -1,6 +1,7 @@
 package app.myfinance.ui.activity
 
 import app.myfinance.insights.UsdtRates
+import app.myfinance.parser.Wallet
 import app.myfinance.screenshots.SampleData
 import app.myfinance.ui.components.TxItem
 import org.junit.Assert.assertEquals
@@ -58,6 +59,16 @@ class ActivityStateTest {
         val without = ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today)
         fun ActivityUiState.spentOn19() = days.first { it.date.dayOfMonth == 19 && it.date.monthValue == 12 }.spentMinor
         assertEquals(without.spentOn19() + 10_000, withRest.spentOn19())
+    }
+
+    @Test
+    fun `an account asked for from Home is the one the list opens on`() {
+        assertEquals(WalletFilter.ALL, WalletFilter.of(null))
+        assertEquals(WalletFilter.MOMO, WalletFilter.of(Wallet.MOMO))
+        assertEquals("the overdraft is MoMo's", WalletFilter.MOMO, WalletFilter.of(Wallet.MOMO_ADVANCE))
+        assertEquals(WalletFilter.IM_BANK, WalletFilter.of(Wallet.IM_BANK))
+        assertEquals(WalletFilter.MOKASH, WalletFilter.of(Wallet.MOKASH))
+        assertEquals(WalletFilter.BINANCE, WalletFilter.of(Wallet.BINANCE))
     }
 
     @Test

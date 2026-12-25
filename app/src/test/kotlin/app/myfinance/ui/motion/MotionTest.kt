@@ -13,7 +13,7 @@ class OpeningTest {
     private val window = Size(720f, 1560f)
     private val card = Origin(Rect(32f, 300f, 688f, 560f), corner = 48f)
 
-    private fun at(open: Float) = Opening.at(card, window, open, screenCorner = 56f)
+    private fun at(open: Float, pictured: Boolean = false) = Opening.at(card, window, open, screenCorner = 56f, pictured)
 
     @Test
     fun `it starts out exactly over what was tapped`() {
@@ -52,6 +52,18 @@ class OpeningTest {
             val open = step / 100f
             if (at(open).alpha < 1f) assertEquals("at $open", 0f, Opening.wordsAt(open), 0f)
         }
+    }
+
+    @Test
+    fun `with a picture of the card on it, it is the card itself that grows`() {
+        assertEquals(at(0f).copy(alpha = 1f), at(0f, pictured = true))
+        assertEquals(1f, Opening.pictureAt(0f), 0f)
+        for (step in 0..100) {
+            val open = step / 100f
+            assertEquals("nothing underneath shows through at $open", 1f, at(open, pictured = true).alpha, 0f)
+            assertTrue("the picture or the page can be seen at $open", Opening.pictureAt(open) + Opening.wordsAt(open) > 0.5f)
+        }
+        assertEquals("gone long before the page is there", 0f, Opening.pictureAt(0.5f), 0f)
     }
 }
 
@@ -103,6 +115,31 @@ class RollingTest {
             val halfWay = List(count) { Wheels.turnOf(it, count, 0.5f) }
             assertEquals(halfWay.sorted(), halfWay)
         }
+    }
+}
+
+/** An amount while it is typed: which of its characters stay, and which come and go. */
+class TypingTest {
+    private fun digits(vararg places: Int) = places.map { Mark.Digit(it) }.toSet<Mark>()
+
+    @Test
+    fun `every character has its own mark, and nothing typed yet is a nought`() {
+        assertEquals(listOf(Mark.Nought, Mark.Suffix), Mark.of(""))
+        assertEquals(listOf(Mark.Digit(0), Mark.Comma(1), Mark.Digit(1), Mark.Digit(2), Mark.Digit(3), Mark.Suffix), Mark.of("1,250"))
+    }
+
+    @Test
+    fun `the digits you typed stay the same ones, while the comma finds a new place`() {
+        assertEquals(digits(0, 1, 2, 3) + Mark.Suffix, Mark.staying("1,250", "12,500"))
+        assertEquals("taken back", digits(0, 1, 2, 3) + Mark.Suffix, Mark.staying("12,500", "1,250"))
+        assertEquals("a comma that fits both", digits(0, 1, 2, 3, 4, 5) + Mark.Comma(3) + Mark.Suffix, Mark.staying("125,000", "125,000,000").minus(Mark.Comma(6)))
+    }
+
+    @Test
+    fun `another amount altogether comes as a whole`() {
+        assertEquals(setOf<Mark>(Mark.Suffix), Mark.staying("1,250", "5,000"))
+        assertEquals(setOf<Mark>(Mark.Suffix), Mark.staying("", "5"))
+        assertEquals(setOf<Mark>(Mark.Suffix), Mark.staying("5", ""))
     }
 }
 

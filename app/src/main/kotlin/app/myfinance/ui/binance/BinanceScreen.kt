@@ -489,12 +489,10 @@ private fun ConnectCard(onConnect: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** The balance in USDT, what it is worth in RWF, and how fresh it is, on Binance's dark gold. */
+/** The balance in USDT, what it is worth in RWF, and how fresh it is, in the colours of Binance's card on Home. */
 @Composable
 private fun BinanceHero(state: BinanceUiState, onUpdateBalance: () -> Unit, modifier: Modifier = Modifier) {
-    val dark = AppTheme.colors.dark
-    val start = if (dark) Color(0xFF2B2108) else Color(0xFF3A2C05)
-    val end = if (dark) Color(0xFF4A3608) else Color(0xFF6B4E06)
+    val (start, end) = AppTheme.colors.binanceCard
     val muted = Color.White.copy(alpha = 0.74f)
     Column(
         modifier

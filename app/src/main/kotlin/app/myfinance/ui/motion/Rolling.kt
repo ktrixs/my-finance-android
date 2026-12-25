@@ -46,7 +46,8 @@ import kotlin.math.floor
  * A number whose digits turn like the wheels of a counter when it changes, and count up from nought the first
  * time it is on screen. [suffix] (the currency), if any, follows it in [suffixStyle]. At rest it is ordinary
  * text, each letter where a Text would put it. One that is set against the right side of its place is [atEnd], so
- * that it gets longer and shorter on the left.
+ * that it gets longer and shorter on the left. One that doesn't [counts] up is simply there the first time. A
+ * [quick] one keeps up with what is typed.
  *
  * A [number] without digits stands for a hidden one: the digits are gone at once, and count up again when it is shown.
  */
@@ -60,13 +61,15 @@ fun RollingNumber(
     description: String,
     modifier: Modifier = Modifier,
     atEnd: Boolean = false,
+    counts: Boolean = true,
+    quick: Boolean = false,
 ) {
     val still = LocalInspectionMode.current
     val onScreen = LocalOnScreen.current
     val measurer = rememberTextMeasurer(cacheSize = 24)
     val face = remember(measurer, style, suffixStyle, suffix) { Face(measurer, style, suffixStyle, suffix) }
     val seen = rememberSeen()
-    val shown = remember { Shown(seen.yet) }
+    val shown = remember { Shown(seen.yet || !counts) }
     val from = remember(number) { shown.changeTo(number) }
     // A new one for each number, so it is at the start of its turn from the very first frame.
     val turn = remember(number) { Animatable(if (still) 1f else 0f) }
@@ -74,7 +77,8 @@ fun RollingNumber(
         if (still) return@LaunchedEffect
         snapshotFlow { onScreen.value }.first { it }
         seen.yet = true
-        if (from != number) turn.animateTo(1f, tween(if (number.isHidden()) HIDE_MS else TURN_MS, easing = LinearEasing))
+        val ms = if (number.isHidden()) HIDE_MS else if (quick) QUICK_MS else TURN_MS
+        if (from != number) turn.animateTo(1f, tween(ms, easing = LinearEasing))
     }
     val before = remember(face, from) { face.layOut(from) }
     val after = remember(face, number) { face.layOut(number) }
@@ -270,4 +274,5 @@ internal object Wheels {
 }
 
 private const val TURN_MS = 1_000
+private const val QUICK_MS = 360
 private const val HIDE_MS = 200

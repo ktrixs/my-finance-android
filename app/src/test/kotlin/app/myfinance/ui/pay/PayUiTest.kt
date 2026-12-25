@@ -125,8 +125,8 @@ class PayUiTest {
         assertEquals("searching", 8 to 292, shown(PayForm(query = "silas")))
         assertEquals("the one meant", 1 to 0, shown(PayForm(query = "silas pbc")))
         val asked = PayForm(showing = PayUi.FEW + PayUi.MORE)
-        assertEquals(25 to 275, shown(asked))
-        assertEquals(25 to 275, shown(asked.copy(query = "silas")))
+        assertEquals(28 to 272, shown(asked))
+        assertEquals(28 to 272, shown(asked.copy(query = "silas")))
     }
 
     @Test
@@ -246,7 +246,56 @@ class PayUiTest {
         assertEquals("never an Airtel number in MTN's own code", PayRoute.EKASH_NUMBER, build(moved, grace).payment?.route)
     }
 
+    // One page after the other
+
+    @Test
+    fun `asks how much once it is clear who gets it, and not before you say that a number is right`() {
+        val data = data(sent("Silas S.", 5_000), saved = listOf(aline, account))
+        fun page(form: PayForm) = build(form, data).step
+        assertEquals(PayStep.WHO, page(PayForm()))
+        assertEquals("one digit may still be wrong", PayStep.WHO, page(PayForm(query = "0780000001")))
+        assertEquals(PayStep.HOW_MUCH, page(PayForm(query = "0780000001", step = PayStep.HOW_MUCH)))
+        assertEquals("not a whole number yet", PayStep.WHO, page(PayForm(query = "078", step = PayStep.HOW_MUCH)))
+        val (sister, silas) = data.people.partition { it.digits != null }.let { it.first.single() to it.second.single() }
+        assertEquals("a tap says it all", PayStep.HOW_MUCH, page(PayForm(query = "sis").withPayee(sister)))
+        assertEquals("their number is missing", PayStep.WHO, page(PayForm(query = "sil").withPayee(silas)))
+        assertEquals(PayStep.WHO, page(PayForm().withPayee(silas).copy(digits = "0780000003")))
+        assertEquals("your one account needs no choosing", PayStep.HOW_MUCH, page(PayForm(PayeeKind.BANK)))
+        assertEquals("unless you came to choose", PayStep.WHO, page(PayForm().to(PayRoute.EKASH_ACCOUNT)))
+    }
+
+    @Test
+    fun `going back to who gets it keeps how much`() {
+        val form = PayForm(query = "0780000001", step = PayStep.HOW_MUCH).typing("5000")
+        assertEquals(PayStep.WHO to "5000", form.looking("ali").let { it.step to it.amountText })
+        assertEquals("5000", form.withoutPayee().amountText)
+        val sister = data(saved = listOf(aline)).people.single()
+        val other = form.withPayee(sister).looking("grace")
+        assertEquals("looking for someone else lets go of the one before", listOf(null, "grace", "5000"), listOf(other.picked, other.query, other.amountText))
+    }
+
+    @Test
+    fun `lists the others under the one you chose`() {
+        val data = data(sent("GRACE INGABIRE", 5_000), saved = listOf(aline))
+        val sister = data.people.first { it.digits != null }
+        assertEquals(listOf("Grace Ingabire"), build(PayForm().withPayee(sister), data).choices.map { it.name })
+        assertEquals("only their number is missing", emptyList<String>(), build(PayForm().withPayee(data.people.last()), data).choices.map { it.name })
+    }
+
     // How much
+
+    @Test
+    fun `an amount grows and shrinks by the keys, and never beyond what fits`() {
+        fun PayForm.press(vararg keys: String) = keys.fold(this) { form, key -> if (key == "<") form.takingBack() else form.typing(key) }.amountText
+        val empty = PayForm()
+        assertEquals("12500", empty.press("1", "2", "5", "0", "0"))
+        assertEquals("a first nought says nothing", "5", empty.press("0", "000", "5"))
+        assertEquals("5000", empty.press("5", "000"))
+        assertEquals("12", empty.press("1", "2", "5", "<"))
+        assertEquals("", empty.press("1", "<", "<"))
+        assertEquals("three noughts go in whole or not at all", "1234560", empty.press("123456", "000", "0"))
+        assertEquals("99999999", empty.press("99999999", "9"))
+    }
 
     @Test
     fun `takes an amount however it is typed, up to what MoMo sends`() {
@@ -441,10 +490,10 @@ class PayUiTest {
     @Test
     fun `another kind of payee keeps how much, another network also who`() {
         val form = airtel.copy(query = "0780000001", amountText = "5000", note = "Lunch", categoryKey = Categories.GIFTS.key)
-        val shop = PayForm(PayeeKind.SHOP, amountText = "5000", note = "Lunch")
+        val shop = PayForm(PayeeKind.SHOP, amountText = "5000", note = "Lunch", step = PayStep.WHO)
         assertEquals(shop, form.to(PayRoute.MOMO_PAY))
         assertEquals(shop, shop.to(PayRoute.MOMO_PAY))
-        assertEquals(airtel.copy(amountText = "5000", note = "Lunch"), shop.to(PayRoute.EKASH_NUMBER))
+        assertEquals(airtel.copy(amountText = "5000", note = "Lunch", step = PayStep.WHO), shop.to(PayRoute.EKASH_NUMBER))
         val mtn = form.to(PayRoute.MOMO_NUMBER)
         assertEquals(form.copy(network = Network.MTN, networkFor = "078"), mtn)
         assertEquals(form.copy(networkFor = "078"), mtn.to(PayRoute.EKASH_NUMBER))

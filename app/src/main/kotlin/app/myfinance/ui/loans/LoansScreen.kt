@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -26,7 +27,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +69,7 @@ import app.myfinance.ui.components.MiniStat
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SectionHeader
 import app.myfinance.ui.components.moneyText
+import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.theme.AppTheme
@@ -235,7 +236,8 @@ fun LoansContent(
     /** Pays someone you owe from MoMo, given the loan's key. */
     onPayBack: (String) -> Unit = {},
 ) {
-    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
+    val list = rememberLazyListState()
+    val scroll = rememberBarOver(list)
     var expanded by rememberSaveable { mutableStateOf(expandedKeys.toList()) }
     var settling by remember { mutableStateOf<LoanPersonUi?>(null) }
     var addingPerson by remember { mutableStateOf(false) }
@@ -250,6 +252,7 @@ fun LoansContent(
     ) { padding ->
         ArrivingList(
             ready = !state.loading,
+            list = list,
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
         ) {
             if (state.loading) return@ArrivingList

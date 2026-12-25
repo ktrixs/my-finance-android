@@ -3,11 +3,13 @@ package app.myfinance.ui.motion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -46,4 +48,18 @@ fun Modifier.shines(once: Boolean): Modifier {
             ),
         )
     }
+}
+
+/** Tinted for a moment and then plain again: something that has just come in, for you to find it by. */
+@Composable
+fun Modifier.lightsUp(news: Boolean): Modifier {
+    if (!news || LocalInspectionMode.current) return this
+    val onScreen = LocalOnScreen.current
+    val color = MaterialTheme.colorScheme.primary
+    val light = remember { Animatable(1f) }
+    LaunchedEffect(light) {
+        snapshotFlow { onScreen.value }.first { it }
+        light.animateTo(0f, tween(1_600, delayMillis = 1_000))
+    }
+    return this then Modifier.drawBehind { if (light.value > 0f) drawRect(color, alpha = 0.16f * light.value) }
 }

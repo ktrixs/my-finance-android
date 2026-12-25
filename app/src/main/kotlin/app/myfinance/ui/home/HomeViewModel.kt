@@ -7,12 +7,15 @@ import app.myfinance.data.BinanceRepository
 import app.myfinance.data.LedgerRepository
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.parser.Wallet
 import app.myfinance.sms.SmsFeature
 import app.myfinance.ui.plan.MaybePaid
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -44,6 +47,15 @@ class HomeViewModel @Inject constructor(
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+
+    private val _bring = MutableStateFlow<Wallet?>(null)
+
+    /** The account whose card should come to the front of the deck, until it has. */
+    val bring: StateFlow<Wallet?> = _bring.asStateFlow()
+
+    fun bringForward(account: Wallet?) {
+        _bring.value = account
+    }
 
     /** Sets the day the next salary comes; null goes back to the day of the last one. */
     fun setPayday(date: LocalDate?) {

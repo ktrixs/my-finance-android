@@ -8,18 +8,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import app.myfinance.data.TestLedger
 import app.myfinance.data.db.PaymentStatus
 import app.myfinance.ingest.IngestSummary
@@ -38,6 +47,8 @@ import app.myfinance.ui.theme.MyFinanceTheme
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -106,17 +117,28 @@ class PayScreenTest {
     private var closed = 0
     private var transaction: Long? = null
 
-    @After
-    fun close() = app.close()
-
     private var viewModel by mutableStateOf<PayViewModel?>(null)
+
+    /** What each opened page still reads. */
+    private val reading = mutableListOf<Job>()
+
+    /** As when the page is closed for good: it reads nothing any more by the time the database goes. */
+    @After
+    fun close() {
+        reading.forEach { it.cancel() }
+        compose.waitUntil(WAIT_MS) {
+            compose.waitForIdle()
+            reading.all { it.isCompleted }
+        }
+        app.close()
+    }
 
     /** Opens the pay screen, once more if it was open before. */
     private fun show(vararg arguments: Pair<String, Any?>) {
         val first = viewModel == null
         viewModel = PayViewModel(
             SavedStateHandle(mapOf(*arguments)), analytics, app.ledger, app.binance, app.payments, settings, phone, sms,
-        )
+        ).also { reading += it.viewModelScope.coroutineContext.job }
         if (first) {
             compose.setContent {
                 key(viewModel) {
@@ -124,8 +146,10 @@ class PayScreenTest {
                 }
             }
         }
-        waitFor("How much, in RWF", description = true)
+        compose.waitUntil(WAIT_MS) { onTheFirstPage() || isThere(hasContentDescription("Choose someone else")) }
     }
+
+    private fun onTheFirstPage() = isThere(hasText("My bank"))
 
     /** As someone who allowed calls and paid by MTN's menu before: nothing is left to explain. */
     private fun knowsTheWay() {
@@ -144,13 +168,18 @@ class PayScreenTest {
 
     private fun fillIn(route: PayRoute, digits: String, amount: String) {
         show("kind" to route.name)
-        val field = when (route) {
-            PayRoute.MOMO_PAY -> "MoMoPay code or name"
-            PayRoute.EKASH_NUMBER -> "Airtel number or name"
-            else -> "MTN number or name"
-        }
-        type(field, digits)
+        type(if (route == PayRoute.MOMO_PAY) "Code or name" else "Number or name", digits)
+        goOn()
         typeAmount(amount)
+    }
+
+    /** The network or kind of payee chosen along the top. */
+    private fun waitForTab(name: String) = compose.waitUntil(WAIT_MS) { isThere(hasText(name) and isSelected()) }
+
+    /** From who gets it to how much. */
+    private fun goOn() {
+        tap("Next: how much")
+        compose.waitUntil(WAIT_MS) { !onTheFirstPage() && isThere(hasContentDescription("How much", substring = true)) }
     }
 
     private fun sent(amount: Int) = receive {
@@ -159,21 +188,18 @@ class PayScreenTest {
 
     private fun way(route: PayRoute) = runBlocking { settings.current() }.codeWay(route)
 
-    private fun waitFor(text: String, description: Boolean = false) = compose.waitUntil(WAIT_MS) {
-        if (description) {
-            runCatching { compose.onNodeWithContentDescription(text).assertExists() }.isSuccess
-        } else {
-            compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
+    private fun isThere(what: SemanticsMatcher) = compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty()
+
+    private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { isThere(hasText(text)) }
 
     private fun type(field: String, text: String) = compose.onNode(hasText(field)).performTextInput(text)
 
-    private fun typeAmount(text: String) = compose.onNodeWithContentDescription("How much, in RWF").performScrollTo().performTextInput(text)
+    /** On the app's own number keys. */
+    private fun typeAmount(digits: String) = digits.forEach { compose.onNodeWithText("$it").performClick() }
 
-    /** Taps the button once the screen has caught up with what was typed. */
-    private fun tapPay(button: String) {
-        compose.waitUntil(WAIT_MS) { runCatching { compose.onNodeWithText(button).assertIsEnabled() }.isSuccess }
+    /** Taps the button at the bottom once the screen has caught up with what was typed. */
+    private fun tap(button: String) {
+        compose.waitUntil(WAIT_MS) { isThere(hasText(button) and isEnabled()) }
         compose.onNodeWithText(button).performClick()
     }
 
@@ -189,13 +215,16 @@ class PayScreenTest {
     @Test
     fun `a first payment to a new number, from what to do in MTN's window to MoMo's message`() {
         show("kind" to "MOMO_NUMBER")
-        compose.onNodeWithText("Pick someone, or type their number").assertIsDisplayed()
+        waitFor("Pick someone, or type a number")
+        compose.onNodeWithText("Pick someone, or type a number").assertIsDisplayed().assertIsNotEnabled()
 
-        type("MTN number or name", "0780000001")
-        typeAmount("5000")
+        type("Number or name", "0780000001")
+        goOn()
         waitFor("First time: check the name MTN shows before you type your PIN.")
+        compose.onNodeWithText("Type how much").assertIsDisplayed().assertIsNotEnabled()
+        typeAmount("5000")
         compose.onNodeWithText("Next, MTN asks for your PIN. This app never sees it.").assertIsDisplayed()
-        tapPay("Pay 5,000 RWF")
+        tap("Pay 5,000 RWF")
 
         waitFor("What to do in MTN's window")
         compose.onNodeWithText("Type your MoMo PIN there").assertIsDisplayed()
@@ -206,7 +235,7 @@ class PayScreenTest {
         assertEquals("nothing opens before you say so", emptyList<String>(), phone.codes)
         assertEquals("and nothing is waited for", null, runBlocking { db.startedPayments().byId(1) })
 
-        tapPay("Pay 5,000 RWF")
+        tap("Pay 5,000 RWF")
         waitFor("What to do in MTN's window")
         compose.onNodeWithText("Open MTN's window").performClick()
         val asked = shadowOf(compose.activity).lastRequestedPermission
@@ -236,11 +265,11 @@ class PayScreenTest {
         phone.callsAllowed = true
         fillIn(PayRoute.MOMO_NUMBER, "0780000001", "1000")
         repeat(2) {
-            tapPay("Pay 1,000 RWF")
+            tap("Pay 1,000 RWF")
             waitFor("Finish in MTN's window")
             compose.onNodeWithText("I didn't pay").performClick()
         }
-        tapPay("Pay 1,000 RWF")
+        tap("Pay 1,000 RWF")
         waitFor("Open the code again")
         compose.onNodeWithText("Open the code again").performClick()
         waitForCodes(4)
@@ -250,27 +279,59 @@ class PayScreenTest {
 
     @Test
     fun `an amount can be tapped and then typed on`() {
-        show("kind" to "MOMO_NUMBER")
-        type("MTN number or name", "0780000001")
-        waitFor("5,000")
-        compose.onNodeWithText("5,000").performScrollTo().performClick()
+        fillIn(PayRoute.MOMO_NUMBER, "0780000001", "")
+        compose.onNodeWithText("5,000").performClick()
         waitFor("Pay 5,000 RWF")
         typeAmount("0")
         waitFor("Pay 50,000 RWF")
+        compose.onNodeWithContentDescription("Three noughts").performClick()
+        waitFor("At most 10,000,000 RWF at a time")
+        compose.onNodeWithContentDescription("How much: 50,000,000 RWF").assertExists()
+
+        repeat(4) { compose.onNodeWithContentDescription("Delete last digit").performClick() }
+        waitFor("Pay 5,000 RWF")
+        compose.onNodeWithContentDescription("Delete last digit").performTouchInput { longClick() }
+        waitFor("Type how much")
+        compose.onNodeWithContentDescription("How much, in RWF").assertExists()
+    }
+
+    /** What a mistake costs: one step back, and the amount is still there. */
+    @Test
+    fun `back from how much is back to who, and the amount waits for whoever it is`() {
+        knowsTheWay()
+        fillIn(PayRoute.MOMO_NUMBER, "0780000001", "5000")
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Next: how much")
+        compose.onNode(hasText("Number or name")).assertTextContains("0780000001")
+        assertEquals("still open", 0, closed)
+        compose.onNode(hasText("Number or name")).performTextReplacement("0780000002")
+        waitFor("0780 000 002")
+        goOn()
+        waitFor("Pay 5,000 RWF")
+
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        waitFor("Next: how much")
+        assertEquals("the phone's own back does the same", 0, closed)
+        compose.onNodeWithContentDescription("Back").performClick()
+        assertEquals("from the first page it closes", 1, closed)
     }
 
     @Test
     fun `not paying goes back to what you filled in`() {
         knowsTheWay()
-        fillIn(PayRoute.MOMO_NUMBER, "0730000001", "20000")
-        waitFor("Airtel number or name")
-        tapPay("Pay 20,000 RWF")
+        show("kind" to "MOMO_NUMBER")
+        type("Number or name", "0730000001")
+        waitFor("This number starts like an Airtel number, so it goes by eKash.")
+        waitForTab("Airtel")
+        goOn()
+        typeAmount("20000")
+        tap("Pay 20,000 RWF")
         waitFor("Finish in MTN's window")
         assertEquals("to Airtel by eKash", listOf("*182*1*2*0730000001*20000#"), phone.codes)
 
         compose.onNodeWithText("I didn't pay").performClick()
         waitFor("Pay 20,000 RWF")
-        compose.onNodeWithText("0730000001").assertExists()
+        compose.onNodeWithText("0730 000 001").assertExists()
         compose.onNodeWithText("Pay 20,000 RWF").assertIsEnabled()
         assertEquals(PaymentStatus.DROPPED, runBlocking { db.startedPayments().byId(1) }!!.status)
     }
@@ -280,11 +341,11 @@ class PayScreenTest {
         knowsTheWay()
         show("kind" to "EKASH_NUMBER")
         waitFor("By eKash, from your MoMo to their Airtel Money.")
-        compose.onNodeWithText("Pick someone, or type their Airtel number").assertIsDisplayed()
+        waitFor("Pick someone, or type a number")
         fillIn(PayRoute.EKASH_NUMBER, "0730000001", "2000")
         waitFor("Fee")
         compose.onNodeWithText("About 20 RWF").assertExists()
-        tapPay("Pay 2,000 RWF")
+        tap("Pay 2,000 RWF")
         waitFor("Finish in MTN's window")
         assertEquals(listOf("*182*1*2*0730000001*2000#"), phone.codes)
         receive {
@@ -301,7 +362,7 @@ class PayScreenTest {
         compose.onNodeWithText("Sandrine Uwera").performClick()
         waitFor("MTN should show the name Sandrine Uwera.")
         typeAmount("3000")
-        tapPay("Pay 3,000 RWF")
+        tap("Pay 3,000 RWF")
         waitForCodes(2)
         assertEquals("*182*1*2*0730000001*3000#", phone.codes.last())
     }
@@ -309,12 +370,16 @@ class PayScreenTest {
     @Test
     fun `a number on the other network than it starts like is paid where you say`() {
         knowsTheWay()
-        fillIn(PayRoute.EKASH_NUMBER, "0780000001", "2000")
-        waitFor("This number starts like an MTN number, so it goes by MoMo. If they use Airtel Money with it, tap Airtel above.")
-        compose.onNodeWithText("Airtel").performClick()
-        waitFor("This number starts like an MTN number. Keep Airtel only if they use Airtel Money with it.")
+        show("kind" to "EKASH_NUMBER")
+        type("Number or name", "0780000001")
+        waitFor("This number starts like an MTN number, so it goes by MoMo.")
+        compose.onNodeWithText("It's on Airtel Money").performClick()
+        waitFor("This number starts like an MTN number. Is it really on Airtel Money?")
         compose.onNodeWithText("0780000001").assertExists()
-        tapPay("Pay 2,000 RWF")
+        goOn()
+        compose.onNodeWithText("This number starts like an MTN number. Is it really on Airtel Money?").assertIsDisplayed()
+        typeAmount("2000")
+        tap("Pay 2,000 RWF")
         waitFor("Finish in MTN's window")
         assertEquals(listOf("*182*1*2*0780000001*2000#"), phone.codes)
     }
@@ -322,18 +387,18 @@ class PayScreenTest {
     @Test
     fun `a page that an older version left open still opens on its kind of payee`() {
         show("kind" to "SHOP")
-        compose.onNodeWithText("MoMoPay code or name").assertExists()
+        compose.onNodeWithText("Code or name").assertExists()
         show("kind" to "BANK")
         waitFor("Account number")
         show("kind" to "NUMBER")
-        waitFor("MTN number or name")
+        waitForTab("MTN")
     }
 
     @Test
     fun `a payment that failed can be tried again`() {
         phone.callsAllowed = true
         fillIn(PayRoute.MOMO_PAY, "052341", "1200")
-        tapPay("Pay 1,200 RWF")
+        tap("Pay 1,200 RWF")
         waitFor("Finish in MTN's window")
         receive {
             "*143*R*Y'ello, the transaction with amount 1200 RWF for KAMALIZA TRADING with message: failed at $it ." +
@@ -352,7 +417,7 @@ class PayScreenTest {
     fun `lets MTN ask how much when it refuses the whole code of a shop, and then offers less to type again`() {
         phone.callsAllowed = true
         fillIn(PayRoute.MOMO_PAY, "052341", "1200")
-        tapPay("Pay 1,200 RWF")
+        tap("Pay 1,200 RWF")
         waitFor("Did MTN refuse it?")
         compose.onNodeWithText("Open it without the amount").performScrollTo().performClick()
         waitFor("Type the amount")
@@ -364,7 +429,7 @@ class PayScreenTest {
         for (amount in listOf(1_300, 1_400)) {
             fillIn(PayRoute.MOMO_PAY, "052341", "$amount")
             waitFor("Next, MTN asks for your PIN. This app never sees it.")
-            tapPay("Pay ${"%,d".format(amount)} RWF")
+            tap("Pay ${"%,d".format(amount)} RWF")
             waitFor("Finish in MTN's window")
             shopPaid(amount)
             waitFor("Paid")
@@ -382,7 +447,7 @@ class PayScreenTest {
         knowsTheWay()
         works(FilledIn.KIND)
         fillIn(PayRoute.MOMO_NUMBER, "0780000001", "1000")
-        tapPay("Pay 1,000 RWF")
+        tap("Pay 1,000 RWF")
         waitFor("Finish in MTN's window")
         sent(1_000)
         waitFor("Type less next time?")
@@ -390,7 +455,7 @@ class PayScreenTest {
         compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Type less next time?").fetchSemanticsNodes().isEmpty() }
 
         fillIn(PayRoute.MOMO_NUMBER, "0780000001", "2000")
-        tapPay("Pay 2,000 RWF")
+        tap("Pay 2,000 RWF")
         waitFor("Finish in MTN's window")
         sent(2_000)
         waitFor("Paid")
@@ -406,7 +471,7 @@ class PayScreenTest {
     fun `goes down to MTN's whole menu when MTN refuses more than that`() {
         knowsTheWay()
         fillIn(PayRoute.MOMO_NUMBER, "0780000001", "1000")
-        tapPay("Pay 1,000 RWF")
+        tap("Pay 1,000 RWF")
         waitFor("Did MTN refuse it?")
         assertEquals("only what is needed is copied", emptyList<String>(), phone.copied)
 
@@ -440,17 +505,17 @@ class PayScreenTest {
         trying()
         fillIn(PayRoute.MOMO_NUMBER, "0780000001", "1000")
         waitFor("Next, MTN asks for your PIN. This app never sees it.")
-        tapPay("Pay 1,000 RWF")
+        tap("Pay 1,000 RWF")
         waitFor("Did MTN refuse it?")
         compose.onNodeWithText("I didn't pay").performClick()
         waitFor(byMenu)
-        tapPay("Pay 1,000 RWF")
+        tap("Pay 1,000 RWF")
         waitFor("Paste the number")
         assertEquals(listOf("*182*1*1*0780000001*1000#", "*182*1*1#"), phone.codes)
 
         trying()
         fillIn(PayRoute.MOMO_NUMBER, "0780000001", "2000")
-        tapPay("Pay 2,000 RWF")
+        tap("Pay 2,000 RWF")
         waitFor("Did MTN refuse it?")
         fillIn(PayRoute.MOMO_NUMBER, "0780000001", "3000")
         waitFor(byMenu)
@@ -460,19 +525,21 @@ class PayScreenTest {
     fun `asks which SIM card MoMo is on when only you know, and remembers it`() {
         phone.callsAllowed = true
         phone.cards = listOf(work, private)
-        fillIn(PayRoute.MOMO_NUMBER, "0780000001", "1000")
+        show("kind" to "MOMO_NUMBER")
+        type("Number or name", "0780000001")
         waitFor("Which SIM is your MoMo on?")
-        compose.onNodeWithText("Choose the SIM your MoMo is on").assertIsDisplayed()
-        compose.onNodeWithText("Pay 1,000 RWF").assertIsNotEnabled()
+        compose.onNodeWithText("Choose the SIM your MoMo is on").assertIsDisplayed().assertIsNotEnabled()
         compose.onNodeWithText("SIM 2, MTN Rwandacell").performClick()
-        waitFor("From SIM 2, MTN Rwandacell")
-        tapPay("Pay 1,000 RWF")
+        goOn()
+        waitFor("SIM 2, MTN Rwandacell")
+        typeAmount("1000")
+        tap("Pay 1,000 RWF")
         waitFor("The code: *182*1*1*0780000001*1000#\nDialled on SIM 2, MTN Rwandacell")
 
         fillIn(PayRoute.MOMO_NUMBER, "0780000001", "2000")
-        waitFor("From SIM 2, MTN Rwandacell")
+        waitFor("SIM 2, MTN Rwandacell")
         compose.onNodeWithText("Which SIM is your MoMo on?").assertDoesNotExist()
-        tapPay("Pay 2,000 RWF")
+        tap("Pay 2,000 RWF")
         waitFor("Finish in MTN's window")
         assertEquals(listOf(2, 2), phone.slots)
     }
@@ -483,19 +550,19 @@ class PayScreenTest {
         phone.cards = listOf(work, private)
         messagesOn = private
         fillIn(PayRoute.MOMO_NUMBER, "0780000001", "1000")
-        waitFor("From SIM 2, MTN Rwandacell")
-        tapPay("Pay 1,000 RWF")
+        waitFor("SIM 2, MTN Rwandacell")
+        tap("Pay 1,000 RWF")
         waitFor("Did MTN refuse it?")
         compose.onNodeWithText("Open MTN's menu").assertExists()
         compose.onNodeWithText("Use SIM 1 instead").assertDoesNotExist()
         compose.onNodeWithText("I didn't pay").performClick()
 
-        waitFor("Change")
-        compose.onNodeWithText("Change").performClick()
+        waitFor("SIM 2, MTN Rwandacell")
+        compose.onNodeWithText("SIM 2, MTN Rwandacell").performClick()
         compose.onNodeWithText("MoMo's messages come in here").assertIsDisplayed()
         compose.onNodeWithText("SIM 1, Work").performClick()
-        waitFor("From SIM 1, Work")
-        tapPay("Pay 1,000 RWF")
+        waitFor("SIM 1, Work")
+        tap("Pay 1,000 RWF")
         waitFor("Use SIM 2 instead")
         assertEquals(listOf(2, 1), phone.slots)
     }
@@ -507,8 +574,8 @@ class PayScreenTest {
         phone.cards = listOf(work, private)
         runBlocking { settings.setMomoSim(work.id) }
         fillIn(PayRoute.MOMO_NUMBER, "0780000001", "1000")
-        waitFor("From SIM 1, Work")
-        tapPay("Pay 1,000 RWF")
+        waitFor("SIM 1, Work")
+        tap("Pay 1,000 RWF")
         waitFor("MTN says no at once when a SIM has no MoMo. This went out on SIM 1, Work.")
         compose.onNodeWithText("Use SIM 2 instead").performScrollTo().performClick()
         waitFor("The code: *182*1*1*0780000001*1000#\nDialled on SIM 2, MTN Rwandacell")
@@ -518,8 +585,8 @@ class PayScreenTest {
         waitFor("Paid")
 
         fillIn(PayRoute.MOMO_NUMBER, "0780000001", "2000")
-        waitFor("From SIM 2, MTN Rwandacell")
-        tapPay("Pay 2,000 RWF")
+        waitFor("SIM 2, MTN Rwandacell")
+        tap("Pay 2,000 RWF")
         waitFor("Finish in MTN's window")
         assertEquals(listOf(1, 2, 2), phone.slots)
         assertEquals("one payment, on whichever card", 2_000L, runBlocking { db.startedPayments().byId(2) }?.amountMinor)
@@ -531,7 +598,7 @@ class PayScreenTest {
         phone.cards = listOf(work, private)
         messagesOn = work
         fillIn(PayRoute.MOMO_NUMBER, "0780000001", "1000")
-        tapPay("Pay 1,000 RWF")
+        tap("Pay 1,000 RWF")
         waitFor("Did MTN refuse it?")
         compose.onNodeWithText("Open MTN's menu").performScrollTo().performClick()
         waitForCodes(2)
@@ -540,8 +607,8 @@ class PayScreenTest {
 
         messagesOn = private
         fillIn(PayRoute.MOMO_NUMBER, "0780000001", "2000")
-        waitFor("From SIM 2, MTN Rwandacell")
-        tapPay("Pay 2,000 RWF")
+        waitFor("SIM 2, MTN Rwandacell")
+        tap("Pay 2,000 RWF")
         waitFor("Finish in MTN's window")
         assertEquals("*182*1*1*0780000001*2000#", phone.codes.last())
         assertEquals(listOf(1, 1, 2), phone.slots)
@@ -555,7 +622,7 @@ class PayScreenTest {
         knowsTheWay()
         works(FilledIn.KIND)
         fillIn(PayRoute.MOMO_NUMBER, "0780000001", "1000")
-        tapPay("Pay 1,000 RWF")
+        tap("Pay 1,000 RWF")
         waitFor("Finish in MTN's window")
         sent(10_000)
         waitFor("Paid")
@@ -575,7 +642,7 @@ class PayScreenTest {
         waitFor("•••• 123")
         typeAmount("50000")
         compose.onNodeWithText("Fee").assertExists()
-        tapPay("Move 50,000 RWF")
+        tap("Move 50,000 RWF")
         waitFor("Open MTN's menu")
         assertEquals(listOf("*182*1*2*20000000123*50000#"), phone.codes)
         compose.onNodeWithText("Open MTN's menu").performScrollTo().performClick()
@@ -601,7 +668,7 @@ class PayScreenTest {
         compose.onNodeWithText("Aline Uwase").assertIsDisplayed()
         waitFor("MTN should show the name Aline Uwase.")
         compose.onNode(hasText("You already paid Aline Uwase this amount", substring = true)).assertIsDisplayed()
-        tapPay("Pay 7,500 RWF")
+        tap("Pay 7,500 RWF")
         waitFor("Finish in MTN's window")
         assertEquals("*182*1*1*0780000001*7500#", phone.codes.single())
     }

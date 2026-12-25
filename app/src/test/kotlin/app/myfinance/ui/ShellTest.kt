@@ -23,6 +23,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
@@ -34,8 +35,11 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import app.myfinance.ui.motion.LastTouched
+import app.myfinance.ui.motion.Picture
+import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.theme.MyFinanceTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -59,6 +63,7 @@ class ShellTest {
     private val touched = LastTouched()
     private val tapped = mutableListOf<Tab>()
     private val lines = mutableListOf<Tab>()
+    private val news = MutableStateFlow(100)
     private var tab by mutableStateOf(Tab.HOME)
     private var made by mutableStateOf(setOf(Tab.HOME))
 
@@ -73,7 +78,9 @@ class ShellTest {
                 made = made,
                 touched = touched,
                 page = { page ->
+                    val has by news.collectWhenSeen { it == 0 }
                     LazyColumn(Modifier.fillMaxSize(), rememberTabListState(page)) {
+                        item { Text("${page.label} has $has") }
                         item {
                             Text(
                                 "${page.label} card",
@@ -115,6 +122,16 @@ class ShellTest {
     private fun choose(tab: Tab) = compose.onNode(hasText(tab.label) and isTab).performClick()
 
     private fun back() = compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+    /** Taps Home's card the way a finger does, with a frame drawn while it is down, and gives the picture that takes of it. */
+    private fun openFromCard(): Picture {
+        val card = compose.onNodeWithText("Home card")
+        card.performTouchInput { down(center) }
+        compose.onRoot().captureToImage()
+        card.performTouchInput { up() }
+        compose.onNodeWithText("First screen").assertIsDisplayed()
+        return checkNotNull(touched.origin?.picture)
+    }
 
     @Test
     fun `tabs made ready ahead of time stay out of sight and out of reach`() {
@@ -241,5 +258,61 @@ class ShellTest {
             assertEquals(card.bottom.toPx(), origin.bounds.bottom, 1f)
             assertEquals(24.dp.toPx(), origin.corner, 0f)
         }
+    }
+
+    @Test
+    fun `the card itself is on the sheet of the screen it opens`() {
+        val picture = openFromCard()
+        assertTrue(picture.there)
+        back()
+        compose.waitForIdle()
+        assertTrue("also on the way back", picture.there)
+    }
+
+    @Test
+    fun `the picture of a card goes when the card does`() {
+        val picture = openFromCard()
+        back()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Home line 50"))
+        compose.waitForIdle()
+        assertFalse(picture.there)
+    }
+
+    @Test
+    fun `what comes in under an open screen shows once the screen has closed`() {
+        compose.onNodeWithText("Home has 100").assertIsDisplayed()
+        compose.onNodeWithText("Home card").performClick()
+        compose.waitForIdle()
+        news.value = 80
+        compose.waitForIdle()
+        compose.onNodeWithText("Home has 100").assertExists()
+        news.value = 70
+        compose.waitForIdle()
+
+        compose.mainClock.autoAdvance = false
+        back()
+        repeat(5) { compose.mainClock.advanceTimeByFrame() }
+        compose.onNodeWithText("Home has 100").assertExists("still closing")
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        compose.onNodeWithText("Home has 70").assertIsDisplayed()
+
+        news.value = 60
+        compose.waitForIdle()
+        compose.onNodeWithText("Home has 60").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an empty tab doesn't wait for the screen over it`() {
+        news.value = 0
+        compose.onNodeWithText("Home has 0").assertIsDisplayed()
+        compose.onNodeWithText("Home card").performClick()
+        compose.waitForIdle()
+        news.value = 90
+        compose.waitForIdle()
+        compose.onNodeWithText("Home has 90").assertExists()
+        news.value = 50
+        compose.waitForIdle()
+        compose.onNodeWithText("Home has 90").assertExists("only the first comes in at once")
     }
 }

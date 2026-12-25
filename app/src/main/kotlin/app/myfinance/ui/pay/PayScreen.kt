@@ -8,123 +8,79 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.LineBreak
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.myfinance.data.Money
+import app.myfinance.data.db.PaymentStatus
 import app.myfinance.insights.Category
-import app.myfinance.insights.CategorySource
-import app.myfinance.insights.Hue
-import app.myfinance.insights.SafeToSpend
 import app.myfinance.parser.Direction
-import app.myfinance.pay.AfterPayment
 import app.myfinance.pay.BankAccounts
 import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.MomoSim
-import app.myfinance.pay.Network
 import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
-import app.myfinance.pay.PhoneNumbers
 import app.myfinance.pay.Sim
 import app.myfinance.pay.SimCard
-import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
-import app.myfinance.ui.components.ArrivingColumn
-import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.CategoryPickerSheet
-import app.myfinance.ui.components.ChoicePill
-import app.myfinance.ui.components.HueAvatar
-import app.myfinance.ui.components.Initials
+import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.ScreenPadding
-import app.myfinance.ui.components.SectionHeader
-import app.myfinance.ui.components.ThousandsSeparators
 import app.myfinance.ui.components.moneyText
-import app.myfinance.ui.components.sourceText
 import app.myfinance.ui.home.HomeStateBuilder
 import app.myfinance.ui.icons.AppIcons
-import app.myfinance.ui.motion.arrives
+import app.myfinance.ui.motion.Arriving
 import app.myfinance.ui.system.SystemSettings
 import app.myfinance.ui.system.findFragmentActivity
-import app.myfinance.ui.theme.AppTheme
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlin.math.absoluteValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -144,14 +100,29 @@ data class PayActions(
     val onAddAccount: (Boolean) -> Unit = {},
     val onBank: (String) -> Unit = {},
     val onSaveAccount: () -> Unit = {},
+    /** On to how much. */
+    val onNext: () -> Unit = {},
+    /** Back to who gets it. */
+    val onWho: () -> Unit = {},
+    /** Another amount altogether. */
     val onAmount: (String) -> Unit = {},
+    /** Digits typed on to the amount, and the last one taken back. */
+    val onType: (String) -> Unit = {},
+    val onTakeBack: () -> Unit = {},
     val onCategory: (Category) -> Unit = {},
     val onNote: (String) -> Unit = {},
     val onPay: () -> Unit = {},
 )
 
 @Composable
-fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSettings: () -> Unit, viewModel: PayViewModel = hiltViewModel()) {
+fun PayScreen(
+    onBack: () -> Unit,
+    onOpenTransaction: (Long) -> Unit,
+    onOpenSettings: () -> Unit,
+    /** MoMo says that it went through, while this page is still open. */
+    onPaid: () -> Unit = {},
+    viewModel: PayViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val started by viewModel.started.collectAsStateWithLifecycle()
     val simUsed by viewModel.simUsed.collectAsStateWithLifecycle()
@@ -184,12 +155,18 @@ fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSetti
         if (!opensByItself && activity != null && !activity.shouldShowRequestPermissionRationale(CALL_PHONE)) SystemSettings.openAppInfo(context)
     }
 
+    val paid = started?.status == PaymentStatus.PAID
+    LaunchedEffect(paid) { if (paid) onPaid() }
+
     val page = started?.let { PayPage.Started(it) } ?: viewModel.ready?.let { PayPage.Ready(it) } ?: PayPage.Form
     BackHandler(enabled = page is PayPage.Ready, onBack = viewModel::notYet)
+    // Back from how much is back to who gets it, if that is where you came from.
+    val fromWho = page is PayPage.Form && state.step == PayStep.HOW_MUCH && viewModel.form.step == PayStep.HOW_MUCH
+    BackHandler(enabled = fromWho, onBack = viewModel::backToWho)
     AnimatedContent(
         targetState = page,
         contentKey = { it.step },
-        transitionSpec = { (fadeIn(tween(240, delayMillis = 60)) + slideInVertically(tween(300)) { it / 20 }) togetherWith fadeOut(tween(90)) },
+        transitionSpec = { nextPage() },
         label = "payment",
     ) { shown ->
         when (shown) {
@@ -228,7 +205,7 @@ fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSetti
                 viewModel.form,
                 state,
                 PayActions(
-                    onBack = onBack,
+                    onBack = if (fromWho) viewModel::backToWho else onBack,
                     onSim = viewModel::chooseSim,
                     onRoute = viewModel::setRoute,
                     onQuery = viewModel::setQuery,
@@ -239,15 +216,28 @@ fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSetti
                             viewModel.noContactsApp()
                         }
                     },
-                    onPick = viewModel::pick,
+                    onPick = {
+                        focus.clearFocus()
+                        viewModel.pick(it)
+                    },
                     onShowMore = viewModel::showMore,
                     onChangePayee = viewModel::clearPayee,
                     onForget = viewModel::forget,
                     onDigits = viewModel::setDigits,
                     onAddAccount = viewModel::addAccount,
                     onBank = viewModel::setBank,
-                    onSaveAccount = viewModel::saveAccount,
+                    onSaveAccount = {
+                        focus.clearFocus()
+                        viewModel.saveAccount()
+                    },
+                    onNext = {
+                        focus.clearFocus()
+                        viewModel.next()
+                    },
+                    onWho = viewModel::backToWho,
                     onAmount = viewModel::setAmount,
+                    onType = viewModel::typeAmount,
+                    onTakeBack = viewModel::takeBackDigit,
                     onCategory = { viewModel.setCategory(it.key) },
                     onNote = viewModel::setNote,
                     onPay = {
@@ -264,6 +254,10 @@ fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSetti
     }
 }
 
+/** How one page of a payment makes way for the next. */
+internal fun nextPage(): ContentTransform =
+    (fadeIn(tween(240, delayMillis = 60)) + slideInVertically(tween(300)) { it / 20 }) togetherWith fadeOut(tween(90))
+
 /** The pages of a payment, one after the other. */
 private sealed class PayPage(val step: Int) {
     data object Form : PayPage(1)
@@ -273,7 +267,7 @@ private sealed class PayPage(val step: Int) {
     data class Started(val payment: StartedUi) : PayPage(3)
 }
 
-/** The form: who gets it, how much, and what it is for. */
+/** Filling in a payment: first who gets it, then how much. The button at the bottom always says what comes next. */
 @Composable
 fun PayContent(
     form: PayForm,
@@ -284,50 +278,28 @@ fun PayContent(
     today: LocalDate = LocalDate.now(),
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
-    val amount = remember { FocusRequester() }
     var forgetting by remember { mutableStateOf<KnownPayee?>(null) }
     var choosingCategory by remember { mutableStateOf(false) }
+    var changingSim by rememberSaveable { mutableStateOf(false) }
     Scaffold(
         topBar = {
             val at = state.momoAt?.let { HomeStateBuilder.asOfLocal(Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime(), today) }
             AppTopBar(
-                "Pay",
+                if (state.step == PayStep.WHO) "Pay" else "How much?",
                 subtitle = if (state.momoMinor != null && at != null) "MoMo had ${moneyText(state.momoMinor, "RWF")}, $at" else "From your MoMo",
                 onBack = actions.onBack,
             )
         },
-        bottomBar = { PayBar(form, state, actions.onPay) },
+        bottomBar = { NextBar(form, state, actions) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        ArrivingColumn(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding).padding(top = 4.dp, bottom = 12.dp),
-            ready = !state.loading,
-        ) {
-            // The number itself can move the choice, which the state knows. For a moment after a tap it is still about the kind before.
-            val route = PayRoute.of(form.kind, state.network.takeIf { state.kind == form.kind } ?: form.network ?: Network.MTN)
-            RoutePills(route, actions.onRoute)
-            when (sim) {
-                Sim.FINE -> Unit
-                Sim.MISSING -> SimNotice("No SIM card is ready", "MTN's codes need your MTN SIM in this phone, and flight mode off.")
-                Sim.OTHER -> SimNotice("This phone has no MTN Rwanda SIM", "These codes only work on an MTN Rwanda line with MoMo.")
+        Arriving(ready = !state.loading) {
+            Steps(form, state, Modifier.fillMaxSize().padding(padding)) { shownForm, shown ->
+                when (shown.step) {
+                    PayStep.WHO -> WhoStep(shownForm, shown, actions, sim, contactProblem, onForget = { forgetting = it })
+                    PayStep.HOW_MUCH -> HowMuchStep(shownForm, shown, actions, sim, onChangeSim = { changingSim = true }, onCategory = { choosingCategory = true })
+                }
             }
-            if (state.sim.cards.size > 1) SimChoice(state.sim, actions.onSim)
-            if (form.kind == PayeeKind.BANK) {
-                AccountsCard(form, state, actions, onForget = { forgetting = it })
-            } else {
-                PayeeCard(
-                    form, state, route, actions, contactProblem,
-                    onPick = {
-                        actions.onPick(it)
-                        // With the number known, how much is all that is left to say.
-                        if (it.digits != null) amount.requestFocus()
-                    },
-                    onNext = { amount.requestFocus() },
-                    onForget = { forgetting = it },
-                )
-            }
-            AmountCard(form, state, actions.onAmount, amount)
-            state.filed?.let { FiledCard(it, form.note, onCategory = { choosingCategory = true }, onNote = actions.onNote) }
         }
     }
 
@@ -344,537 +316,144 @@ fun PayContent(
             title = "What is it for?",
         )
     }
+    if (changingSim) {
+        SimDialog(
+            state.sim,
+            onChoose = {
+                changingSim = false
+                actions.onSim(it)
+            },
+            onDismiss = { changingSim = false },
+        )
+    }
     forgetting?.let { payee ->
-        AlertDialog(
-            onDismissRequest = { forgetting = null },
-            title = { Text("Forget ${payee.name}?") },
-            text = {
-                Text(
-                    if (payee.kind == PayeeKind.BANK) {
-                        "The account number goes from this page. What you moved there stays in your lists."
-                    } else {
-                        "The number the app remembers for them goes. What you paid them stays in your lists."
-                    },
-                )
+        ForgetDialog(
+            payee,
+            onForget = {
+                forgetting = null
+                actions.onForget(payee)
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    forgetting = null
-                    actions.onForget(payee)
-                }) { Text("Forget") }
-            },
-            dismissButton = { TextButton(onClick = { forgetting = null }) { Text("Keep") } },
+            onDismiss = { forgetting = null },
         )
     }
 }
 
-/** Where the money goes: an MTN number, an Airtel number, a shop or your own bank. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * The two pages, one in the place of the other. The payee flies from their row in the list to the top of the next page
+ * and back, and the rest makes way.
+ */
 @Composable
-private fun RoutePills(chosen: PayRoute, onRoute: (PayRoute) -> Unit) {
-    FlowRow(Modifier.arrives(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PayText.ROUTES.forEach { route -> ChoicePill(PayText.route(route), route == chosen, onClick = { onRoute(route) }) }
-    }
-}
-
-@Composable
-private fun SimNotice(title: String, text: String) {
-    Row(
-        Modifier.fillMaxWidth().arrives().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.10f)).padding(16.dp),
-    ) {
-        Icon(AppIcons.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(12.dp))
-        Column {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-/** Which of the phone's SIM cards pays: one line with a way to change it, or a question when only you can tell. */
-@Composable
-private fun SimChoice(sim: MomoSim, onChoose: (SimCard) -> Unit) {
-    var changing by rememberSaveable { mutableStateOf(false) }
-    val card = sim.card
-    if (card != null && !changing) {
-        Row(Modifier.fillMaxWidth().arrives().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(AppIcons.SimCard, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "From ${PayText.sim(card)}",
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = { changing = true }) { Text("Change", Modifier.semantics { contentDescription = "Change the SIM" }) }
-        }
-        return
-    }
-    AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 14.dp)) {
-        SectionHeader("Which SIM is your MoMo on?", Modifier.padding(horizontal = 20.dp), subtitle = "MTN refuses every payment from a SIM without MoMo.")
-        Spacer(Modifier.height(6.dp))
-        sim.cards.forEach { option ->
-            Row(
-                Modifier.fillMaxWidth().selectable(option == card, role = Role.RadioButton) {
-                    changing = false
-                    onChoose(option)
-                }.padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(PayText.sim(option), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                    if (option == sim.messagesOn) {
-                        Text("MoMo's messages come in here", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                RadioButton(selected = option == card, onClick = null)
+private fun Steps(form: PayForm, state: PayUiState, modifier: Modifier, page: @Composable (PayForm, PayUiState) -> Unit) {
+    SharedTransitionLayout(modifier) {
+        val around = this
+        AnimatedContent(
+            state.step,
+            transitionSpec = { fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(110)) using null },
+            label = "step",
+        ) { step ->
+            // A page on its way out stays as it was, and no longer listens: what is chosen by now is on the next one.
+            val leaving = transition.targetState == EnterExitState.PostExit
+            val last = remember { mutableStateOf(form to state) }
+            if (!leaving && state.step == step) last.value = form to state
+            CompositionLocalProvider(LocalPayeeFlight provides remember(around) { PayeeFlight(around, this) }) {
+                Box(Modifier.fillMaxSize().then(if (leaving) IgnoresTouches else Modifier)) { page(last.value.first, last.value.second) }
             }
         }
     }
 }
 
-/** Who gets it: found by number, code or name, among those you paid before, or in your contacts. */
+private val IgnoresTouches = Modifier.pointerInput(Unit) {
+    awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
+}
+
+/** What the page around knows about someone's way from one page to the other. */
+internal class PayeeFlight(val around: SharedTransitionScope, val page: AnimatedVisibilityScope)
+
+internal val LocalPayeeFlight = staticCompositionLocalOf<PayeeFlight?> { null }
+
+/** Marks [payee] on both pages, to fly between them. */
 @Composable
-private fun PayeeCard(
-    form: PayForm,
-    state: PayUiState,
-    route: PayRoute,
-    actions: PayActions,
-    contactProblem: String?,
-    onPick: (KnownPayee) -> Unit,
-    onNext: () -> Unit,
-    onForget: (KnownPayee) -> Unit,
-) {
-    val shop = route == PayRoute.MOMO_PAY
-    val airtel = route == PayRoute.EKASH_NUMBER
-    val payee = state.payee
-    AppCard(Modifier.fillMaxWidth().animateContentSize(), contentPadding = PaddingValues(vertical = 14.dp)) {
-        if (form.picked == null) {
-            val label = if (shop) "MoMoPay code or name" else if (airtel) "Airtel number or name" else "MTN number or name"
-            FindField(form.query, label, actions.onQuery, actions.onContacts.takeUnless { shop }, onNext)
-            contactProblem?.let { Hint(it, MaterialTheme.colorScheme.error) }
-            PayText.network(state)?.let { Hint(it) }
-            if (payee != null || state.choices.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                // What is typed can be someone's whole code and the start of another's.
-                if (payee != null) {
-                    PayeeRow(payee) { Icon(AppIcons.CheckCircle, contentDescription = "Chosen", tint = MaterialTheme.colorScheme.primary) }
-                }
-                state.choices.forEach { choice -> PayeeRow(choice, onClick = { onPick(choice) }) }
-                if (state.moreChoices > 0) {
-                    TextButton(onClick = actions.onShowMore, modifier = Modifier.padding(horizontal = 8.dp)) {
-                        Text(if (state.moreChoices > PayUi.MORE) "Show more" else "Show ${state.moreChoices} more")
-                    }
-                }
-            } else if (!state.loading) {
-                Hint(
-                    when {
-                        form.query.isBlank() && shop -> "Type the code a shop shows for MoMoPay. Shops you paid before show up here."
-                        form.query.isBlank() && airtel -> "Type a number that starts with 072 or 073, or pick someone from your contacts. People you paid on Airtel show up here."
-                        form.query.isBlank() -> "Type a number, or pick someone from your contacts. People you paid before show up here."
-                        else -> "No one like that yet. Type the whole ${if (shop) "code" else "number"}."
-                    },
-                )
-            }
-        } else {
-            val picked = form.picked.copy(digits = payee?.digits)
-            PayeeRow(picked, about = PayText.number(picked)) {
-                TextButton(onClick = actions.onChangePayee) { Text("Change") }
-            }
-            if (form.picked.digits == null) {
-                DigitsField(form, shop, state.shouldEndWith, actions.onDigits, actions.onContacts, onNext)
-                contactProblem?.let { Hint(it, MaterialTheme.colorScheme.error) }
-                state.maybeSame?.let { other ->
-                    Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "${other.name}, ${PhoneNumbers.spaced(other.digits!!)}, may be the same person.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { actions.onDigits(other.digits!!) }) { Text("Use it") }
-                    }
-                }
-            }
-            PayText.network(state)?.let { Hint(it) }
-        }
-        if (payee?.digits != null) {
-            PayText.check(state)?.let { Hint(it) }
-            if (payee.savedId != null) {
-                TextButton(onClick = { onForget(payee) }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                    Text(if (shop) "Forget this code" else "Forget this number", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
+internal fun Modifier.flies(payee: KnownPayee): Modifier {
+    val flight = LocalPayeeFlight.current ?: return this
+    return with(flight.around) {
+        this@flies.sharedElement(
+            rememberSharedContentState(payee.key),
+            flight.page,
+            boundsTransform = { _, _ -> spring(dampingRatio = 0.86f, stiffness = 420f, visibilityThreshold = Rect.VisibilityThreshold) },
+        )
     }
 }
 
-/** One field for a number, a code or a name. It starts with the number keys, which most payments need. */
+/** Comes up from the bottom with its page, as a keyboard would. */
 @Composable
-private fun FindField(query: String, label: String, onQuery: (String) -> Unit, onContacts: (() -> Unit)?, onNext: () -> Unit) {
-    var letters by rememberSaveable { mutableStateOf(false) }
-    OutlinedTextField(
-        value = query,
-        onValueChange = onQuery,
-        label = { Text(label) },
-        singleLine = true,
-        shape = RoundedCornerShape(16.dp),
-        keyboardOptions = KeyboardOptions(
-            capitalization = KeyboardCapitalization.Words,
-            keyboardType = if (letters) KeyboardType.Text else KeyboardType.Phone,
-            imeAction = ImeAction.Next,
-        ),
-        keyboardActions = KeyboardActions(onNext = { onNext() }),
-        trailingIcon = {
-            Row {
-                TextButton(
-                    onClick = { letters = !letters },
-                    modifier = Modifier.semantics { contentDescription = if (letters) "Show number keys" else "Show letter keys" },
-                ) { Text(if (letters) "123" else "ABC") }
-                onContacts?.let { ContactsButton(it) }
-            }
-        },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+internal fun Modifier.rises(): Modifier {
+    val flight = LocalPayeeFlight.current ?: return this
+    return with(flight.page) {
+        this@rises.animateEnterExit(enter = slideInVertically(tween(320)) { it / 2 }, exit = slideOutVertically(tween(200)) { it / 2 })
+    }
+}
+
+/** What the button at the bottom does, in its own words. */
+private class Next(val text: String, val enabled: Boolean = true, val icon: ImageVector? = null, val step: Any = text, val go: () -> Unit = {})
+
+/** The one thing to do next. It stays in its place from page to page, in reach of a thumb, above the phone's keyboard too. */
+@Composable
+private fun NextBar(form: PayForm, state: PayUiState, actions: PayActions) {
+    val missing = PayText.missing(state)
+    val next = when {
+        state.loading -> Next("", enabled = false)
+        addsAccount(form, state) -> Next("Save account", enabled = BankAccounts.clean(form.digits) != null, go = actions.onSaveAccount)
+        state.step == PayStep.WHO && (state.missing == null || state.missing == Missing.AMOUNT) -> Next("Next: how much", icon = AppIcons.ArrowForward, go = actions.onNext)
+        missing != null -> Next(missing, enabled = false)
+        else -> Next(PayText.button(state, form.amountMinor), step = "pay", go = actions.onPay)
+    }
+    MainButton(
+        next.text,
+        next.go,
+        Modifier.background(MaterialTheme.colorScheme.background).imePadding().navigationBarsPadding()
+            .padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 12.dp),
+        next.enabled,
+        next.icon,
+        next.step,
+    )
+}
+
+/** Whether the page asks for an account of yours: another one, or the first. */
+internal fun addsAccount(form: PayForm, state: PayUiState): Boolean =
+    form.kind == PayeeKind.BANK && state.kind == PayeeKind.BANK && !state.loading && (form.adding || state.choices.isEmpty())
+
+@Composable
+private fun SimDialog(sim: MomoSim, onChoose: (SimCard) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(WHICH_SIM) },
+        text = { SimsToPickFrom(sim, onChoose) },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
 
 @Composable
-private fun ContactsButton(onContacts: () -> Unit) {
-    IconButton(onClick = onContacts) {
-        Icon(AppIcons.PeopleAlt, contentDescription = "Pick from your contacts", tint = MaterialTheme.colorScheme.primary)
-    }
+internal fun SimsToPickFrom(sim: MomoSim, onChoose: (SimCard) -> Unit) = Column {
+    Text(WHY_THAT_SIM, style = MaterialTheme.typography.bodyMedium)
+    Spacer(Modifier.height(8.dp))
+    SimRows(sim, onChoose)
 }
 
-/** The number or code of someone whose messages leave it out, typed once. */
 @Composable
-private fun DigitsField(
-    form: PayForm,
-    shop: Boolean,
-    shouldEndWith: String?,
-    onDigits: (String) -> Unit,
-    onContacts: () -> Unit,
-    onNext: () -> Unit,
-) {
-    OutlinedTextField(
-        value = form.digits,
-        onValueChange = onDigits,
-        label = { Text(if (shop) "Its MoMoPay code" else "Their number") },
-        supportingText = {
+private fun ForgetDialog(payee: KnownPayee, onForget: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Forget ${payee.name}?") },
+        text = {
             Text(
-                when {
-                    shouldEndWith != null -> "MoMo's messages show a number ending in $shouldEndWith for them. Check this one."
-                    shop -> "MoMo's messages leave it out. The app remembers it once you've paid."
-                    else -> "MoMo's messages hide it. The app remembers it once you've paid."
+                if (payee.kind == PayeeKind.BANK) {
+                    "The account number goes from this page. What you moved there stays in your lists."
+                } else {
+                    "The number the app remembers for them goes. What you paid them stays in your lists."
                 },
             )
         },
-        isError = shouldEndWith != null,
-        trailingIcon = if (shop) null else ({ ContactsButton(onContacts) }),
-        singleLine = true,
-        shape = RoundedCornerShape(16.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
-        keyboardActions = KeyboardActions(onNext = { onNext() }),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        confirmButton = { TextButton(onClick = onForget) { Text("Forget") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep") } },
     )
 }
-
-@Composable
-private fun PayeeRow(
-    payee: KnownPayee,
-    about: String = PayText.about(payee),
-    onClick: (() -> Unit)? = null,
-    trailing: @Composable () -> Unit = {},
-) {
-    Row(
-        Modifier.fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClickLabel = "Pay ${payee.name}", onClick = onClick) else Modifier)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PayeeAvatar(payee)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(payee.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                about,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        trailing()
-    }
-}
-
-/** Always the same colour for the same payee, to find them faster. It says nothing else. */
-@Composable
-internal fun PayeeAvatar(payee: KnownPayee, modifier: Modifier = Modifier) {
-    val hue = AVATAR_HUES[(payee.key.hashCode() % AVATAR_HUES.size).absoluteValue]
-    when {
-        payee.kind == PayeeKind.BANK -> HueAvatar(AppIcons.AccountBalance, Hue.BLUE, modifier)
-        payee.kind == PayeeKind.SHOP -> HueAvatar(AppIcons.Storefront, hue, modifier)
-        payee.given == null && payee.momoName == null -> HueAvatar(AppIcons.Person, Hue.GRAY, modifier)
-        else -> Initials(payee.name, hue, modifier)
-    }
-}
-
-/** Your own accounts at banks, and a place to add one. */
-@Composable
-private fun AccountsCard(form: PayForm, state: PayUiState, actions: PayActions, onForget: (KnownPayee) -> Unit) {
-    AppCard(Modifier.fillMaxWidth().animateContentSize(), contentPadding = PaddingValues(vertical = 14.dp)) {
-        SectionHeader(
-            "To your own account",
-            Modifier.padding(horizontal = 20.dp),
-            subtitle = "By eKash. It's your own money moving, so it won't count as spending.",
-        )
-        Spacer(Modifier.height(6.dp))
-        state.choices.forEach { account ->
-            val chosen = state.payee?.digits == account.digits
-            Row(
-                Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton) { actions.onPick(account) }.padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PayeeAvatar(account)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(account.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(PayText.about(account), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                RadioButton(selected = chosen, onClick = null)
-                IconButton(onClick = { onForget(account) }) {
-                    Icon(AppIcons.Delete, contentDescription = "Forget ${account.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                }
-            }
-        }
-        if (form.adding || (state.choices.isEmpty() && !state.loading)) {
-            AccountFields(form, state, actions)
-        } else if (!state.loading) {
-            PayText.check(state)?.let { Hint(it) }
-            TextButton(onClick = { actions.onAddAccount(true) }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Add another account")
-            }
-        }
-    }
-}
-
-@Composable
-private fun AccountFields(form: PayForm, state: PayUiState, actions: PayActions) {
-    Column(Modifier.padding(horizontal = 20.dp)) {
-        state.accountOffered?.let { account ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Your MoMo messages name your account ${BankAccounts.masked(account)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { actions.onDigits(account) }) { Text("Use it") }
-            }
-        }
-        OutlinedTextField(
-            value = form.digits,
-            onValueChange = actions.onDigits,
-            label = { Text("Account number") },
-            supportingText = {
-                Text(
-                    if (state.shouldEndWith != null) {
-                        "MoMo's messages show your account ending in ${state.shouldEndWith}. Check this one."
-                    } else {
-                        "Typed once. It stays on this phone, and in the backups you make."
-                    },
-                )
-            },
-            isError = state.shouldEndWith != null,
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(4.dp))
-        OutlinedTextField(
-            value = form.bank,
-            onValueChange = actions.onBank,
-            label = { Text("Bank") },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-            if (form.adding) TextButton(onClick = { actions.onAddAccount(false) }) { Text("Cancel") }
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = actions.onSaveAccount, enabled = BankAccounts.clean(form.digits) != null) { Text("Save account") }
-        }
-    }
-}
-
-/** How much, and what it does to your money. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AmountCard(form: PayForm, state: PayUiState, onAmount: (String) -> Unit, focus: FocusRequester) {
-    AppCard(Modifier.fillMaxWidth().animateContentSize(), contentPadding = PaddingValues(vertical = 14.dp)) {
-        AmountField(form.amountText, onAmount, focus)
-        Spacer(Modifier.height(8.dp))
-        FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            state.quickAmounts.forEach { quick ->
-                ChoicePill(Money.number(quick, "RWF"), form.amountMinor == quick, onClick = { onAmount(quick.toString()) })
-            }
-        }
-        state.cost?.let { cost ->
-            HorizontalDivider(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp), color = AppTheme.colors.grid)
-            CostLine("Fee", if (cost.feeMinor == 0L) "None" else "About ${PayText.money(cost.feeMinor)}")
-            AfterLine(cost)
-            state.planned?.let { CostLine("Pays", "$it, already set aside") }
-            SafeLine(state.safeNow, state.safeAfter)
-        }
-    }
-}
-
-@Composable
-private fun AmountField(text: String, onAmount: (String) -> Unit, focus: FocusRequester) {
-    val style = MaterialTheme.typography.displayMedium
-    var typed by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
-    // An amount that was tapped instead of typed: what you type next goes after it.
-    val shown = if (typed.text == text) typed else TextFieldValue(text, TextRange(text.length))
-    Row(
-        Modifier.fillMaxWidth()
-            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = { focus.requestFocus() })
-            .padding(horizontal = 20.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        BasicTextField(
-            value = shown,
-            onValueChange = {
-                typed = it
-                if (it.text != text) onAmount(it.text)
-            },
-            textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
-            singleLine = true,
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-            visualTransformation = ThousandsSeparators,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-            decorationBox = { field ->
-                Box {
-                    if (text.isEmpty()) Text("0", style = style, color = MaterialTheme.colorScheme.outline)
-                    field()
-                }
-            },
-            modifier = Modifier.alignByBaseline().width(IntrinsicSize.Min).focusRequester(focus).semantics { contentDescription = "How much, in RWF" },
-        )
-        Text(
-            "RWF",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.alignByBaseline().padding(start = 8.dp),
-        )
-    }
-}
-
-@Composable
-internal fun CostLine(label: String, value: String, color: Color = MaterialTheme.colorScheme.onSurface) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp)) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(16.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = color, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-    }
-}
-
-/** What stays on MoMo, or where the rest would have to come from. */
-@Composable
-private fun AfterLine(cost: AfterPayment) {
-    val left = cost.leftMinor ?: return
-    when {
-        cost.tooMuch -> CostLine("Not enough on MoMo", "${moneyText(cost.missingMinor, "RWF")} short", MaterialTheme.colorScheme.error)
-        cost.usesOverdraft -> CostLine("From your overdraft", moneyText(cost.missingMinor, "RWF"), MaterialTheme.colorScheme.tertiary)
-        else -> CostLine("Left on MoMo", moneyText(left, "RWF"))
-    }
-}
-
-/** Safe to spend a day before and after, when the payment changes it. */
-@Composable
-private fun SafeLine(now: SafeToSpend?, after: SafeToSpend?) {
-    if (now == null || after == null) return
-    val short = after.shortMinor > 0
-    CostLine(
-        "Safe to spend after",
-        when {
-            short -> "Nothing until payday"
-            after.perDayMinor == now.perDayMinor -> "Still ${moneyText(after.perDayMinor, "RWF")} a day"
-            else -> "${moneyText(after.perDayMinor, "RWF")} a day"
-        },
-        if (short) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
-    )
-}
-
-/** What it will be filed under, and a note to remember it by. */
-@Composable
-private fun FiledCard(filed: Filed, note: String, onCategory: () -> Unit, onNote: (String) -> Unit) {
-    AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp)) {
-        Row(
-            Modifier.fillMaxWidth().clickable(onClickLabel = "Change the category", onClick = onCategory).padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CategoryAvatar(filed.category)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(filed.category.name, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    if (filed.source == CategorySource.UNSORTED) "Tap to say what it's for" else sourceText(filed.source, null),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Icon(AppIcons.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-        }
-        OutlinedTextField(
-            value = note,
-            onValueChange = onNote,
-            label = { Text("Note, if you want one") },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-        )
-    }
-}
-
-/** The button, always in reach above the keyboard, and what is missing or what comes next. */
-@Composable
-private fun PayBar(form: PayForm, state: PayUiState, onPay: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).imePadding().navigationBarsPadding()
-            .padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        val payee = state.payee
-        if (state.same != null && payee != null) {
-            Row(Modifier.padding(bottom = 8.dp)) {
-                Icon(AppIcons.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(PayText.same(state.same, payee), style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-        Button(onClick = onPay, enabled = state.payment != null, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().height(54.dp)) {
-            Text(PayText.button(state, form.amountMinor), style = MaterialTheme.typography.titleMedium)
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            PayText.missing(state) ?: PayText.asks(state.kind, state.filledIn),
-            style = MaterialTheme.typography.bodySmall.copy(lineBreak = LineBreak.Heading),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-@Composable
-private fun Hint(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
-    Text(text, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp))
-
-private val AVATAR_HUES = listOf(Hue.AQUA, Hue.ORANGE, Hue.VIOLET, Hue.GREEN, Hue.MAGENTA, Hue.YELLOW)
