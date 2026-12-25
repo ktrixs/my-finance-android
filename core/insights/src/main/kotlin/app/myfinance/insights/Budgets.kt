@@ -76,4 +76,7 @@ object BudgetMath {
         }
         return (ceil(averageMinor * 1.05 / step) * step).roundToLong()
     }
+
+    /** [suggest] for one category. How much betting would suit you isn't for the app to say. */
+    fun suggestFor(category: Category, averageMinor: Long?): Long? = if (category == Categories.BETTING) null else suggest(averageMinor)
 }

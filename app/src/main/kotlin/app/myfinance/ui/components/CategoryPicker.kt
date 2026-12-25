@@ -50,6 +50,7 @@ fun pickerSections(direction: Direction): List<Pair<String, List<Category>>> =
     } else {
         listOf(
             "Money in" to Categories.of(CategoryType.INCOME),
+            "Back from betting" to listOf(Categories.BETTING),
             "Not income" to Categories.of(CategoryType.TRANSFER),
             "Borrowed, or paid back to you" to Categories.of(CategoryType.LOAN),
         )

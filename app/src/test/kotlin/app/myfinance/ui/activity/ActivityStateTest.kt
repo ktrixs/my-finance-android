@@ -43,6 +43,24 @@ class ActivityStateTest {
     }
 
     @Test
+    fun `betting adds up as the rows say it, what went in under out and what came back under in`() {
+        fun betting(query: String, flow: FlowFilter = FlowFilter.ALL) =
+            ActivityStateBuilder.build(data.bettingLedger, data.wallets, query, WalletFilter.MOMO, flow, data.today)
+        val all = betting("betting")
+        assertEquals(18, all.count)
+        assertEquals(132_000L, all.outMinor)
+        assertEquals(100_500L, all.inMinor)
+        assertEquals(132_000L to 0L, betting("betting", FlowFilter.OUT).let { it.outMinor to it.inMinor })
+        assertEquals(0L to 100_500L, betting("betting", FlowFilter.IN).let { it.outMinor to it.inMinor })
+        // A day with a bet of 10,000 and 2,000 back says 10,000 went out, over the rows that say so.
+        assertEquals(10_000L, all.days.first().spentMinor)
+        val withRest = ActivityStateBuilder.build(data.bettingLedger, data.wallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today)
+        val without = ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today)
+        fun ActivityUiState.spentOn19() = days.first { it.date.dayOfMonth == 19 && it.date.monthValue == 12 }.spentMinor
+        assertEquals(without.spentOn19() + 10_000, withRest.spentOn19())
+    }
+
+    @Test
     fun `without a rate, USDT is in no RWF total`() {
         val rows = ledger.rows.map { it.copy(inRwf = UsdtRates.NONE.inRwf(it.categorized)) }
         val state = ActivityStateBuilder.build(ledger.copy(rows = rows), data.wallets, "", WalletFilter.BINANCE, FlowFilter.OUT, data.today)

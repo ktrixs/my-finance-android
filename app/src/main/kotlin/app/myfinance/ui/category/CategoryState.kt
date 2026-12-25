@@ -3,12 +3,16 @@ package app.myfinance.ui.category
 import app.myfinance.data.Ledger
 import app.myfinance.data.LedgerRow
 import app.myfinance.insights.Analytics
+import app.myfinance.insights.Betting
+import app.myfinance.insights.BettingTotal
 import app.myfinance.insights.Budget
 import app.myfinance.insights.BudgetMath
 import app.myfinance.insights.BudgetStatus
 import app.myfinance.insights.Categories
+import app.myfinance.insights.Categorized
 import app.myfinance.insights.Category
 import app.myfinance.insights.CategoryType
+import app.myfinance.insights.MonthFlow
 import app.myfinance.insights.PlaceTotal
 import app.myfinance.parser.Direction
 import app.myfinance.ui.TxText
@@ -17,6 +21,17 @@ import app.myfinance.ui.components.groupByDay
 import app.myfinance.ui.components.toItem
 import java.time.LocalDate
 import java.time.YearMonth
+
+/** What the page of Betting shows on top: it runs both ways, so it says what went in, what came back and what that came to. */
+data class BettingUi(
+    val month: BettingTotal,
+    val monthBefore: BettingTotal,
+    /** Six months ending with the chosen one: money in is what came back, money out what was put in. */
+    val flows: List<MonthFlow>,
+    /** All the app knows of, and the day of the first. */
+    val ever: BettingTotal,
+    val since: LocalDate,
+)
 
 data class CategoryUiState(
     val loading: Boolean = true,
@@ -39,6 +54,8 @@ data class CategoryUiState(
     val suggestedBudgetMinor: Long? = null,
     val places: List<PlaceTotal> = emptyList(),
     val days: List<DayGroup> = emptyList(),
+    /** Only for Betting, once there is any. */
+    val betting: BettingUi? = null,
 )
 
 object CategoryStateBuilder {
@@ -68,8 +85,9 @@ object CategoryStateBuilder {
             averageMinor = average,
             canBudget = spending && currency == "RWF",
             budget = budget?.let { BudgetMath.status(it, ledger.budgetMonth(month, currency, today, summary)) },
-            suggestedBudgetMinor = BudgetMath.suggest(average),
+            suggestedBudgetMinor = BudgetMath.suggestFor(category, average),
             places = if (spending && !isFees) Analytics.places(rows.map { it.countedIn(currency) }) else emptyList(),
+            betting = if (category == Categories.BETTING) betting(all, month, currency) else null,
             days = groupByDay(
                 rows,
                 today,
@@ -79,6 +97,8 @@ object CategoryStateBuilder {
                         when {
                             isFees && r.categorized.category.key != key -> t.feeMinor
                             t.direction == Direction.DEBIT -> t.amountMinor
+                            // What betting gave back is money in, as in the other lists.
+                            category == Categories.BETTING -> 0
                             else -> -t.amountMinor
                         }
                     }
@@ -95,6 +115,21 @@ object CategoryStateBuilder {
                     row.toItem()
                 }
             },
+        )
+    }
+
+    private fun betting(all: List<Categorized>, month: YearMonth, currency: String): BettingUi? {
+        val mine = all.filter { it.category == Categories.BETTING && it.txn.currency == currency }
+        fun inMonth(m: YearMonth) = Betting.total(mine.filter { it.txn.isIn(m) })
+        return BettingUi(
+            month = inMonth(month),
+            monthBefore = inMonth(month.minusMonths(1)),
+            flows = (5L downTo 0).map { back ->
+                val m = month.minusMonths(back)
+                inMonth(m).let { MonthFlow(m, incomeMinor = it.cameBackMinor, spentMinor = it.putInMinor) }
+            },
+            ever = Betting.total(mine),
+            since = mine.minOfOrNull { it.txn.date } ?: return null,
         )
     }
 }

@@ -16,6 +16,20 @@
         </intent>
     </shortcut>
     <shortcut
+        android:icon="@drawable/ic_shortcut_airtel"
+        android:shortcutId="airtel"
+        android:shortcutLongLabel="@string/shortcut_airtel_long"
+        android:shortcutShortLabel="@string/shortcut_airtel">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="app.myfinance.MainActivity"
+            android:targetPackage="app.myfinance">
+            <extra
+                android:name="app.myfinance.OPEN"
+                android:value="SEND_AIRTEL" />
+        </intent>
+    </shortcut>
+    <shortcut
         android:icon="@drawable/ic_shortcut_shop"
         android:shortcutId="shop"
         android:shortcutLongLabel="@string/shortcut_shop_long"

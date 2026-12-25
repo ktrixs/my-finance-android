@@ -540,6 +540,53 @@ object AppIcons {
         }
     }
 
+    val Casino: ImageVector by lazy {
+        materialIcon(name = "Rounded.Casino") {
+            materialPath {
+                moveTo(19.0f, 3.0f)
+                horizontalLineTo(5.0f)
+                curveTo(3.9f, 3.0f, 3.0f, 3.9f, 3.0f, 5.0f)
+                verticalLineToRelative(14.0f)
+                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                horizontalLineToRelative(14.0f)
+                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                verticalLineTo(5.0f)
+                curveTo(21.0f, 3.9f, 20.1f, 3.0f, 19.0f, 3.0f)
+                close()
+                moveTo(7.5f, 18.0f)
+                curveTo(6.67f, 18.0f, 6.0f, 17.33f, 6.0f, 16.5f)
+                reflectiveCurveTo(6.67f, 15.0f, 7.5f, 15.0f)
+                reflectiveCurveTo(9.0f, 15.67f, 9.0f, 16.5f)
+                reflectiveCurveTo(8.33f, 18.0f, 7.5f, 18.0f)
+                close()
+                moveTo(7.5f, 9.0f)
+                curveTo(6.67f, 9.0f, 6.0f, 8.33f, 6.0f, 7.5f)
+                reflectiveCurveTo(6.67f, 6.0f, 7.5f, 6.0f)
+                reflectiveCurveTo(9.0f, 6.67f, 9.0f, 7.5f)
+                reflectiveCurveTo(8.33f, 9.0f, 7.5f, 9.0f)
+                close()
+                moveTo(12.0f, 13.5f)
+                curveToRelative(-0.83f, 0.0f, -1.5f, -0.67f, -1.5f, -1.5f)
+                reflectiveCurveToRelative(0.67f, -1.5f, 1.5f, -1.5f)
+                reflectiveCurveToRelative(1.5f, 0.67f, 1.5f, 1.5f)
+                reflectiveCurveTo(12.83f, 13.5f, 12.0f, 13.5f)
+                close()
+                moveTo(16.5f, 18.0f)
+                curveToRelative(-0.83f, 0.0f, -1.5f, -0.67f, -1.5f, -1.5f)
+                reflectiveCurveToRelative(0.67f, -1.5f, 1.5f, -1.5f)
+                reflectiveCurveToRelative(1.5f, 0.67f, 1.5f, 1.5f)
+                reflectiveCurveTo(17.33f, 18.0f, 16.5f, 18.0f)
+                close()
+                moveTo(16.5f, 9.0f)
+                curveTo(15.67f, 9.0f, 15.0f, 8.33f, 15.0f, 7.5f)
+                reflectiveCurveTo(15.67f, 6.0f, 16.5f, 6.0f)
+                reflectiveCurveTo(18.0f, 6.67f, 18.0f, 7.5f)
+                reflectiveCurveTo(17.33f, 9.0f, 16.5f, 9.0f)
+                close()
+            }
+        }
+    }
+
     val Celebration: ImageVector by lazy {
         materialIcon(name = "Rounded.Celebration") {
             materialPath {

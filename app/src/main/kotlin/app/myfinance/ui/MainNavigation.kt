@@ -18,7 +18,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import app.myfinance.data.settings.SettingsRepository
-import app.myfinance.pay.PayeeKind
+import app.myfinance.pay.PayRoute
 import app.myfinance.reminders.Opens
 import app.myfinance.ui.activity.ActivityScreen
 import app.myfinance.ui.binance.AddBinanceScreen
@@ -82,14 +82,14 @@ object Routes {
     /** Living off your savings, at the share you keep now or at [sharePercent]. */
     fun independence(sharePercent: Int? = null) = if (sharePercent == null) "independence" else "independence?share=$sharePercent"
 
-    /** Paying from MoMo, starting from the kind of payee. */
-    fun pay(kind: PayeeKind) = "pay/${kind.name}"
+    /** Paying from MoMo, by [route]: to a number on MTN or Airtel, a shop or your bank. */
+    fun pay(route: PayRoute) = "pay/${route.name}"
 
     /** Paying whoever got the payment [txId], again. */
-    fun payAgain(txId: Long) = "pay/${PayeeKind.NUMBER.name}?tx=$txId"
+    fun payAgain(txId: Long) = "${pay(PayRoute.MOMO_NUMBER)}?tx=$txId"
 
     /** Paying back what is owed on a loan, by its key. */
-    fun payBack(loan: String) = "pay/${PayeeKind.NUMBER.name}?loan=${Uri.encode(loan)}"
+    fun payBack(loan: String) = "${pay(PayRoute.MOMO_NUMBER)}?loan=${Uri.encode(loan)}"
 
     fun category(key: String, month: YearMonth? = null, currency: String = "RWF") =
         "category/$key?month=${month ?: YearMonth.now()}&currency=$currency"
@@ -123,9 +123,9 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel(), requests: OpenReq
             screens.closeAll()
             tab = Tab.INSIGHTS
         }
-        asked.pays?.let { kind ->
+        asked.pays?.let { route ->
             screens.closeAll()
-            screens.open(Routes.pay(kind))
+            screens.open(Routes.pay(route))
         }
         requests.done()
     }

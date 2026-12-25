@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -27,10 +28,15 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,6 +44,7 @@ import app.myfinance.insights.CategoryTotal
 import app.myfinance.insights.Hue
 import app.myfinance.insights.Insight
 import app.myfinance.insights.InsightKind
+import app.myfinance.insights.MonthFlow
 import app.myfinance.insights.MonthSummary
 import app.myfinance.insights.PlaceTotal
 import app.myfinance.insights.RecurringPayment
@@ -248,13 +255,83 @@ fun PlaceRow(place: PlaceTotal, currency: String, modifier: Modifier = Modifier,
         Column(Modifier.weight(1f)) {
             Text(place.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                if (place.count == 1) "1 payment" else "${place.count} payments",
+                listOfNotNull(
+                    if (place.count == 1) "1 payment" else "${place.count} payments",
+                    // A betting company runs both ways.
+                    if (place.backMinor > 0) "${moneyText(place.backMinor, currency)} back" else null,
+                ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.width(8.dp))
-        AmountText(place.amountMinor, currency, style = MaterialTheme.typography.titleSmall, tabular = true, currencyScale = 0.72f)
+        CostText(place.amountMinor, currency, style = MaterialTheme.typography.titleSmall)
+    }
+}
+
+/** What something cost you, or in green with a plus what you came out ahead when [minor] is below 0. */
+@Composable
+fun CostText(minor: Long, currency: String, style: TextStyle, modifier: Modifier = Modifier) = AmountText(
+    if (minor < 0) -minor else minor,
+    currency,
+    modifier,
+    style = style,
+    color = if (minor < 0) AppTheme.colors.moneyIn else Color.Unspecified,
+    signed = minor < 0,
+    tabular = true,
+    currencyScale = 0.72f,
+)
+
+/**
+ * Six months of money going both ways, with the chosen month's figures under the chart. [inShort] and [outShort] name
+ * those figures, where there is less room.
+ */
+@Composable
+fun FlowsCard(
+    title: String,
+    flows: List<MonthFlow>,
+    currency: String,
+    modifier: Modifier = Modifier,
+    inName: String = "Money in",
+    outName: String = "Money out",
+    inShort: String = inName,
+    outShort: String = outName,
+    netName: String = "Left over",
+) {
+    val colors = AppTheme.colors
+    var selected by remember(flows) { mutableIntStateOf(flows.lastIndex) }
+    val flow = flows.getOrNull(selected) ?: return
+    AppCard(modifier) {
+        SectionHeader(title, subtitle = "The last six months")
+        Spacer(Modifier.height(14.dp))
+        CashFlowChart(flows, currency, selected, onSelect = { selected = it })
+        Spacer(Modifier.height(10.dp))
+        LegendRow(listOf(colors.chartIncome to inName, colors.chartSpending to outName), line = false)
+        Spacer(Modifier.height(14.dp))
+        HorizontalDivider(color = colors.grid)
+        Spacer(Modifier.height(12.dp))
+        Text(flow.month.format(MONTH), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MiniStat(inShort, flow.incomeMinor, currency, Modifier.weight(1f), showCurrency = false)
+            MiniStat(outShort, flow.spentMinor, currency, Modifier.weight(1f), showCurrency = false)
+            MiniStat(netName, flow.netMinor, currency, Modifier.weight(1f), signed = true, showCurrency = false)
+        }
+    }
+}
+
+/** A label and an amount on one line, for a card that adds something up. */
+@Composable
+fun AmountLine(label: String, minor: Long, currency: String, modifier: Modifier = Modifier, strong: Boolean = false) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            label,
+            style = if (strong) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        CostText(minor, currency, style = MaterialTheme.typography.titleSmall)
     }
 }
 

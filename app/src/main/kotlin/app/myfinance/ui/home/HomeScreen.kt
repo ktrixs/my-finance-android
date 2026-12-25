@@ -56,7 +56,7 @@ import app.myfinance.insights.Hue
 import app.myfinance.insights.InsightKind
 import app.myfinance.insights.SafeToSpend
 import app.myfinance.parser.Wallet
-import app.myfinance.pay.PayeeKind
+import app.myfinance.pay.PayRoute
 import app.myfinance.ui.Tab
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
@@ -118,7 +118,7 @@ data class HomeActions(
     val onOpenSort: () -> Unit = {},
     val onOpenLoans: () -> Unit = {},
     val onOpenBinance: () -> Unit = {},
-    val onPay: (PayeeKind) -> Unit = {},
+    val onPay: (PayRoute) -> Unit = {},
     /** The day the next salary comes; null goes back to the app's guess. */
     val onSetPayday: (LocalDate?) -> Unit = {},
     /** Whether a payment from Binance was the payment to make it looks like. */
@@ -412,19 +412,21 @@ private fun FlowPill(label: String, minor: Long?, icon: ImageVector, modifier: M
 
 /** Paying from MoMo, one tap from the balance it comes out of. */
 @Composable
-private fun PayButtons(onPay: (PayeeKind) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        PayButton("Send money", AppIcons.Send, Modifier.weight(1f)) { onPay(PayeeKind.NUMBER) }
-        PayButton("Pay a shop", AppIcons.Storefront, Modifier.weight(1f)) { onPay(PayeeKind.SHOP) }
-        PayButton("To my bank", AppIcons.AccountBalance, Modifier.weight(1f)) { onPay(PayeeKind.BANK) }
+private fun PayButtons(onPay: (PayRoute) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Always on two lines, so that the four stay alike whatever the width.
+        PayButton("Send to\nMTN", AppIcons.Send, Hue.YELLOW, Modifier.weight(1f)) { onPay(PayRoute.MOMO_NUMBER) }
+        PayButton("Send to\nAirtel", AppIcons.Send, Hue.RED, Modifier.weight(1f)) { onPay(PayRoute.EKASH_NUMBER) }
+        PayButton("Pay a\nshop", AppIcons.Storefront, Hue.GREEN, Modifier.weight(1f)) { onPay(PayRoute.MOMO_PAY) }
+        PayButton("To my\nbank", AppIcons.AccountBalance, Hue.BLUE, Modifier.weight(1f)) { onPay(PayRoute.EKASH_ACCOUNT) }
     }
 }
 
 @Composable
-private fun PayButton(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
-    AppCard(modifier.fillMaxHeight(), onClick = onClick, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 14.dp)) {
+private fun PayButton(label: String, icon: ImageVector, hue: Hue, modifier: Modifier, onClick: () -> Unit) {
+    AppCard(modifier.fillMaxHeight(), onClick = onClick, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 14.dp)) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            HueAvatar(icon, Hue.GREEN)
+            HueAvatar(icon, hue)
             Spacer(Modifier.height(8.dp))
             Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
         }

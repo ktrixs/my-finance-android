@@ -37,8 +37,8 @@ data class RecurringPayment(
 /**
  * Finds payments made to the same payee at a steady rhythm and for a similar amount: bills,
  * subscriptions, rent, a gym. It needs three payments at least, and the last one must be recent enough
- * that the habit still looks alive. Everyday spending (the weekly shop, rides, meals out) and money for
- * people you know are left out even when they are regular: neither is a commitment to plan around. A
+ * that the habit still looks alive. Everyday spending (the weekly shop, rides, meals out), betting and money
+ * for people you know are left out even when they are regular: none is a commitment to plan around. A
  * person you pay for something, like your landlord, is found once their payments are filed under it.
  */
 object RecurringDetector {
@@ -53,6 +53,7 @@ object RecurringDetector {
         Categories.FEES,
         Categories.SENT_PEOPLE,
         Categories.GIFTS,
+        Categories.BETTING,
     )
 
     fun detect(all: List<Categorized>, today: LocalDate, currency: String): List<RecurringPayment> {

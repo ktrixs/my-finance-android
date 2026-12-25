@@ -86,6 +86,7 @@ import app.myfinance.data.db.PaymentStatus
 import app.myfinance.pay.FilledIn
 import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.MomoSim
+import app.myfinance.pay.Network
 import app.myfinance.pay.Opened
 import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
@@ -501,6 +502,27 @@ class ScreenshotTest {
 
     @Test fun categoryFees() = shoot("05-category-fees") { CategoryContent(categoryState("fees")) }
 
+    private fun bettingState(month: YearMonth) = CategoryStateBuilder.build(data.bettingLedger, data.budgets, "betting", month, "RWF", data.today)
+
+    /** Betting runs both ways: what went in, what came back, and what that came to. */
+    @Test @Config(qualifiers = TALL)
+    fun categoryBetting() = shoot("05-category-betting-dark", dark = true) { CategoryContent(bettingState(december)) }
+
+    /** The month before, which ended ahead. */
+    @Test @Config(qualifiers = TALL)
+    fun categoryBettingAhead() = shoot("05-category-betting-ahead") { CategoryContent(bettingState(YearMonth.of(2026, 11))) }
+
+    /** What betting won is income, and nothing of it is spending. */
+    @Test @Config(qualifiers = TALLEST)
+    fun insightsBetting() = shoot("02-insights-betting-ahead") {
+        InsightsContent(InsightsStateBuilder.build(data.bettingLedger, data.budgets, YearMonth.of(2026, 11), "RWF", data.today))
+    }
+
+    @Test fun transactionBettingPayout() = shoot("06-transaction-betting-payout") {
+        val row = data.bettingLedger.rows.single { it.entity.amountMinor == 60_000L && it.categorized.category.key == "betting" }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
+    }
+
     @Test fun transaction() = shoot("06-transaction") {
         val row = data.ledger.rows.first { it.entity.counterparty == "Blue Lake Cafe" }
         TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
@@ -785,8 +807,27 @@ class ScreenshotTest {
 
     @Test fun paySomeoneDark() = shoot("16-pay-someone-dark", dark = true) { Paying(PayForm(picked = aline(), amountText = "5000")) }
 
+    private val onAirtel by lazy { data.payData(ledger = data.airtelLedger) }
+
+    /** Who was paid on Airtel before, most of them without a number in MoMo's messages. */
+    @Test fun payAirtel() = shoot("16-pay-airtel") { Paying(PayForm(network = Network.AIRTEL), onAirtel) }
+
+    @Test fun payAirtelDark() = shoot("16-pay-airtel-dark", dark = true) { Paying(PayForm(network = Network.AIRTEL), onAirtel) }
+
+    @Test fun payAirtelFirst() = shoot("16-pay-airtel-first") { Paying(PayForm(network = Network.AIRTEL), data.payData(saved = emptyList())) }
+
+    @Test fun payAirtelNumberNeeded() = shoot("16-pay-airtel-number-needed-dark", dark = true) {
+        val sandrine = onAirtel.people.first { it.momoName == "SANDRINE UWERA" }
+        Paying(PayForm(picked = sandrine, digits = "0730000004", amountText = "15000"), onAirtel, momoSim = knownSim)
+    }
+
     /** A number typed in full, on Airtel, that the app has never paid; on a phone with another operator's SIM. */
-    @Test fun payNewAirtelNumber() = shoot("16-pay-airtel") { Paying(PayForm(query = "0730000003", amountText = "20000"), sim = Sim.OTHER) }
+    @Test fun payNewAirtelNumber() = shoot("16-pay-airtel-new") { Paying(PayForm(query = "0730000003", amountText = "20000"), sim = Sim.OTHER) }
+
+    /** What you chose goes against how the number starts. */
+    @Test fun payMovedNumber() = shoot("16-pay-airtel-moved") {
+        Paying(PayForm(query = "0780000003", amountText = "20000").to(PayRoute.EKASH_NUMBER))
+    }
 
     /** Someone paid before whose number MoMo hides, while it is typed; and more than there is on MoMo. */
     @Test fun payNumberNeeded() = shoot("16-pay-number-needed") {
@@ -970,6 +1011,19 @@ class ScreenshotTest {
                 direction = Direction.DEBIT,
                 payee = "Sandrine Uwera",
                 canAlwaysLoan = true,
+                onPick = { _, _ -> },
+                modifier = Modifier.padding(top = 24.dp),
+            )
+        }
+    }
+
+    /** The same for money that came in: from a friend, from betting, or your own. */
+    @Test fun pickerMoneyIn() = still("11-picker-money-in") {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), modifier = Modifier.padding(top = 24.dp)) {
+            CategoryPickerContent(
+                current = Categories.BETTING,
+                direction = Direction.CREDIT,
+                payee = "KIVU BET Ltd",
                 onPick = { _, _ -> },
                 modifier = Modifier.padding(top = 24.dp),
             )

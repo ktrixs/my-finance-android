@@ -34,6 +34,9 @@ object Categories {
     val PERSONAL_CARE = Category("personal_care", "Personal care", CategoryType.SPENDING, Hue.MAGENTA)
     val EDUCATION = Category("education", "Education", CategoryType.SPENDING, Hue.AQUA)
     val ENTERTAINMENT = Category("entertainment", "Going out & fun", CategoryType.SPENDING, Hue.MAGENTA)
+
+    /** Runs both ways: what a betting company sends back comes off what went to it. See [Betting]. */
+    val BETTING = Category("betting", "Betting", CategoryType.SPENDING, Hue.GREEN)
     val SENT_PEOPLE = Category("sent_people", "Sent to people", CategoryType.SPENDING, Hue.MAGENTA)
     val GIFTS = Category("gifts", "Gifts & giving", CategoryType.SPENDING, Hue.RED)
     val INSURANCE = Category("insurance", "Insurance", CategoryType.SPENDING, Hue.BLUE)
@@ -57,8 +60,8 @@ object Categories {
 
     val all: List<Category> = listOf(
         GROCERIES, EATING_OUT, TRANSPORT, AIRTIME_DATA, UTILITIES, TV_SUBSCRIPTIONS, HOME_RENT, SHOPPING,
-        CARD_PAYMENTS, ONLINE_PAYMENTS, HEALTH, PERSONAL_CARE, EDUCATION, ENTERTAINMENT, SENT_PEOPLE, GIFTS,
-        INSURANCE, TAXES_GOV, CASH, FEES, OTHER,
+        CARD_PAYMENTS, ONLINE_PAYMENTS, HEALTH, PERSONAL_CARE, EDUCATION, ENTERTAINMENT, BETTING, SENT_PEOPLE,
+        GIFTS, INSURANCE, TAXES_GOV, CASH, FEES, OTHER,
         SALARY, FROM_PEOPLE, REFUNDS, OTHER_INCOME,
         TRANSFERS, SAVINGS,
         LOANS,

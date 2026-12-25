@@ -1,5 +1,6 @@
 package app.myfinance.pay
 
+import app.myfinance.insights.Txn
 import app.myfinance.parser.TxKind
 import app.myfinance.pay.Payments.NOW
 import app.myfinance.pay.Payments.byEkash
@@ -117,7 +118,6 @@ class KnownPayeesTest {
         assertEquals("ALINE UWASE", aline.momoName)
         assertEquals("0780000001", aline.digits)
         assertEquals(7, aline.savedId)
-        assertEquals(Network.MTN, aline.network)
     }
 
     @Test
@@ -127,6 +127,15 @@ class KnownPayeesTest {
         val moved = KnownPayees.people(emptyList(), listOf(person(1, "0780000001", network = Network.AIRTEL))).single()
         assertEquals(Network.AIRTEL, moved.network)
         assertEquals("0780 000 001", moved.name, "nobody named it yet")
+    }
+
+    @Test
+    fun `a payment that hides the number says nothing about the network of the one it joins`() {
+        val saved = listOf(person(1, "0720000002", momoName = "PATRICK NSHUTI"))
+        fun patrick(vararg paid: Txn) = KnownPayees.people(categorized(*paid), saved).single()
+        val byName = patrick(toPerson("PATRICK NSHUTI", 5_000))
+        assertEquals(listOf("0720000002", 1, null), listOf(byName.digits, byName.times, byName.network), "he may have an MTN number too")
+        assertEquals(Network.MTN, patrick(toPerson("PATRICK NSHUTI", 5_000, phone = "250720000002")).network, "to this very number")
     }
 
     @Test

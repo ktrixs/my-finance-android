@@ -13,6 +13,7 @@ import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.Network
 import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
@@ -61,6 +62,12 @@ class PayUiTest {
 
     private fun sent(name: String, amount: Long, at: LocalDateTime = now.minusDays(3), phone: String? = "2507XXXXXXXX", category: String? = null) =
         tx(Template.MOMO_P2P_SENT, name, amount, at, phone, category = category)
+
+    /** By eKash: MoMo's message has the name, and no number at all. */
+    private fun toAirtel(name: String, amount: Long, at: LocalDateTime = now.minusDays(3)) = tx(Template.MOMO_BANK_TRANSFER, name, amount, at, bank = "AIRTEL", fee = 20)
+
+    /** The page as it opens for an Airtel number. */
+    private val airtel = PayForm(network = Network.AIRTEL)
 
     private fun shop(name: String, amount: Long, at: LocalDateTime = now.minusDays(3)) = tx(Template.MOMO_MERCHANT_PAYMENT, name, amount, at)
 
@@ -173,12 +180,70 @@ class PayUiTest {
         fun route(form: PayForm, data: PayData = data()) = build(form.withAmount("20000"), data).payment?.route
         assertEquals(PayRoute.MOMO_NUMBER, route(PayForm(query = "0780000001")))
         assertEquals(PayRoute.EKASH_NUMBER, route(PayForm(query = "0730000001")))
-        assertEquals(PayRoute.EKASH_NUMBER, route(PayForm(query = "0780000001", network = Network.AIRTEL)))
+        assertEquals("the number has the last word on what you chose before it", PayRoute.MOMO_NUMBER, route(airtel.copy(query = "0780000001")))
+        assertEquals("and you have it on the number", PayRoute.EKASH_NUMBER, route(PayForm(query = "0780000001").to(PayRoute.EKASH_NUMBER)))
         val moved = data(saved = listOf(aline.copy(network = Network.AIRTEL)))
         assertEquals("as it was paid before", PayRoute.EKASH_NUMBER, route(PayForm(query = "0780000001"), moved))
-        assertEquals(PayRoute.MOMO_NUMBER, route(PayForm(query = "0780000001", network = Network.MTN), moved))
+        assertEquals(PayRoute.MOMO_NUMBER, route(PayForm(query = "0780000001").to(PayRoute.MOMO_NUMBER), moved))
         assertEquals(PayRoute.MOMO_PAY, route(PayForm(PayeeKind.SHOP, query = "052341")))
         assertEquals(PayRoute.EKASH_ACCOUNT, route(PayForm(PayeeKind.BANK), data(saved = listOf(account))))
+    }
+
+    @Test
+    fun `the choice on top follows the number from its third digit on`() {
+        fun shown(form: PayForm) = build(form).let { it.network to it.startsLike }
+        assertEquals(Network.MTN to null, shown(PayForm()))
+        assertEquals(Network.MTN to null, shown(PayForm(query = "07")))
+        assertEquals("as chosen, so there is nothing to explain", Network.MTN to null, shown(PayForm(query = "078")))
+        assertEquals(Network.AIRTEL to Network.AIRTEL, shown(PayForm(query = "073")))
+        assertEquals(Network.AIRTEL to Network.AIRTEL, shown(PayForm(query = "+250 72")))
+
+        assertEquals(Network.AIRTEL to null, shown(airtel))
+        assertEquals(Network.AIRTEL to null, shown(airtel.copy(query = "0730000001")))
+        assertEquals(Network.MTN to Network.MTN, shown(airtel.copy(query = "078")))
+        assertEquals("a name says nothing", Network.AIRTEL to null, shown(airtel.copy(query = "aline")))
+        assertEquals("a shop is on neither", null to null, shown(PayForm(PayeeKind.SHOP, query = "0730")))
+    }
+
+    @Test
+    fun `what you say of a number holds while you finish it, and not for the next one`() {
+        fun shown(form: PayForm) = build(form).let { it.network to it.startsLike }
+        val said = PayForm(query = "0780").to(PayRoute.EKASH_NUMBER)
+        assertEquals(Network.AIRTEL to Network.MTN, shown(said))
+        assertEquals(Network.AIRTEL to Network.MTN, shown(said.copy(query = "0780000001")))
+        assertEquals("another start is another number", Network.MTN to Network.MTN, shown(said.copy(query = "0790000001")))
+        val someone = said.withPayee(KnownPayee(PayeeKind.NUMBER, "0780000001", given = "From your contacts"))
+        assertEquals(Network.MTN to Network.MTN, shown(someone))
+        assertEquals(Network.AIRTEL to Network.MTN, shown(someone.to(PayRoute.EKASH_NUMBER)))
+        assertEquals("back to choosing, on the page you see", Network.AIRTEL to null, shown(someone.withoutPayee(Network.AIRTEL)))
+    }
+
+    @Test
+    fun `offers the people on Airtel apart, and finds everyone by name`() {
+        val people = data(sent("GRACE INGABIRE", 5_000), toAirtel("SANDRINE UWERA", 9_000), saved = listOf(aline, aline.copy(id = 5, digits = "0720000002", name = "Patrick")))
+        fun offered(form: PayForm) = build(form, people).choices.map { it.name }
+        assertEquals(listOf("My sister", "Grace Ingabire"), offered(PayForm()))
+        assertEquals(listOf("Patrick", "Sandrine Uwera"), offered(airtel))
+        assertEquals("nothing is typed yet", listOf("Patrick", "Sandrine Uwera"), offered(airtel.copy(query = "+")))
+        assertEquals(listOf("Sandrine Uwera"), offered(PayForm(query = "sandrine")))
+        assertEquals(listOf("Grace Ingabire"), offered(airtel.copy(query = "grace")))
+        assertEquals("nobody there yet", emptyList<String>(), build(airtel, data(sent("GRACE INGABIRE", 5_000))).choices.map { it.name })
+    }
+
+    @Test
+    fun `someone paid on Airtel is paid there again, unless you give another number of theirs`() {
+        val data = data(toAirtel("SANDRINE UWERA", 9_000))
+        val form = PayForm(picked = data.people.single(), amountText = "9000")
+        assertEquals(Network.AIRTEL, build(form, data).network)
+        assertEquals(PayRoute.EKASH_NUMBER, build(form.copy(digits = "0730000001"), data).payment?.route)
+        assertEquals("they have an MTN number too", PayRoute.MOMO_NUMBER, build(form.copy(digits = "0780000001"), data).payment?.route)
+        assertEquals("a start that tells nothing", PayRoute.EKASH_NUMBER, build(form.copy(digits = "0750000001"), data).payment?.route)
+        assertEquals("only what is new needs saying", listOf(null, Network.MTN), listOf("0730000001", "0780000001").map { build(form.copy(digits = it), data).startsLike })
+        assertEquals("before there is a number", Network.MTN, build(form.to(PayRoute.MOMO_NUMBER), data).network)
+
+        val grace = data(sent("GRACE INGABIRE", 5_000))
+        val moved = PayForm(picked = grace.people.single(), digits = "0730000001", amountText = "5000")
+        assertEquals("never an Airtel number in MTN's own code", PayRoute.EKASH_NUMBER, build(moved, grace).payment?.route)
     }
 
     // How much
@@ -280,7 +345,7 @@ class PayUiTest {
         val form = PayForm(query = "0780000001", amountText = "5000")
         assertEquals(SamePayment(now.minusMinutes(2), confirmed = false), build(form, data(waiting = listOf(opened(now.minusMinutes(2))))).same)
         assertNull(build(form, data(waiting = listOf(opened(now.minusMinutes(20))))).same)
-        assertNull("the same number on Airtel is another payment", build(form.copy(network = Network.AIRTEL), data(waiting = listOf(opened(now)))).same)
+        assertNull("the same number on Airtel is another payment", build(form.to(PayRoute.EKASH_NUMBER), data(waiting = listOf(opened(now)))).same)
     }
 
     // From a past payment, or a loan
@@ -304,6 +369,17 @@ class PayUiTest {
         assertNull(form.picked!!.digits)
         assertEquals("996", form.picked!!.numberEnd)
         assertEquals(Missing.DIGITS, build(form, data).missing)
+    }
+
+    @Test
+    fun `pays again on Airtel whoever was paid there`() {
+        val past = toAirtel("SANDRINE UWERA", 9_000)
+        val twoOfThem = listOf(aline.copy(momoName = "SANDRINE UWERA"), aline.copy(id = 5, digits = "0730000002", momoName = "SANDRINE UWERA"))
+        val data = data(past, saved = twoOfThem)
+        val form = PayUi.again(data.ledger.rows.single(), data)
+        assertNull("which of them, the message doesn't say", form.picked!!.digits)
+        assertEquals(Network.AIRTEL, build(form, data).network)
+        assertEquals(PayRoute.EKASH_NUMBER, build(form.copy(digits = "0730000002"), data).payment?.route)
     }
 
     @Test
@@ -363,10 +439,15 @@ class PayUiTest {
     }
 
     @Test
-    fun `another kind of payee keeps how much, not who`() {
-        val form = PayForm(query = "0780000001", network = Network.AIRTEL, amountText = "5000", note = "Lunch", categoryKey = Categories.GIFTS.key)
-        assertEquals(PayForm(PayeeKind.SHOP, amountText = "5000", note = "Lunch"), form.to(PayeeKind.SHOP))
-        assertEquals(form, form.to(PayeeKind.NUMBER))
+    fun `another kind of payee keeps how much, another network also who`() {
+        val form = airtel.copy(query = "0780000001", amountText = "5000", note = "Lunch", categoryKey = Categories.GIFTS.key)
+        val shop = PayForm(PayeeKind.SHOP, amountText = "5000", note = "Lunch")
+        assertEquals(shop, form.to(PayRoute.MOMO_PAY))
+        assertEquals(shop, shop.to(PayRoute.MOMO_PAY))
+        assertEquals(airtel.copy(amountText = "5000", note = "Lunch"), shop.to(PayRoute.EKASH_NUMBER))
+        val mtn = form.to(PayRoute.MOMO_NUMBER)
+        assertEquals(form.copy(network = Network.MTN, networkFor = "078"), mtn)
+        assertEquals(form.copy(networkFor = "078"), mtn.to(PayRoute.EKASH_NUMBER))
     }
 
     @Test

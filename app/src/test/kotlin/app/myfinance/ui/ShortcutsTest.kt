@@ -3,7 +3,7 @@ package app.myfinance.ui
 import android.app.Application
 import app.myfinance.MainActivity
 import app.myfinance.R
-import app.myfinance.pay.PayeeKind
+import app.myfinance.pay.PayRoute
 import app.myfinance.reminders.Opens
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -31,9 +31,15 @@ class ShortcutsTest {
     }
 
     @Test
-    fun `each opens paying on its own kind of payee`() {
+    fun `each opens paying on its own way to pay`() {
         val opens = values("extra", "value").map(Opens::valueOf)
-        assertEquals(listOf(PayeeKind.NUMBER, PayeeKind.SHOP, PayeeKind.BANK), opens.map { it.pays })
+        assertEquals(listOf(PayRoute.MOMO_NUMBER, PayRoute.EKASH_NUMBER, PayRoute.MOMO_PAY, PayRoute.EKASH_ACCOUNT), opens.map { it.pays })
+    }
+
+    /** A notification on screen is known by where its reminder leads: a number that changed would leave the old one standing. */
+    @Test
+    fun `reminders keep the numbers they had`() {
+        assertEquals(listOf(Opens.HOME, Opens.INSIGHTS, Opens.SEND, Opens.PAY_SHOP, Opens.TO_BANK, Opens.SEND_AIRTEL), Opens.entries.toList())
     }
 
     @Test

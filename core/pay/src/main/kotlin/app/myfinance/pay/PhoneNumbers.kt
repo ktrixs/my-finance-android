@@ -28,10 +28,22 @@ object PhoneNumbers {
      * Whose number a [local] one is, by how it starts; null for a start neither network uses. A number that moved
      * to the other network keeps its start, so this is only where to begin.
      */
-    fun network(local: String): Network? = when (local.take(3)) {
+    fun network(local: String): Network? = when (local.take(START)) {
         "078", "079" -> Network.MTN
         "072", "073" -> Network.AIRTEL
         else -> null
+    }
+
+    /**
+     * How the number in [text] starts, "078", as soon as enough of it is typed to tell; null before that, and for
+     * anything that doesn't start like a mobile number or isn't one at all.
+     */
+    fun start(text: String): String? {
+        if (text.any { it.isLetter() }) return null
+        var digits = text.filter { it in DIGITS }.removePrefix("00")
+        if (digits.startsWith(COUNTRY)) digits = digits.drop(COUNTRY.length)
+        if (!digits.startsWith("0")) digits = "0$digits"
+        return digits.take(START).takeIf { it.length == START && it.startsWith("07") }
     }
 
     /** A [local] number the way MoMo's messages write it: "250780000001". */
@@ -52,6 +64,9 @@ object PhoneNumbers {
         shown?.trimEnd()?.takeLastWhile { it in DIGITS }?.takeLast(LENGTH - 1)?.takeIf { it.length >= TELLING }
 
     private const val COUNTRY = "250"
+
+    /** The digits that tell the networks apart, as in "078". */
+    private const val START = 3
 
     /** Fewer digits than this at the end of a masked number fit too many numbers to mean anything. */
     private const val TELLING = 2

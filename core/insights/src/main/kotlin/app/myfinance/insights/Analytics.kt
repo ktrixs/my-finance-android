@@ -21,8 +21,12 @@ data class PlaceTotal(
     val name: String,
     val matchKey: String?,
     val category: Category,
+    /** What it cost you: at a betting company less what came back, so below 0 when that was more. */
     val amountMinor: Long,
+    /** How many times you paid it. */
     val count: Int,
+    /** What came back from a betting company, already taken off [amountMinor]. */
+    val backMinor: Long = 0,
 )
 
 data class FeeLine(val label: String, val amountMinor: Long)
@@ -72,11 +76,17 @@ object Analytics {
     /** What one transaction adds to spending and income. Fees always count as spending. */
     internal data class Effect(val spent: Long, val income: Long, val fee: Long)
 
+    /** What [c] adds to spending, its fee included; below 0 when money came back. */
+    fun spent(c: Categorized): Long = effect(c).let { it.spent + it.fee }
+
+    /** What [c] adds to income. */
+    fun earned(c: Categorized): Long = effect(c).income
+
     internal fun effect(c: Categorized): Effect {
         val t = c.txn
         val signed = if (t.direction == Direction.DEBIT) t.amountMinor else -t.amountMinor
         return when (c.category.type) {
-            CategoryType.SPENDING -> Effect(spent = signed, income = 0, fee = t.feeMinor)
+            CategoryType.SPENDING -> Effect(spent = signed + c.wonMinor, income = c.wonMinor, fee = t.feeMinor)
             CategoryType.INCOME -> Effect(spent = 0, income = -signed, fee = t.feeMinor)
             CategoryType.TRANSFER, CategoryType.LOAN -> Effect(spent = 0, income = 0, fee = t.feeMinor)
         }
@@ -113,13 +123,9 @@ object Analytics {
         val spent = byCategory.values.sumOf { it.first }
         val categories = totals(byCategory, previousByCategory.mapValues { it.value.first })
 
-        val incomeByCategory = current.filter { it.category.type == CategoryType.INCOME }
-            .groupBy { it.category }
-            .mapValues { (_, list) -> list.sumOf { effect(it).income } to list.size }
+        val incomeByCategory = incomeByCategory(current)
         val income = incomeByCategory.values.sumOf { it.first }
-        val previousIncomeByCategory = previous.filter { it.category.type == CategoryType.INCOME }
-            .groupBy { it.category }.mapValues { (_, list) -> list.sumOf { effect(it).income } }
-        val incomeCategories = totals(incomeByCategory, previousIncomeByCategory)
+        val incomeCategories = totals(incomeByCategory, incomeByCategory(previous).mapValues { it.value.first })
 
         val daily = daily(current, month)
         val previousDaily = daily(previous, previousMonth)
@@ -141,7 +147,8 @@ object Analytics {
             incomeCategories = incomeCategories,
             dailySpent = daily,
             previousDailySpent = previousDaily,
-            places = places(current),
+            // Not a betting company that gave back all it got, or more: nothing was spent there.
+            places = places(current).filter { it.amountMinor > 0 },
             fees = fees,
             feesMinor = fees.sumOf { it.amountMinor },
             previousSpentSameDayMinor = sameDay,
@@ -152,7 +159,7 @@ object Analytics {
             overdraftUses = overdraftUses,
             overdraftFeesMinor = overdraftFees,
             transactionCount = current.size,
-            fromBinanceMinor = current.filter { it.txn.wallet == Wallet.BINANCE }.map(::effect).sumOf { it.spent + it.fee },
+            fromBinanceMinor = current.filter { it.txn.wallet == Wallet.BINANCE }.sumOf(::spent),
         )
     }
 
@@ -171,29 +178,36 @@ object Analytics {
         return totals
     }
 
+    /** Income per category with how many transactions made it. What was won at betting is under Betting. */
+    private fun incomeByCategory(list: List<Categorized>): Map<Category, Pair<Long, Int>> =
+        list.filter { it.category.type == CategoryType.INCOME || it.wonMinor != 0L }
+            .groupBy { it.category }
+            // A bet that took from the winnings isn't one more time money came in.
+            .mapValues { (_, group) -> group.sumOf(::earned) to group.count { it.wonMinor >= 0 } }
+
     private fun daily(list: List<Categorized>, month: YearMonth): List<Long> {
         val days = LongArray(month.lengthOfMonth())
-        for (c in list) {
-            val e = effect(c)
-            days[c.txn.date.dayOfMonth - 1] += e.spent + e.fee
-        }
+        for (c in list) days[c.txn.date.dayOfMonth - 1] += spent(c)
         return days.toList()
     }
 
     /** Payees money was spent at, largest first. Cash-outs and fees are left out: they are not places. */
     fun places(list: List<Categorized>): List<PlaceTotal> = list
         .filter {
-            it.category.type == CategoryType.SPENDING && it.txn.direction == Direction.DEBIT &&
+            it.category.type == CategoryType.SPENDING && (it.txn.direction == Direction.DEBIT || it.category == Categories.BETTING) &&
                 it.matchKey != null && it.category != Categories.FEES && it.txn.template != Template.MOMO_CASH_OUT
         }
         .groupBy { it.matchKey!! }
         .map { (key, group) ->
+            val (paid, back) = group.partition { it.txn.direction == Direction.DEBIT }
+            val backMinor = back.sumOf { it.txn.amountMinor }
             PlaceTotal(
-                name = Names.display(group.last().txn.counterparty?.takeIf { it.isNotBlank() } ?: group.last().txn.description),
+                name = group.last().txn.let { t -> Names.display(t.counterparty?.takeIf { it.isNotBlank() } ?: t.description) },
                 matchKey = key,
                 category = group.groupingBy { it.category }.eachCount().maxByOrNull { it.value }!!.key,
-                amountMinor = group.sumOf { it.txn.amountMinor },
-                count = group.size,
+                amountMinor = paid.sumOf { it.txn.amountMinor } - backMinor,
+                count = paid.size,
+                backMinor = backMinor,
             )
         }
         .sortedWith(compareByDescending<PlaceTotal> { it.amountMinor }.thenByDescending { it.count })

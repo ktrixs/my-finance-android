@@ -125,6 +125,16 @@ class HiddenAmountsTest {
     }
 
     @Test
+    fun betting() = check { CategoryContent(CategoryStateBuilder.build(data.bettingLedger, data.budgets, "betting", december, "RWF", data.today)) }
+
+    /** The one payout that was a win for part of it, and says how much. */
+    @Test
+    fun `a betting payout`() = check {
+        val row = data.bettingLedger.rows.single { it.entity.amountMinor == 60_000L && it.categorized.category.key == "betting" }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
+    }
+
+    @Test
     fun home() = check {
         val state = HomeStateBuilder.build(
             data.summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset,

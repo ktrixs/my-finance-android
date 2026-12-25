@@ -121,7 +121,9 @@ fun CategoryContent(
         ) {
             if (category == null) return@ArrivingList
             val card = Modifier.padding(start = ScreenPadding, end = ScreenPadding, bottom = CardGap)
-            item("header") {
+            val betting = state.betting
+            if (betting != null) bettingCards(betting, state, card)
+            if (betting == null) item("header") {
                 AppCard(card) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CategoryAvatar(category, size = 48.dp)
@@ -200,7 +202,7 @@ fun CategoryContent(
             if (state.places.isNotEmpty()) {
                 item("places") {
                     AppCard(card, contentPadding = PaddingValues(vertical = 14.dp)) {
-                        SectionHeader("Where you paid", Modifier.padding(horizontal = 20.dp))
+                        SectionHeader(if (betting != null) "Company by company" else "Where you paid", Modifier.padding(horizontal = 20.dp))
                         Spacer(Modifier.height(4.dp))
                         state.places.take(5).forEach { PlaceRow(it, state.currency) }
                     }

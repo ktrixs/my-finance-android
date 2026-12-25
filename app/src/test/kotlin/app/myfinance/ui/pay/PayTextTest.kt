@@ -1,6 +1,8 @@
 package app.myfinance.ui.pay
 
 import app.myfinance.pay.KnownPayee
+import app.myfinance.pay.Network
+import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -44,6 +46,34 @@ class PayTextTest {
         assertEquals("MoMo sends at most 10,000,000 RWF at a time", PayText.missing(PayUiState(payee = diane, tooLarge = true, missing = Missing.AMOUNT)))
         assertEquals("Choose the SIM your MoMo is on", PayText.missing(PayUiState(payee = diane, missing = Missing.SIM)))
         assertNull(PayText.missing(PayUiState(payee = diane, missing = null)))
+    }
+
+    @Test
+    fun `says how the money gets to the other network`() {
+        fun words(network: Network, startsLike: Network? = null) = PayText.network(PayUiState(network = network, startsLike = startsLike))
+        assertNull(words(Network.MTN))
+        assertEquals("By eKash, from your MoMo to their Airtel Money.", words(Network.AIRTEL))
+        assertEquals(
+            "This number starts like an Airtel number, so it goes by eKash. If they use MTN MoMo with it, tap MTN above.",
+            words(Network.AIRTEL, startsLike = Network.AIRTEL),
+        )
+        assertEquals(
+            "This number starts like an MTN number, so it goes by MoMo. If they use Airtel Money with it, tap Airtel above.",
+            words(Network.MTN, startsLike = Network.MTN),
+        )
+        assertEquals(
+            "This number starts like an MTN number. Keep Airtel only if they use Airtel Money with it.",
+            words(Network.AIRTEL, startsLike = Network.MTN),
+        )
+        assertEquals(
+            "This number starts like an Airtel number. Keep MTN only if they use MTN MoMo with it.",
+            words(Network.MTN, startsLike = Network.AIRTEL),
+        )
+        assertNull("a shop is on neither", PayText.network(PayUiState(kind = PayeeKind.SHOP)))
+        assertEquals("Pick someone, or type their Airtel number", PayText.missing(PayUiState(network = Network.AIRTEL)))
+        assertEquals("Pick someone, or type their number", PayText.missing(PayUiState(network = Network.MTN)))
+        assertEquals("every way to pay is offered, once", PayRoute.entries.toSet(), PayText.ROUTES.toSet())
+        assertEquals(PayRoute.entries.size, PayText.ROUTES.size)
     }
 
     @Test

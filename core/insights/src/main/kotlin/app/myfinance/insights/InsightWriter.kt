@@ -70,7 +70,8 @@ class InsightWriter(private val money: (Long) -> String) {
                 Insight(
                     InsightKind.TOP_PLACE,
                     "Your top payee: ${place.name}",
-                    "${place.count} payments, ${money(place.amountMinor)} in total ${period(summary)}.",
+                    "${place.count} payments, ${money(place.amountMinor)} in total ${period(summary)}" +
+                        if (place.backMinor > 0) ", with what came back taken off." else ".",
                     place.category.key,
                 ),
             )

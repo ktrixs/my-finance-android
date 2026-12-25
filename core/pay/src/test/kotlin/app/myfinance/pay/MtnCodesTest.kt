@@ -18,6 +18,13 @@ class MtnCodesTest {
     }
 
     @Test
+    fun `an MTN number is paid by MoMo and an Airtel number by eKash`() {
+        Network.entries.forEach { assertEquals(it, PayRoute.of(PayeeKind.NUMBER, it).network) }
+        assertEquals(PayRoute.EKASH_NUMBER, PayRoute.of(PayeeKind.NUMBER, Network.AIRTEL))
+        PayRoute.entries.forEach { assertEquals(it, PayRoute.of(it.to, it.network ?: Network.MTN)) }
+    }
+
+    @Test
     fun `never puts anything but the right digits in a code`() {
         assertFalse(MtnCodes.fits(PayRoute.MOMO_NUMBER, "780000001"))
         assertFalse(MtnCodes.fits(PayRoute.MOMO_NUMBER, "+250780000001"))

@@ -97,6 +97,7 @@ import app.myfinance.pay.BankAccounts
 import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.MomoSim
 import app.myfinance.pay.Network
+import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.PhoneNumbers
 import app.myfinance.pay.Sim
@@ -132,7 +133,7 @@ import kotlinx.coroutines.withContext
 data class PayActions(
     val onBack: () -> Unit = {},
     val onSim: (SimCard) -> Unit = {},
-    val onKind: (PayeeKind) -> Unit = {},
+    val onRoute: (PayRoute) -> Unit = {},
     val onQuery: (String) -> Unit = {},
     val onContacts: () -> Unit = {},
     val onPick: (KnownPayee) -> Unit = {},
@@ -140,7 +141,6 @@ data class PayActions(
     val onChangePayee: () -> Unit = {},
     val onForget: (KnownPayee) -> Unit = {},
     val onDigits: (String) -> Unit = {},
-    val onNetwork: (Network) -> Unit = {},
     val onAddAccount: (Boolean) -> Unit = {},
     val onBank: (String) -> Unit = {},
     val onSaveAccount: () -> Unit = {},
@@ -230,7 +230,7 @@ fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSetti
                 PayActions(
                     onBack = onBack,
                     onSim = viewModel::chooseSim,
-                    onKind = viewModel::setKind,
+                    onRoute = viewModel::setRoute,
                     onQuery = viewModel::setQuery,
                     onContacts = {
                         try {
@@ -244,7 +244,6 @@ fun PayScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, onOpenSetti
                     onChangePayee = viewModel::clearPayee,
                     onForget = viewModel::forget,
                     onDigits = viewModel::setDigits,
-                    onNetwork = viewModel::setNetwork,
                     onAddAccount = viewModel::addAccount,
                     onBank = viewModel::setBank,
                     onSaveAccount = viewModel::saveAccount,
@@ -304,11 +303,9 @@ fun PayContent(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding).padding(top = 4.dp, bottom = 12.dp),
             ready = !state.loading,
         ) {
-            Row(Modifier.arrives(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ChoicePill("A person", form.kind == PayeeKind.NUMBER, onClick = { actions.onKind(PayeeKind.NUMBER) })
-                ChoicePill("A shop", form.kind == PayeeKind.SHOP, onClick = { actions.onKind(PayeeKind.SHOP) })
-                ChoicePill("My bank", form.kind == PayeeKind.BANK, onClick = { actions.onKind(PayeeKind.BANK) })
-            }
+            // The number itself can move the choice, which the state knows. For a moment after a tap it is still about the kind before.
+            val route = PayRoute.of(form.kind, state.network.takeIf { state.kind == form.kind } ?: form.network ?: Network.MTN)
+            RoutePills(route, actions.onRoute)
             when (sim) {
                 Sim.FINE -> Unit
                 Sim.MISSING -> SimNotice("No SIM card is ready", "MTN's codes need your MTN SIM in this phone, and flight mode off.")
@@ -319,7 +316,7 @@ fun PayContent(
                 AccountsCard(form, state, actions, onForget = { forgetting = it })
             } else {
                 PayeeCard(
-                    form, state, actions, contactProblem,
+                    form, state, route, actions, contactProblem,
                     onPick = {
                         actions.onPick(it)
                         // With the number known, how much is all that is left to say.
@@ -368,6 +365,15 @@ fun PayContent(
             },
             dismissButton = { TextButton(onClick = { forgetting = null }) { Text("Keep") } },
         )
+    }
+}
+
+/** Where the money goes: an MTN number, an Airtel number, a shop or your own bank. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RoutePills(chosen: PayRoute, onRoute: (PayRoute) -> Unit) {
+    FlowRow(Modifier.arrives(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PayText.ROUTES.forEach { route -> ChoicePill(PayText.route(route), route == chosen, onClick = { onRoute(route) }) }
     }
 }
 
@@ -433,18 +439,22 @@ private fun SimChoice(sim: MomoSim, onChoose: (SimCard) -> Unit) {
 private fun PayeeCard(
     form: PayForm,
     state: PayUiState,
+    route: PayRoute,
     actions: PayActions,
     contactProblem: String?,
     onPick: (KnownPayee) -> Unit,
     onNext: () -> Unit,
     onForget: (KnownPayee) -> Unit,
 ) {
-    val shop = form.kind == PayeeKind.SHOP
+    val shop = route == PayRoute.MOMO_PAY
+    val airtel = route == PayRoute.EKASH_NUMBER
     val payee = state.payee
     AppCard(Modifier.fillMaxWidth().animateContentSize(), contentPadding = PaddingValues(vertical = 14.dp)) {
         if (form.picked == null) {
-            FindField(form.query, shop, actions.onQuery, actions.onContacts, onNext)
+            val label = if (shop) "MoMoPay code or name" else if (airtel) "Airtel number or name" else "MTN number or name"
+            FindField(form.query, label, actions.onQuery, actions.onContacts.takeUnless { shop }, onNext)
             contactProblem?.let { Hint(it, MaterialTheme.colorScheme.error) }
+            PayText.network(state)?.let { Hint(it) }
             if (payee != null || state.choices.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 // What is typed can be someone's whole code and the start of another's.
@@ -461,6 +471,7 @@ private fun PayeeCard(
                 Hint(
                     when {
                         form.query.isBlank() && shop -> "Type the code a shop shows for MoMoPay. Shops you paid before show up here."
+                        form.query.isBlank() && airtel -> "Type a number that starts with 072 or 073, or pick someone from your contacts. People you paid on Airtel show up here."
                         form.query.isBlank() -> "Type a number, or pick someone from your contacts. People you paid before show up here."
                         else -> "No one like that yet. Type the whole ${if (shop) "code" else "number"}."
                     },
@@ -485,14 +496,9 @@ private fun PayeeCard(
                     }
                 }
             }
+            PayText.network(state)?.let { Hint(it) }
         }
         if (payee?.digits != null) {
-            if (!shop) {
-                Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ChoicePill("MTN MoMo", state.network == Network.MTN, onClick = { actions.onNetwork(Network.MTN) })
-                    ChoicePill("Airtel, by eKash", state.network == Network.AIRTEL, onClick = { actions.onNetwork(Network.AIRTEL) })
-                }
-            }
             PayText.check(state)?.let { Hint(it) }
             if (payee.savedId != null) {
                 TextButton(onClick = { onForget(payee) }, modifier = Modifier.padding(horizontal = 8.dp)) {
@@ -505,12 +511,12 @@ private fun PayeeCard(
 
 /** One field for a number, a code or a name. It starts with the number keys, which most payments need. */
 @Composable
-private fun FindField(query: String, shop: Boolean, onQuery: (String) -> Unit, onContacts: () -> Unit, onNext: () -> Unit) {
+private fun FindField(query: String, label: String, onQuery: (String) -> Unit, onContacts: (() -> Unit)?, onNext: () -> Unit) {
     var letters by rememberSaveable { mutableStateOf(false) }
     OutlinedTextField(
         value = query,
         onValueChange = onQuery,
-        label = { Text(if (shop) "MoMoPay code or name" else "Number or name") },
+        label = { Text(label) },
         singleLine = true,
         shape = RoundedCornerShape(16.dp),
         keyboardOptions = KeyboardOptions(
@@ -525,7 +531,7 @@ private fun FindField(query: String, shop: Boolean, onQuery: (String) -> Unit, o
                     onClick = { letters = !letters },
                     modifier = Modifier.semantics { contentDescription = if (letters) "Show number keys" else "Show letter keys" },
                 ) { Text(if (letters) "123" else "ABC") }
-                if (!shop) ContactsButton(onContacts)
+                onContacts?.let { ContactsButton(it) }
             }
         },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),

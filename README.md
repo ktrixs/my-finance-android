@@ -39,6 +39,17 @@ or with Binance Pay, is.
 - What was last paid from Binance is expected to be paid from there again, as far as the balance goes, so safe to spend
   keeps no MoMo or I&M money for it (`SafeToSpendCalculator`).
 
+## Betting in the month's figures
+
+What goes to a betting company and what comes back from it are both filed under Betting, so that a month has one figure
+for it.
+
+- `Keywords` has the betting companies in Rwanda by the names MoMo shows for them, for money in both directions.
+- `Betting.settle` goes through each month's payments in order. What comes back is first taken off what was put in, and
+  only what is on top of that is income. So a day that has passed never changes because of a later payout.
+- The lists show every payment as it was: a bet is money out, a payout money in.
+- The page says what it came to, and sets a limit when asked. It never proposes one (`BudgetMath.suggestFor`).
+
 ## Paying from the app
 
 The app doesn't pay. It dials MTN's own `*182#` code for the payment, with who gets it and how much already filled in.
@@ -50,6 +61,10 @@ MTN shows the name and asks for the PIN, in a window the app can't see into.
 | An Airtel number, by eKash | `*182*1*2*NUMBER*AMOUNT#` | `*182*1*2#` |
 | Your own bank account, by eKash | `*182*1*2*ACCOUNT*AMOUNT#` | `*182*1*2#` |
 | A shop, by MoMoPay | `*182*8*1*CODE*AMOUNT#` | `*182*8*1*CODE#` |
+
+Home, the Pay page and the app's icon have a button for each of these four. A number typed under the wrong network moves
+to its own by how it starts (078 and 079 are MTN's, 072 and 073 Airtel's), unless an earlier payment to it, or the person
+paying, says otherwise (`PayUi`).
 
 The codes on the left are what people pass on and what other apps in Rwanda open (December 2026). Those on the right
 are the ones MTN and Airtel tell people to dial, and if they fail too there is MTN's whole menu, `*182#`. All codes are

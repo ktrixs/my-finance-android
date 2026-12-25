@@ -10,6 +10,7 @@ import app.myfinance.parser.Wallet
 import app.myfinance.ui.TxText
 import app.myfinance.ui.components.DayGroup
 import app.myfinance.ui.components.groupByDay
+import app.myfinance.ui.components.incomeMinor
 import app.myfinance.ui.components.spendingMinor
 import java.time.LocalDate
 import java.util.Locale
@@ -59,7 +60,6 @@ object ActivityStateBuilder {
         val rows = ledger.rows.filter { row ->
             (activeWallet.types == null || row.wallet.type in activeWallet.types) && fits(row, flow) && matches(row, words)
         }
-        val rwf = rows.filter { it.inRwf.txn.currency == LedgerRow.RWF }
         return ActivityUiState(
             loading = false,
             walletFilters = if (filters.size > 2) filters else listOf(WalletFilter.ALL),
@@ -68,10 +68,8 @@ object ActivityStateBuilder {
             searching = words.isNotEmpty() || flow != FlowFilter.ALL || activeWallet != WalletFilter.ALL,
             days = groupByDay(rows, today),
             count = rows.size,
-            outMinor = rwf.sumOf { it.spendingMinor() }.coerceAtLeast(0),
-            inMinor = rwf.filter { it.categorized.category.type == CategoryType.INCOME }
-                .sumOf { row -> row.inRwf.txn.let { if (it.direction == Direction.CREDIT) it.amountMinor else -it.amountMinor } }
-                .coerceAtLeast(0),
+            outMinor = rows.sumOf { it.spendingMinor() }.coerceAtLeast(0),
+            inMinor = rows.sumOf { it.incomeMinor() }.coerceAtLeast(0),
             binanceShown = Wallet.BINANCE in shownTypes,
         )
     }

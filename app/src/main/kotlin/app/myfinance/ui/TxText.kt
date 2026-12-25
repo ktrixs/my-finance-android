@@ -65,7 +65,29 @@ object TxText {
             row.entity.kind == TxKind.INTERNAL_TRANSFER || ownTransfer(row) != null -> "Between your accounts"
             else -> "Not spending or income"
         }
-        else -> kind(row.entity.kind)
+        else -> if (row.isBettingPayout) "Back from betting" else kind(row.entity.kind)
+    }
+
+    private val LedgerRow.isBettingPayout: Boolean
+        get() = categorized.category == Categories.BETTING && entity.direction == Direction.CREDIT
+
+    /** What a transaction with a betting company does to its month's figures; null for a bet that is plain spending. */
+    fun betting(row: LedgerRow): String? {
+        val c = row.inRwf
+        val t = c.txn
+        val won = c.wonMinor
+        fun money(minor: Long) = Money.format(minor, t.currency)
+        return when {
+            c.category != Categories.BETTING -> null
+            t.direction == Direction.DEBIT -> when {
+                won == 0L -> null
+                -won == t.amountMinor -> "You were ahead in betting this month, so it came out of your winnings and isn't spending."
+                else -> "${money(-won)} of it came out of your winnings of the month. The other ${money(t.amountMinor + won)} is spending."
+            }
+            won == 0L -> "It comes off what you had put into betting that month, so it isn't income."
+            won == t.amountMinor -> "You had already got back all you put into betting that month, so it counts as income."
+            else -> "${money(t.amountMinor - won)} of it comes off what you had put into betting that month. The other ${money(won)} is on top, so it counts as income."
+        }
     }
 
     fun title(tx: TransactionEntity): String = when (tx.template) {

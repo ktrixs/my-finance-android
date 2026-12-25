@@ -18,9 +18,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -35,16 +32,16 @@ import app.myfinance.insights.Categories
 import app.myfinance.insights.Hue
 import app.myfinance.insights.InsightKind
 import app.myfinance.ui.Tab
-import app.myfinance.ui.components.AmountText
+import app.myfinance.ui.components.AmountLine
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
-import app.myfinance.ui.components.CashFlowChart
 import app.myfinance.ui.components.CategoryRankRow
 import app.myfinance.ui.components.ChoicePill
 import app.myfinance.ui.components.DailyBars
 import app.myfinance.ui.components.DeltaChip
 import app.myfinance.ui.components.EmptyState
+import app.myfinance.ui.components.FlowsCard
 import app.myfinance.ui.components.FromBinanceNote
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.InsightRow
@@ -287,7 +284,9 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
             }
 
             if (state.flows.any { it.incomeMinor > 0 || it.spentMinor > 0 }) {
-                item("flow") { CashFlowCard(state, Modifier.padding(horizontal = ScreenPadding)) }
+                item("flow") {
+                    FlowsCard("Money in and out", state.flows, currency, Modifier.padding(horizontal = ScreenPadding), inShort = "In", outShort = "Out")
+                }
             }
 
             state.independence?.let { independence ->
@@ -380,48 +379,13 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
                         Spacer(Modifier.height(4.dp))
                         val max = summary.incomeCategories.maxOf { it.amountMinor }
                         summary.incomeCategories.forEach { total ->
-                            CategoryRankRow(total, max, currency, onClick = null, barColor = colors.chartIncome)
+                            // Betting has a page of its own, with what went in next to what came back.
+                            val open = if (total.category == Categories.BETTING) ({ actions.onOpenCategory(total.category.key, summary.month, currency) }) else null
+                            CategoryRankRow(total, max, currency, onClick = open, barColor = colors.chartIncome)
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun AmountLine(label: String, minor: Long, currency: String, strong: Boolean = false) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            label,
-            style = if (strong) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
-        AmountText(minor, currency, style = MaterialTheme.typography.titleSmall, tabular = true, currencyScale = 0.72f)
-    }
-}
-
-/** Six months of money in and out, with the chosen month's figures under the chart. */
-@Composable
-private fun CashFlowCard(state: InsightsUiState, modifier: Modifier = Modifier) {
-    val colors = AppTheme.colors
-    var selected by remember(state.flows) { mutableIntStateOf(state.flows.lastIndex) }
-    val flow = state.flows.getOrNull(selected) ?: return
-    AppCard(modifier) {
-        SectionHeader("Money in and out", subtitle = "The last six months")
-        Spacer(Modifier.height(14.dp))
-        CashFlowChart(state.flows, state.currency, selected, onSelect = { selected = it })
-        Spacer(Modifier.height(10.dp))
-        LegendRow(listOf(colors.chartIncome to "Money in", colors.chartSpending to "Money out"), line = false)
-        Spacer(Modifier.height(14.dp))
-        HorizontalDivider(color = colors.grid)
-        Spacer(Modifier.height(12.dp))
-        Text(flow.month.format(MONTH), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MiniStat("In", flow.incomeMinor, state.currency, Modifier.weight(1f), showCurrency = false)
-            MiniStat("Out", flow.spentMinor, state.currency, Modifier.weight(1f), showCurrency = false)
-            MiniStat("Left over", flow.netMinor, state.currency, Modifier.weight(1f), signed = true, showCurrency = false)
         }
     }
 }

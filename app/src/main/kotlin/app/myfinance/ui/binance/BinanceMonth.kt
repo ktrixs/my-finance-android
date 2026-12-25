@@ -20,6 +20,7 @@ import app.myfinance.data.BinanceState
 import app.myfinance.data.LedgerRow
 import app.myfinance.data.Money
 import app.myfinance.data.db.isP2pOrder
+import app.myfinance.insights.Analytics
 import app.myfinance.insights.BinanceBook
 import app.myfinance.insights.CategoryType
 import app.myfinance.insights.Hue
@@ -83,8 +84,13 @@ object BinanceMonth {
                 total?.let { "${rwf(it)} in $times" } ?: times
             }
             MoveKind.PAID -> {
-                val total = inRwf?.sumOf { (if (it.direction == Direction.DEBIT) it.amountMinor else -it.amountMinor) + it.feeMinor }
-                count("payment", "payments") + (total?.let { ", ${rwf(it)} of this month's spending" } ?: ". Set the rate to count it as spending")
+                val total = inRwf?.let { rows.sumOf { Analytics.spent(it.inRwf) } }
+                count("payment", "payments") + when {
+                    total == null -> ". Set the rate to count it as spending"
+                    total > 0 -> ", ${rwf(total)} of this month's spending"
+                    // More came back than was paid.
+                    else -> ", taken off this month's spending"
+                }
             }
             MoveKind.RECEIVED -> inRwf?.let { all -> "${rwf(all.sumOf { it.amountMinor })} of this month's income" } ?: "Set the rate to count it as income"
             MoveKind.CAME_IN -> count("transfer", "transfers") + ". Not income"

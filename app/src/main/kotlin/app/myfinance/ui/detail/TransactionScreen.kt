@@ -361,6 +361,10 @@ fun TransactionContent(
                         }
                         Icon(AppIcons.Edit, contentDescription = "Change category", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     }
+                    TxText.betting(row)?.let {
+                        Spacer(Modifier.height(12.dp))
+                        Text(moneyWords(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
 
