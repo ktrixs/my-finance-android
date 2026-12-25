@@ -4,12 +4,14 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -26,7 +28,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.DpRect
+import app.myfinance.data.db.PaymentStatus
 import app.myfinance.insights.Categories
+import app.myfinance.parser.Wallet
+import app.myfinance.pay.FilledIn
+import app.myfinance.pay.MomoSim
+import app.myfinance.pay.Opened
+import app.myfinance.pay.PayRoute
 import app.myfinance.ui.OverTabs
 import app.myfinance.ui.Routes
 import app.myfinance.ui.Shell
@@ -52,11 +60,22 @@ import app.myfinance.ui.insights.InsightsActions
 import app.myfinance.ui.insights.InsightsContent
 import app.myfinance.ui.insights.InsightsStateBuilder
 import app.myfinance.ui.motion.LastTouched
+import app.myfinance.ui.motion.collectWhenSeen
+import app.myfinance.ui.pay.PayActions
+import app.myfinance.ui.pay.PayContent
+import app.myfinance.ui.pay.PayForm
+import app.myfinance.ui.pay.PayStep
+import app.myfinance.ui.pay.PayUi
+import app.myfinance.ui.pay.StartedActions
+import app.myfinance.ui.pay.StartedContent
+import app.myfinance.ui.pay.StartedUi
+import app.myfinance.ui.pay.nextPage
 import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanContent
 import app.myfinance.ui.plan.PlanStateBuilder
 import app.myfinance.ui.rememberScreens
 import app.myfinance.ui.theme.MyFinanceTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -70,7 +89,8 @@ import java.time.YearMonth
 
 /**
  * Films a walk through the app with made-up data, every frame of it, so movement can be looked at without a phone.
- * Runs only with -Pfilm, which writes the frames (60 a second) to app/build/film.
+ * Runs only with -Pfilm, which writes the frames (60 a second) to app/build/film: the tabs in light and dark, and a
+ * payment, from Home's cards back to Home.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -85,18 +105,24 @@ class MotionFilm {
     private var frames = 0
     private var finger: Offset? = null
 
-    private var home by mutableStateOf(HomeUiState(today = data.today))
+    private val home = MutableStateFlow(HomeUiState(today = data.today))
+    private var bring by mutableStateOf<Wallet?>(null)
+    private var form by mutableStateOf(PayForm())
+    private var payment by mutableStateOf<StartedUi?>(null)
     private var month by mutableStateOf(december)
     private var made by mutableStateOf(setOf(Tab.HOME))
     private var hidden by mutableStateOf(false)
 
     @Test
-    fun light() = film("light", dark = false)
+    fun light() = film("light", dark = false) { tabs() }
 
     @Test
-    fun dark() = film("dark", dark = true)
+    fun dark() = film("dark", dark = true) { tabs() }
 
-    private fun film(name: String, dark: Boolean) {
+    @Test
+    fun paying() = film("paying", dark = true) { paying() }
+
+    private fun film(name: String, dark: Boolean, scenes: Camera.() -> Unit) {
         assumeTrue("only with -Pfilm", System.getProperty("film.dir") != null)
         val dir = File(out, name)
         dir.deleteRecursively()
@@ -110,56 +136,111 @@ class MotionFilm {
         with(Camera(dir)) {
             scene("open")
             roll(150)
-            home = loadedHome()
+            home.value = loadedHome()
             roll(1_900)
             made = Tab.entries.toSet()
-
-            scene("scroll")
-            swipe(Offset(180f, 620f), Offset(180f, 250f), 260)
-            roll(1_250)
-            swipe(Offset(180f, 250f), Offset(180f, 690f), 220)
-            roll(900)
-
-            scene("hide")
-            tap(compose.onNodeWithContentDescription("Hide amounts").getBoundsInRoot())
-            roll(1_100)
-            tap(compose.onNodeWithContentDescription("Show amounts").getBoundsInRoot())
-            roll(1_200)
-
-            scene("activity")
-            tap(tab(Tab.ACTIVITY))
-            roll(950)
-            tap(text("Airtime"))
-            roll(1_100)
-            tap(back())
-            roll(650)
-
-            scene("insights")
-            tap(tab(Tab.INSIGHTS))
-            roll(1_400)
-            swipe(Offset(64f, 510f), Offset(212f, 480f), 1_300)
-            roll(350)
-            tap(compose.onNodeWithContentDescription("Previous month").getBoundsInRoot())
-            roll(1_150)
-            tap(compose.onNodeWithContentDescription("Next month").getBoundsInRoot())
-            roll(1_100)
-            swipe(Offset(180f, 620f), Offset(180f, 330f), 240)
-            roll(900)
-            tap(text("Groceries"))
-            roll(1_250)
-            tap(back())
-            roll(650)
-
-            scene("budgets")
-            tap(tab(Tab.BUDGETS))
-            roll(1_250)
-            tap(text("Your plan"))
-            roll(1_200)
-            tap(back())
-            roll(650)
-            tap(tab(Tab.HOME))
-            roll(800)
+            scenes()
         }
+    }
+
+    private fun Camera.tabs() {
+        scene("scroll")
+        swipe(Offset(180f, 620f), Offset(180f, 250f), 260)
+        roll(1_250)
+        swipe(Offset(180f, 250f), Offset(180f, 690f), 220)
+        roll(900)
+
+        scene("hide")
+        tap(compose.onNodeWithContentDescription("Hide amounts").getBoundsInRoot())
+        roll(1_100)
+        tap(compose.onNodeWithContentDescription("Show amounts").getBoundsInRoot())
+        roll(1_200)
+
+        scene("activity")
+        tap(tab(Tab.ACTIVITY))
+        roll(950)
+        tap(text("Airtime"))
+        roll(1_100)
+        tap(back())
+        roll(650)
+
+        scene("insights")
+        tap(tab(Tab.INSIGHTS))
+        roll(1_400)
+        swipe(Offset(64f, 510f), Offset(212f, 480f), 1_300)
+        roll(350)
+        tap(compose.onNodeWithContentDescription("Previous month").getBoundsInRoot())
+        roll(1_150)
+        tap(compose.onNodeWithContentDescription("Next month").getBoundsInRoot())
+        roll(1_100)
+        swipe(Offset(180f, 620f), Offset(180f, 330f), 240)
+        roll(900)
+        tap(text("Groceries"))
+        roll(1_250)
+        tap(back())
+        roll(650)
+
+        scene("budgets")
+        tap(tab(Tab.BUDGETS))
+        roll(1_250)
+        tap(text("Your plan"))
+        roll(1_200)
+        swipe(ruler(), ruler() - Offset(70f, 0f), 700)
+        roll(700)
+        tap(back())
+        roll(650)
+        tap(tab(Tab.HOME))
+        roll(800)
+    }
+
+    private fun Camera.paying() {
+        scene("cards")
+        repeat(3) {
+            swipe(Offset(290f, 180f), Offset(90f, 180f), 240)
+            roll(1_150)
+        }
+        repeat(3) {
+            swipe(Offset(90f, 180f), Offset(290f, 180f), 200)
+            roll(if (it == 2) 700 else 250)
+        }
+
+        scene("who")
+        tap(text("To MTN"))
+        roll(1_300)
+        tap(text("Aline"))
+        roll(1_100)
+
+        scene("how much")
+        "12500".forEach {
+            tap(text("$it"))
+            roll(230)
+        }
+        roll(900)
+        tap(text("Pay 12,500 RWF"))
+        roll(1_500)
+
+        scene("paid")
+        payment = payment!!.copy(
+            status = PaymentStatus.PAID,
+            paid = StartedUi.Paid(txId = PAID_ID, amountMinor = 12_500, feeMinor = 100, balanceMinor = 589_700, name = "ALINE UWASE", category = Categories.SENT_PEOPLE),
+        )
+        bring = Wallet.MOMO
+        home.value = paidHome(home.value)
+        roll(2_000)
+        tap(text("Done"))
+        roll(3_400)
+    }
+
+    /** Home once 12,500 went to someone from MoMo, with a fee of 100. */
+    private fun paidHome(before: HomeUiState): HomeUiState {
+        val momo = before.accounts.first { it.card.type == Wallet.MOMO }
+        val row = momo.recent.first().copy(id = PAID_ID, title = "Aline", signedMinor = -12_500, time = "21:58", category = Categories.SENT_PEOPLE, subtitle = "Sent to people")
+        val card = momo.card.copy(amountMinor = momo.card.amountMinor!! - 12_600, note = "Today 21:58")
+        return before.copy(
+            totalMinor = before.totalMinor!! - 12_600,
+            recent = listOf(row.copy(subtitle = "Sent to people · MoMo")) + before.recent.dropLast(1),
+            accounts = before.accounts.map { if (it === momo) it.copy(card = card, recent = listOf(row) + it.recent.dropLast(1)) else it },
+        )
     }
 
     private fun loadedHome() = HomeStateBuilder.build(
@@ -184,7 +265,17 @@ class MotionFilm {
                 touched = touched,
                 page = { page ->
                     when (page) {
-                        Tab.HOME -> HomeContent(home, momoAlertsOff = false, HomeActions(onToggleHide = { hidden = !hidden }), now = LocalTime.of(18, 30))
+                        Tab.HOME -> {
+                            val shown by home.collectWhenSeen { it.loading }
+                            HomeContent(
+                                shown,
+                                momoAlertsOff = false,
+                                HomeActions(onToggleHide = { hidden = !hidden }, onPay = { screens.open(PAY) }),
+                                now = LocalTime.of(21, 57),
+                                bring = bring,
+                                onBrought = { bring = null },
+                            )
+                        }
                         Tab.ACTIVITY -> ActivityContent(activity, query = "", onOpenTransaction = { screens.open(Routes.transaction(it)) })
                         Tab.INSIGHTS -> InsightsContent(
                             remember(month) { InsightsStateBuilder.build(data.ledger, data.budgets, month, "RWF", data.today) },
@@ -206,15 +297,54 @@ class MotionFilm {
             CategoryContent(remember { CategoryStateBuilder.build(data.ledger, data.budgets, Categories.GROCERIES.key, december, "RWF", data.today) }, onBack)
         }
         screen(Routes.PLAN) { onBack ->
-            PlanContent(remember { PlanStateBuilder.build(PlanBasis.from(data.ledger, data.today), "865000", 20, true) }, onBack = onBack)
+            var saved by remember { mutableIntStateOf(20) }
+            val basis = remember { PlanBasis.from(data.ledger, data.today) }
+            PlanContent(remember(saved) { PlanStateBuilder.build(basis, "865000", saved, true) }, onSavePercent = { saved = it }, onBack = onBack)
+        }
+        screen(PAY) { onBack -> Payment(onBack) }
+    }
+
+    @Composable
+    private fun Payment(onBack: () -> Unit) {
+        val known = remember { data.payData() }
+        AnimatedContent(payment, contentKey = { it == null }, transitionSpec = { nextPage() }, label = "payment") { started ->
+            if (started != null) {
+                StartedContent(started, opened = Opened.DIALLED, actions = StartedActions(onBack = onBack))
+            } else {
+                PayContent(
+                    form,
+                    remember(form) { PayUi.build(form, known, data.today.atTime(21, 57), MomoSim.among(emptyList(), null, null)) },
+                    PayActions(
+                        onBack = onBack,
+                        onPick = { form = form.withPayee(it) },
+                        onWho = { form = form.copy(step = PayStep.WHO) },
+                        onAmount = { form = form.withAmount(it) },
+                        onType = { form = form.typing(it) },
+                        onTakeBack = { form = form.takingBack() },
+                        onPay = { payment = waiting },
+                    ),
+                    today = data.today,
+                    zone = data.offset,
+                )
+            }
         }
     }
+
+    private val waiting = StartedUi(
+        id = 1, status = PaymentStatus.WAITING, route = PayRoute.MOMO_NUMBER, name = "Aline", to = "0780 000 001", nameAtMtn = "Aline Uwase",
+        amountMinor = 12_500, digits = "0780000001", filledIn = FilledIn.ALL, startedAt = Long.MAX_VALUE / 2,
+    )
 
     private fun tab(tab: Tab): DpRect = compose.onAllNodesWithText(tab.label).onLast().getBoundsInRoot()
 
     private fun text(text: String): DpRect = compose.onAllNodesWithText(text).onLast().getBoundsInRoot()
 
     private fun back(): DpRect = compose.onNodeWithContentDescription("Back").getBoundsInRoot()
+
+    /** A place on the plan's ruler, in dp. */
+    private fun ruler(): Offset = compose.onNodeWithContentDescription("Share of the salary saved", substring = true).getBoundsInRoot().let {
+        Offset((it.left + it.right).value / 2, (it.top + it.bottom).value / 2)
+    }
 
     /** Moves the clock on frame by frame and keeps each one, with a dot where the finger is. Places are in dp. */
     private inner class Camera(private val dir: File) {
@@ -264,5 +394,7 @@ class MotionFilm {
 
     private companion object {
         const val FRAME = 16
+        const val PAY = "pay"
+        const val PAID_ID = 990_001L
     }
 }

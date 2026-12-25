@@ -3,47 +3,48 @@ package app.myfinance.ui.home
 import android.content.pm.PackageManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,11 +58,13 @@ import app.myfinance.insights.InsightKind
 import app.myfinance.insights.SafeToSpend
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.PayRoute
+import app.myfinance.ui.LocalBarRoom
 import app.myfinance.ui.Tab
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
+import app.myfinance.ui.components.CardGap
 import app.myfinance.ui.components.CategoryRankRow
 import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.DeltaChip
@@ -79,17 +82,21 @@ import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SectionHeader
 import app.myfinance.ui.components.ShareBar
-import app.myfinance.ui.components.Sparkline
 import app.myfinance.ui.components.TransactionRow
+import app.myfinance.ui.components.TxItem
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.moneyWords
+import app.myfinance.ui.components.partOfCard
+import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.components.roughMoneyText
 import app.myfinance.ui.components.walletHue
 import app.myfinance.ui.components.walletIcon
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.motion.Sinks
 import app.myfinance.ui.motion.arrives
+import app.myfinance.ui.motion.collectWhenSeen
+import app.myfinance.ui.motion.lightsUp
 import app.myfinance.ui.motion.opensNext
-import app.myfinance.ui.motion.shines
 import app.myfinance.ui.plan.MaybePaid
 import app.myfinance.ui.plan.MaybePaidCard
 import app.myfinance.ui.rememberTabListState
@@ -102,7 +109,10 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** Where Home's cards lead. Every action defaults to doing nothing, for previews and screenshots. */
 data class HomeActions(
@@ -113,7 +123,8 @@ data class HomeActions(
     val onOpenTransaction: (Long) -> Unit = {},
     val onOpenCategory: (String) -> Unit = {},
     val onOpenInsights: () -> Unit = {},
-    val onOpenActivity: () -> Unit = {},
+    /** All transactions, or those of one account. */
+    val onOpenActivity: (Wallet?) -> Unit = {},
     val onOpenBudgets: () -> Unit = {},
     val onOpenSort: () -> Unit = {},
     val onOpenLoans: () -> Unit = {},
@@ -127,7 +138,8 @@ data class HomeActions(
 
 @Composable
 fun HomeScreen(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel()) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectWhenSeen { it.loading }
+    val bring by viewModel.bring.collectAsStateWithLifecycle()
     val context = LocalContext.current
     fun momoReadable() = SystemSettings.notificationAccessGranted(context) ||
         (viewModel.sms.available && viewModel.sms.permissions.all {
@@ -143,6 +155,8 @@ fun HomeScreen(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel())
             onSetPayday = viewModel::setPayday,
             onMaybePaid = viewModel::answer,
         ),
+        bring = bring,
+        onBrought = { viewModel.bringForward(null) },
     )
 }
 
@@ -156,182 +170,109 @@ private fun greeting(time: LocalTime) = when (time.hour) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeContent(state: HomeUiState, momoAlertsOff: Boolean, actions: HomeActions, now: LocalTime = LocalTime.now()) {
-    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
+fun HomeContent(
+    state: HomeUiState,
+    momoAlertsOff: Boolean,
+    actions: HomeActions,
+    now: LocalTime = LocalTime.now(),
+    /** The account whose card has to come to the front by itself, until [onBrought]. */
+    bring: Wallet? = null,
+    onBrought: () -> Unit = {},
+) {
     val list = rememberTabListState(Tab.HOME)
-    val totalGone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    val scroll = rememberBarOver(list)
+    val deck = rememberPagerState { state.accounts.size + 1 }
+    val scope = rememberCoroutineScope()
+    // The card a tap is bringing to the front. What is under the deck is its own from the start, not that of the cards it passes.
+    var coming by remember { mutableStateOf<Int?>(null) }
+    val front = coming ?: deck.currentPage
+    // Everything under the deck belongs to the card in front: an account's, or the first one with all of them.
+    val account = state.accounts.getOrNull(front - 1)
+    val deckGone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
     var pickingPayday by remember { mutableStateOf(false) }
+    val hidden = LocalHideAmounts.current
+    if (bring != null && !state.loading) {
+        LaunchedEffect(bring) {
+            deck.scrollToPage(state.accounts.indexOfFirst { it.card.type == bring } + 1)
+            list.scrollToItem(0)
+            onBrought()
+        }
+    }
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             AppTopBar(
                 title = greeting(now),
-                // The total stays in sight once its card is scrolled away.
-                subtitle = if (totalGone && state.totalMinor != null) "Total ${moneyText(state.totalMinor, "RWF")}" else state.today.format(TODAY),
+                // What the card in front says stays in sight once the deck is scrolled away.
+                subtitle = if (deckGone) frontText(state, account) ?: state.today.format(TODAY) else state.today.format(TODAY),
                 scrollBehavior = scroll,
-                actions = { CircleIconButton(AppIcons.Settings, "Settings", actions.onOpenSettings) },
+                actions = {
+                    CircleIconButton(if (hidden) AppIcons.VisibilityOff else AppIcons.Visibility, if (hidden) "Show amounts" else "Hide amounts", actions.onToggleHide)
+                    CircleIconButton(AppIcons.Settings, "Settings", actions.onOpenSettings)
+                },
             )
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
+        val fresh = rememberNewcomers(account?.card?.type, account?.recent ?: state.recent)
         ArrivingList(
             ready = !state.loading,
             list = list,
-            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+            contentPadding = PaddingValues(
+                top = padding.calculateTopPadding() + 4.dp,
+                bottom = padding.calculateBottomPadding() + LocalBarRoom.current + 24.dp,
+            ),
+            gap = 0.dp,
         ) {
-            item("hero") { BalanceCard(state, actions.onToggleHide, Modifier.padding(horizontal = ScreenPadding)) }
-            if (state.momoShown) {
-                item("pay") { PayButtons(actions.onPay, Modifier.padding(horizontal = ScreenPadding)) }
+            item("deck") {
+                HomeDeck(state, deck, onOpen = { card ->
+                    when (card.action) {
+                        CardAction.NONE -> actions.onOpenActivity(card.type)
+                        CardAction.CONNECT_BANK -> actions.onOpenSettings()
+                        CardAction.OPEN_BINANCE -> actions.onOpenBinance()
+                    }
+                })
             }
-            if (state.wallets.isNotEmpty()) {
-                item("wallets") {
-                    MoneyCard(
-                        state,
-                        onOpen = { card ->
-                            when (card.action) {
-                                CardAction.NONE -> Unit
-                                CardAction.CONNECT_BANK -> actions.onOpenSettings()
-                                CardAction.OPEN_BINANCE -> actions.onOpenBinance()
-                            }
-                        },
-                        modifier = Modifier.padding(horizontal = ScreenPadding),
-                    )
-                }
+            // What is about MoMo goes with its card and with the one for everything, and stays put between the two.
+            val aboutMomo = Under(this, "momo", deck) { page -> page == 0 || state.accounts.getOrNull(page - 1)?.card?.type == Wallet.MOMO }
+            if (state.momoShown && aboutMomo.shownFor(front)) {
+                aboutMomo.item("pay") { PayButtons(actions.onPay, it.padding(horizontal = ScreenPadding).padding(top = 4.dp, bottom = 4.dp)) }
             }
-            if (momoAlertsOff) {
-                item("momo-off") {
+            if (momoAlertsOff && aboutMomo.shownFor(front)) {
+                aboutMomo.block("off") {
                     NoticeCard(
                         title = "MoMo alerts are off",
                         text = "Turn on notification access so new MoMo SMS show up here within seconds.",
                         action = "Turn on",
                         onAction = actions.onTurnOnMomo,
                         icon = AppIcons.NotificationsActive,
-                        modifier = Modifier.padding(horizontal = ScreenPadding),
                     )
                 }
             }
-            state.safe?.let { safe ->
-                item("safe") {
-                    SafeToSpendCard(safe, state.today, actions.onOpenBudgets, onPayday = { pickingPayday = true }, Modifier.padding(horizontal = ScreenPadding))
-                }
-            }
-            state.maybePaid?.let { maybe ->
-                item("maybe-paid") { MaybePaidCard(maybe, actions.onMaybePaid, Modifier.padding(horizontal = ScreenPadding)) }
-            }
-            state.loans?.let { loans ->
-                item("loans") { LoansCard(loans, actions.onOpenLoans, Modifier.padding(horizontal = ScreenPadding)) }
-            }
-            when (val notice = state.bankNotice) {
-                BankNotice.NotConnected -> item("bank") {
-                    NoticeCard(
-                        title = "See your I&M balance here",
-                        text = "I&M emails an alert for every transaction. Connect the Gmail that receives them, " +
-                            "and your bank balance and payments show up here.",
-                        action = "Connect Gmail",
-                        onAction = actions.onOpenSettings,
-                        icon = AppIcons.AccountBalance,
-                        modifier = Modifier.padding(horizontal = ScreenPadding),
-                    )
-                }
-                is BankNotice.Failed -> item("bank") {
-                    NoticeCard(
-                        title = "Can't read your I&M emails",
-                        text = notice.message,
-                        action = "Open Settings",
-                        onAction = actions.onOpenSettings,
-                        icon = AppIcons.Error,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = ScreenPadding),
-                    )
-                }
-                null -> Unit
-            }
-            if (state.reviewCount > 0) {
-                item("review") {
-                    NoticeCard(
-                        title = "${state.reviewCount} alert${if (state.reviewCount == 1) "" else "s"} to look at",
-                        text = "These came from MoMo, MoKash or I&M in a layout the app doesn't know yet.",
-                        action = "Review",
-                        onAction = actions.onOpenReview,
-                        icon = AppIcons.Info,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.padding(horizontal = ScreenPadding),
-                    )
-                }
-            }
-            if (!state.loading && !state.hasTransactions) {
-                item("empty") {
-                    EmptyState(
-                        AppIcons.ReceiptLong,
-                        "Nothing here yet",
-                        if (state.momoShown) "Your next MoMo SMS or bank alert shows up here within seconds." else "Your transactions will show up here.",
-                    )
-                }
-            }
-            val summary = state.summary
-            if (state.hasTransactions && summary != null) {
-                item("month") { MonthCard(state, actions.onOpenInsights, Modifier.padding(horizontal = ScreenPadding)) }
-                if (state.insights.isNotEmpty()) {
-                    item("insights-title") {
-                        SectionHeader("Worth knowing", Modifier.arrives().padding(start = ScreenPadding + 4.dp, end = ScreenPadding, top = 8.dp))
-                    }
-                    item("insights") {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = ScreenPadding),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            items(state.insights, key = { it.kind.name + it.title }) { insight ->
-                                InsightCard(insight, onClick = {
-                                    val key = insight.categoryKey
-                                    when {
-                                        insight.kind == InsightKind.UNSORTED -> actions.onOpenSort()
-                                        insight.kind == InsightKind.BUDGET && key == null -> actions.onOpenBudgets()
-                                        key != null -> actions.onOpenCategory(key)
-                                        else -> actions.onOpenInsights()
-                                    }
-                                })
+            val under = Under(this, "card $front", deck) { page -> page == front }
+            if (account != null) {
+                under.accountPage(account, state, actions, fresh)
+            } else {
+                under.totalPage(
+                    state,
+                    actions,
+                    fresh,
+                    onBring = { type ->
+                        val page = state.accounts.indexOfFirst { it.card.type == type } + 1
+                        if (page > 0) {
+                            scope.launch { list.animateScrollToItem(0) }
+                            scope.launch {
+                                coming = page
+                                try {
+                                    deck.animateScrollToPage(page)
+                                } finally {
+                                    coming = null
+                                }
                             }
                         }
-                    }
-                }
-                if (state.topCategories.isNotEmpty()) {
-                    item("where") {
-                        AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 14.dp)) {
-                            SectionHeader(
-                                "Where it went",
-                                Modifier.padding(start = 20.dp, end = 8.dp),
-                                subtitle = summary.month.format(MONTH),
-                                action = "See all",
-                                onAction = actions.onOpenInsights,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            val max = state.topCategories.maxOf { it.amountMinor }
-                            state.topCategories.forEach { total ->
-                                CategoryRankRow(total, max, summary.currency, onClick = { actions.onOpenCategory(total.category.key) })
-                            }
-                        }
-                    }
-                }
-                if (state.upcoming.isNotEmpty()) {
-                    item("upcoming") {
-                        AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 14.dp)) {
-                            SectionHeader(
-                                "Coming up",
-                                Modifier.padding(horizontal = 20.dp),
-                                subtitle = "Regular payments, about ${roughMoneyText(state.recurringMonthlyMinor, "RWF")} a month",
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            state.upcoming.forEach { RecurringRow(it, state.today, "RWF") }
-                        }
-                    }
-                }
-                item("recent") {
-                    AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 14.dp)) {
-                        SectionHeader("Recent", Modifier.padding(start = 20.dp, end = 8.dp), action = "See all", onAction = actions.onOpenActivity)
-                        Spacer(Modifier.height(4.dp))
-                        state.recent.forEach { item -> TransactionRow(item, onClick = { actions.onOpenTransaction(item.id) }) }
-                    }
-                }
+                    },
+                    onPayday = { pickingPayday = true },
+                )
             }
         }
     }
@@ -345,91 +286,252 @@ fun HomeContent(state: HomeUiState, momoAlertsOff: Boolean, actions: HomeActions
     }
 }
 
-/** The total across accounts on a green gradient, with its 30-day trend and this month's money in and out. */
+/** "Total 2,883,883 RWF", or "MoMo 602,300 RWF" with that account's card in front. */
 @Composable
-private fun BalanceCard(state: HomeUiState, onToggleHide: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = AppTheme.colors
-    val hidden = LocalHideAmounts.current
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(Brush.linearGradient(listOf(colors.heroStart, colors.heroEnd)))
-            .shines(once = !state.loading)
-            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 20.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Total balance", style = MaterialTheme.typography.labelLarge, color = colors.onHeroMuted, modifier = Modifier.weight(1f))
-            IconButton(onClick = onToggleHide) {
-                Icon(
-                    if (hidden) AppIcons.VisibilityOff else AppIcons.Visibility,
-                    contentDescription = if (hidden) "Show amounts" else "Hide amounts",
-                    tint = colors.onHero,
-                )
+private fun frontText(state: HomeUiState, account: AccountUi?): String? =
+    if (account == null) state.totalMinor?.let { "Total ${moneyText(it, "RWF")}" } else account.card.amountMinor?.let { "${account.card.name} ${moneyText(it, account.card.currency)}" }
+
+/**
+ * What is under the deck for the cards it is [shownFor]. It goes with the swipe: gone by the time such a card is half
+ * turned away, when what belongs to the next one starts coming in, so the two are never seen over each other.
+ */
+private class Under(private val list: LazyListScope, private val name: String, private val deck: PagerState, val shownFor: (Int) -> Boolean) {
+    /** [content] gets what makes it go with the swipe, and softly make room for what comes in above it. */
+    fun item(key: String, contentType: String? = null, content: @Composable LazyItemScope.(Modifier) -> Unit) =
+        list.item("$name $key", contentType) { content(Modifier.animateItem().goesWith(deck, shownFor)) }
+
+    /** One card. */
+    fun block(key: String, content: @Composable () -> Unit) =
+        item(key) { Box(it.padding(horizontal = ScreenPadding).padding(top = CardGap)) { content() } }
+}
+
+/** How far what is under the deck moves while it goes or comes. */
+private val SLIDE = 28.dp
+
+/** Read as it is drawn, so that a swipe lays nothing out again. */
+private fun Modifier.goesWith(deck: PagerState, shownFor: (Int) -> Boolean) = graphicsLayer {
+    val away = awayFrom(deck.currentPage + deck.currentPageOffsetFraction, shownFor)
+    alpha = (1f - 2f * abs(away)).coerceAtLeast(0f)
+    translationX = -2f * away * SLIDE.toPx()
+    // Its parts fade one by one, which looks the same here and needs no picture of the whole first.
+    compositingStrategy = CompositingStrategy.ModulateAlpha
+}
+
+/**
+ * How far the deck, [at] a card or between two, is from the cards something is [shownFor]: 0 with one of them in front
+ * or on the way from one to another, up to 1 with the next card in front and down to -1 with the one before.
+ */
+internal fun awayFrom(at: Float, shownFor: (Int) -> Boolean): Float {
+    val left = floor(at).toInt()
+    val past = at - left
+    return when {
+        shownFor(left) -> if (shownFor(left + 1)) 0f else past
+        shownFor(left + 1) -> past - 1f
+        else -> 1f
+    }
+}
+
+/** What belongs to one account: what stands in its way, and its latest transactions. */
+private fun Under.accountPage(account: AccountUi, state: HomeUiState, actions: HomeActions, fresh: Set<Long>) {
+    val card = account.card
+    if (card.type == Wallet.IM_BANK) bankNotice(state.bankNotice, actions)
+    if (card.type == Wallet.BINANCE) state.maybePaid?.let { block("maybe-paid") { MaybePaidCard(it, actions.onMaybePaid) } }
+    if (account.recent.isEmpty()) {
+        block("none") {
+            EmptyState(walletIcon(card.type), "Nothing on ${card.name} yet", "What moves on this account shows up here.")
+        }
+    } else {
+        latest("Recent on ${card.name}", account.recent, fresh, onAll = { actions.onOpenActivity(card.type) }, actions.onOpenTransaction)
+    }
+}
+
+/** What belongs to all of your money together. */
+private fun Under.totalPage(state: HomeUiState, actions: HomeActions, fresh: Set<Long>, onBring: (Wallet) -> Unit, onPayday: () -> Unit) {
+    if (state.wallets.isNotEmpty()) {
+        block("wallets") { MoneyCard(state, onOpen = { onBring(if (it.type == Wallet.MOMO_ADVANCE) Wallet.MOMO else it.type) }) }
+    }
+    state.safe?.let { safe -> block("safe") { SafeToSpendCard(safe, state.today, actions.onOpenBudgets, onPayday) } }
+    state.maybePaid?.let { block("maybe-paid") { MaybePaidCard(it, actions.onMaybePaid) } }
+    bankNotice(state.bankNotice, actions)
+    if (state.reviewCount > 0) {
+        block("review") {
+            NoticeCard(
+                title = "${state.reviewCount} alert${if (state.reviewCount == 1) "" else "s"} to look at",
+                text = "These came from MoMo, MoKash or I&M in a layout the app doesn't know yet.",
+                action = "Review",
+                onAction = actions.onOpenReview,
+                icon = AppIcons.Info,
+                color = MaterialTheme.colorScheme.tertiary,
+            )
+        }
+    }
+    if (!state.loading && !state.hasTransactions) {
+        block("empty") {
+            EmptyState(
+                AppIcons.ReceiptLong,
+                "Nothing here yet",
+                if (state.momoShown) "Your next MoMo SMS or bank alert shows up here within seconds." else "Your transactions will show up here.",
+            )
+        }
+    }
+    val summary = state.summary
+    if (state.hasTransactions && summary != null) {
+        latest("Recent", state.recent, fresh, onAll = { actions.onOpenActivity(null) }, actions.onOpenTransaction)
+        state.loans?.let { loans -> block("loans") { LoansCard(loans, actions.onOpenLoans) } }
+        block("month") { MonthCard(state, actions.onOpenInsights) }
+        if (state.insights.isNotEmpty()) {
+            item("insights-title") {
+                SectionHeader("Worth knowing", it.arrives().padding(start = ScreenPadding + 4.dp, end = ScreenPadding, top = 20.dp))
+            }
+            item("insights") {
+                LazyRow(
+                    it.padding(top = CardGap),
+                    contentPadding = PaddingValues(horizontal = ScreenPadding),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(state.insights, key = { it.kind.name + it.title }) { insight ->
+                        InsightCard(insight, onClick = {
+                            val key = insight.categoryKey
+                            when {
+                                insight.kind == InsightKind.UNSORTED -> actions.onOpenSort()
+                                insight.kind == InsightKind.BUDGET && key == null -> actions.onOpenBudgets()
+                                key != null -> actions.onOpenCategory(key)
+                                else -> actions.onOpenInsights()
+                            }
+                        })
+                    }
+                }
             }
         }
-        Column(Modifier.padding(end = 12.dp)) {
-            if (state.totalMinor != null || state.loading) {
-                RollingAmount(state.totalMinor, "RWF", style = MaterialTheme.typography.displayMedium, color = colors.onHero, currencyScale = 0.42f)
-            } else {
-                Text("—", style = MaterialTheme.typography.displayMedium, color = colors.onHero)
+        if (state.topCategories.isNotEmpty()) {
+            block("where") {
+                AppCard(contentPadding = PaddingValues(vertical = 14.dp)) {
+                    SectionHeader(
+                        "Where it went",
+                        Modifier.padding(start = 20.dp, end = 8.dp),
+                        subtitle = summary.month.format(MONTH),
+                        action = "See all",
+                        onAction = actions.onOpenInsights,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    val max = state.topCategories.maxOf { it.amountMinor }
+                    state.topCategories.forEach { total ->
+                        CategoryRankRow(total, max, summary.currency, onClick = { actions.onOpenCategory(total.category.key) })
+                    }
+                }
             }
-            Text(state.totalNote, style = MaterialTheme.typography.bodySmall, color = colors.onHeroMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // While the figures are being read the card already has its size, so nothing below it jumps.
-            if (state.loading || state.trend.count { it != null } >= 2) {
-                Spacer(Modifier.height(8.dp))
-                if (state.loading) Spacer(Modifier.height(52.dp)) else Sparkline(state.trend, Color.White, height = 52.dp)
-            } else {
-                Spacer(Modifier.height(16.dp))
-            }
-            Spacer(Modifier.height(12.dp))
-            val nothing = if (state.loading) null else 0L
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FlowPill("In this month", state.summary?.incomeMinor ?: nothing, AppIcons.ArrowDownward, Modifier.weight(1f))
-                FlowPill("Out this month", state.summary?.spentMinor?.unaryMinus() ?: nothing, AppIcons.ArrowUpward, Modifier.weight(1f))
+        }
+        if (state.upcoming.isNotEmpty()) {
+            block("upcoming") {
+                AppCard(contentPadding = PaddingValues(vertical = 14.dp)) {
+                    SectionHeader(
+                        "Coming up",
+                        Modifier.padding(horizontal = 20.dp),
+                        subtitle = "Regular payments, about ${roughMoneyText(state.recurringMonthlyMinor, "RWF")} a month",
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    state.upcoming.forEach { RecurringRow(it, state.today, "RWF") }
+                }
             }
         }
     }
 }
 
+private fun Under.bankNotice(notice: BankNotice?, actions: HomeActions) = when (notice) {
+    BankNotice.NotConnected -> block("bank") {
+        NoticeCard(
+            title = "See your I&M balance here",
+            text = "I&M emails an alert for every transaction. Connect the Gmail that receives them, " +
+                "and your bank balance and payments show up here.",
+            action = "Connect Gmail",
+            onAction = actions.onOpenSettings,
+            icon = AppIcons.AccountBalance,
+        )
+    }
+    is BankNotice.Failed -> block("bank") {
+        NoticeCard(
+            title = "Can't read your I&M emails",
+            text = notice.message,
+            action = "Open Settings",
+            onAction = actions.onOpenSettings,
+            icon = AppIcons.Error,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
+    null -> Unit
+}
+
+/**
+ * The latest transactions as one card. Each is an item of its own, so a payment that has just come in lands on top, lit
+ * up for a moment, and the others make room for it.
+ */
+private fun Under.latest(title: String, rows: List<TxItem>, fresh: Set<Long>, onAll: () -> Unit, onOpen: (Long) -> Unit) {
+    item("recent", "recent-title") {
+        SectionHeader(
+            title,
+            it
+                .arrives()
+                .padding(horizontal = ScreenPadding)
+                .padding(top = CardGap)
+                .partOfCard(first = true, last = false)
+                .padding(start = 20.dp, end = 8.dp),
+            action = "See all",
+            onAction = onAll,
+        )
+    }
+    rows.forEachIndexed { i, row ->
+        item("tx-${row.id}", "transaction") {
+            TransactionRow(
+                row,
+                onClick = { onOpen(row.id) },
+                it
+                    .arrives()
+                    .padding(horizontal = ScreenPadding)
+                    .partOfCard(first = false, last = i == rows.lastIndex)
+                    .lightsUp(row.id in fresh),
+            )
+        }
+    }
+}
+
+/** Which of an account's latest transactions weren't among them the last time they were shown. None the first time. */
 @Composable
-private fun FlowPill(label: String, minor: Long?, icon: ImageVector, modifier: Modifier) {
-    val colors = AppTheme.colors
-    Row(
-        modifier.clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.13f)).padding(horizontal = 10.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(28.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = colors.onHero, modifier = Modifier.size(16.dp))
-        }
-        Spacer(Modifier.width(8.dp))
-        Column {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = colors.onHeroMuted, maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 11.sp, 0.5.sp))
-            RollingAmount(minor, "RWF", style = MaterialTheme.typography.titleSmall.merge(TabularNumbers), color = colors.onHero, signed = true, currencyScale = 0.7f)
-        }
+private fun rememberNewcomers(account: Wallet?, rows: List<TxItem>): Set<Long> {
+    val known = remember { HashMap<Wallet?, Set<Long>>() }
+    return remember(account, rows) {
+        val now = rows.mapTo(HashSet()) { it.id }
+        val before = known.put(account, now)
+        if (before.isNullOrEmpty()) emptySet() else now - before
     }
 }
 
 /** Paying from MoMo, one tap from the balance it comes out of. */
 @Composable
 private fun PayButtons(onPay: (PayRoute) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Always on two lines, so that the four stay alike whatever the width.
-        PayButton("Send to\nMTN", AppIcons.Send, Hue.YELLOW, Modifier.weight(1f)) { onPay(PayRoute.MOMO_NUMBER) }
-        PayButton("Send to\nAirtel", AppIcons.Send, Hue.RED, Modifier.weight(1f)) { onPay(PayRoute.EKASH_NUMBER) }
-        PayButton("Pay a\nshop", AppIcons.Storefront, Hue.GREEN, Modifier.weight(1f)) { onPay(PayRoute.MOMO_PAY) }
-        PayButton("To my\nbank", AppIcons.AccountBalance, Hue.BLUE, Modifier.weight(1f)) { onPay(PayRoute.EKASH_ACCOUNT) }
+    Row(modifier.fillMaxWidth().arrives()) {
+        PayButton("To MTN", AppIcons.Send, Hue.YELLOW, Modifier.weight(1f)) { onPay(PayRoute.MOMO_NUMBER) }
+        PayButton("To Airtel", AppIcons.Send, Hue.RED, Modifier.weight(1f)) { onPay(PayRoute.EKASH_NUMBER) }
+        PayButton("To a shop", AppIcons.Storefront, Hue.GREEN, Modifier.weight(1f)) { onPay(PayRoute.MOMO_PAY) }
+        PayButton("To my bank", AppIcons.AccountBalance, Hue.BLUE, Modifier.weight(1f)) { onPay(PayRoute.EKASH_ACCOUNT) }
     }
 }
 
 @Composable
 private fun PayButton(label: String, icon: ImageVector, hue: Hue, modifier: Modifier, onClick: () -> Unit) {
-    AppCard(modifier.fillMaxHeight(), onClick = onClick, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 14.dp)) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            HueAvatar(icon, hue)
-            Spacer(Modifier.height(8.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
-        }
+    val press = remember { MutableInteractionSource() }
+    Column(
+        modifier.clickable(press, indication = null, role = Role.Button, onClick = onClick).indication(press, Sinks).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        HueAvatar(icon, hue, Modifier.opensNext(28.dp), size = 56.dp)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            autoSize = TextAutoSize.StepBased(7.sp, MaterialTheme.typography.labelLarge.fontSize, 0.5.sp),
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
     }
 }
 
@@ -454,7 +556,7 @@ private fun MoneyCard(state: HomeUiState, onOpen: (WalletCardUi) -> Unit, modifi
         }
         Spacer(Modifier.height(4.dp))
         state.wallets.forEach { card ->
-            WalletRow(card, onClick = if (card.action == CardAction.NONE) null else ({ onOpen(card) }))
+            WalletRow(card, onClick = { onOpen(card) })
         }
     }
 }
@@ -475,14 +577,11 @@ private fun walletName(type: Wallet) = when (type) {
     Wallet.MOMO_ADVANCE -> "Overdraft"
 }
 
-/** One account: its icon in the bar's colour, how fresh its figure is, the amount and its share. */
+/** One account: its icon in the bar's colour, how fresh its figure is, the amount and its share. A tap brings its card to the front. */
 @Composable
-private fun WalletRow(card: WalletCardUi, onClick: (() -> Unit)?) {
+private fun WalletRow(card: WalletCardUi, onClick: () -> Unit) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .then(if (onClick != null) Modifier.opensNext().clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HueAvatar(walletIcon(card.type), walletHue(card.type), size = 40.dp)
@@ -521,8 +620,6 @@ private fun WalletRow(card: WalletCardUi, onClick: (() -> Unit)?) {
         }
     }
 }
-
-private fun shareText(percent: Int) = if (percent < 1) "under 1%" else "$percent%"
 
 /** What friends owe you and what you owe them, from the loans you marked. */
 @Composable

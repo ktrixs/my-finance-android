@@ -18,9 +18,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.parser.Wallet
 import app.myfinance.pay.PayRoute
 import app.myfinance.reminders.Opens
 import app.myfinance.ui.activity.ActivityScreen
+import app.myfinance.ui.activity.ActivityViewModel
 import app.myfinance.ui.binance.AddBinanceScreen
 import app.myfinance.ui.binance.BinanceActions
 import app.myfinance.ui.binance.BinanceConnectScreen
@@ -108,7 +110,12 @@ class MainViewModel @Inject constructor(private val settings: SettingsRepository
 }
 
 @Composable
-fun MainNavigation(viewModel: MainViewModel = hiltViewModel(), requests: OpenRequests = viewModel()) {
+fun MainNavigation(
+    viewModel: MainViewModel = hiltViewModel(),
+    home: HomeViewModel = hiltViewModel(),
+    activity: ActivityViewModel = hiltViewModel(),
+    requests: OpenRequests = viewModel(),
+) {
     val screens = rememberScreens()
     // Hidden until it is known: an amount that should be hidden must not show for even one frame.
     val hide = viewModel.hideAmounts.collectAsStateWithLifecycle().value ?: true
@@ -131,7 +138,7 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel(), requests: OpenReq
     }
 
     CompositionLocalProvider(LocalHideAmounts provides hide) {
-        Shell(screens, tab, onTab = { tab = it }, madeTabs(tab, touched), touched, page = { page ->
+        Shell(screens, tab, onTab = { tab = it }, madeTabs(tab, touched, home), touched, page = { page ->
             when (page) {
                 Tab.HOME -> HomeScreen(
                     HomeActions(
@@ -141,7 +148,10 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel(), requests: OpenReq
                         onOpenTransaction = { screens.open(Routes.transaction(it)) },
                         onOpenCategory = { screens.open(Routes.category(it)) },
                         onOpenInsights = { tab = Tab.INSIGHTS },
-                        onOpenActivity = { tab = Tab.ACTIVITY },
+                        onOpenActivity = { account ->
+                            activity.showAllOf(account)
+                            tab = Tab.ACTIVITY
+                        },
                         onOpenBudgets = { tab = Tab.BUDGETS },
                         onOpenSort = { screens.open(Routes.SORT) },
                         onOpenLoans = { screens.open(Routes.LOANS) },
@@ -162,7 +172,7 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel(), requests: OpenReq
                 )
                 Tab.BUDGETS -> BudgetsScreen(onOpenPlan = { screens.open(Routes.PLAN) })
             }
-        }) { mainScreens(screens) }
+        }) { mainScreens(screens, onPaid = { home.bringForward(Wallet.MOMO) }) }
     }
 }
 
@@ -171,7 +181,7 @@ fun MainNavigation(viewModel: MainViewModel = hiltViewModel(), requests: OpenReq
  * others are made one by one, so opening them later is only a matter of showing them.
  */
 @Composable
-private fun madeTabs(current: Tab, touched: LastTouched, home: HomeViewModel = hiltViewModel()): Collection<Tab> {
+private fun madeTabs(current: Tab, touched: LastTouched, home: HomeViewModel): Collection<Tab> {
     val made = remember { mutableStateListOf<Tab>() }
     LaunchedEffect(current) { if (current !in made) made += current }
     LaunchedEffect(Unit) {
@@ -187,8 +197,11 @@ private fun madeTabs(current: Tab, touched: LastTouched, home: HomeViewModel = h
     return made
 }
 
-/** Every screen that opens over the tabs. */
-private fun OverTabs.mainScreens(screens: Screens) {
+/**
+ * Every screen that opens over the tabs. [onPaid] is for when a payment went through on its page: back on Home, MoMo's
+ * card is in front then, and counts down.
+ */
+private fun OverTabs.mainScreens(screens: Screens, onPaid: () -> Unit) {
     screen(Routes.TRANSACTION, listOf(navArgument("id") { type = NavType.LongType })) { onBack ->
         TransactionScreen(
             onBack = onBack,
@@ -219,6 +232,7 @@ private fun OverTabs.mainScreens(screens: Screens) {
             onBack = onBack,
             onOpenTransaction = { screens.open(Routes.transaction(it)) },
             onOpenSettings = { screens.open(Routes.SETTINGS) },
+            onPaid = onPaid,
         )
     }
     screen(

@@ -15,7 +15,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -24,20 +23,19 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.IndependenceRepository
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Hue
 import app.myfinance.insights.InsightKind
+import app.myfinance.ui.LocalBarRoom
 import app.myfinance.ui.Tab
 import app.myfinance.ui.components.AmountLine
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.CategoryRankRow
-import app.myfinance.ui.components.ChoicePill
 import app.myfinance.ui.components.DailyBars
 import app.myfinance.ui.components.DeltaChip
 import app.myfinance.ui.components.EmptyState
@@ -55,10 +53,13 @@ import app.myfinance.ui.components.RecurringRow
 import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SectionHeader
+import app.myfinance.ui.components.SlidingChoice
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.monthShort
+import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.components.roughMoneyText
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.rememberTabListState
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -123,7 +124,7 @@ fun InsightsScreen(
     onOpenIndependence: () -> Unit,
     viewModel: InsightsViewModel = hiltViewModel(),
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectWhenSeen { it.loading }
     InsightsContent(
         state,
         InsightsActions(viewModel::setMonth, viewModel::setCurrency, onOpenCategory, onOpenSort, onOpenBudgets, onOpenLoans, onOpenIndependence),
@@ -133,7 +134,8 @@ fun InsightsScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsActions()) {
-    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
+    val list = rememberTabListState(Tab.INSIGHTS)
+    val scroll = rememberBarOver(list)
     val colors = AppTheme.colors
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
@@ -142,16 +144,19 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
     ) { padding ->
         ArrivingList(
             ready = !state.loading,
-            list = rememberTabListState(Tab.INSIGHTS),
-            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 24.dp),
+            list = list,
+            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + LocalBarRoom.current + 24.dp),
         ) {
             item("switcher") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     MonthSwitcher(state.month, state.currentMonth, actions.onMonth, Modifier.weight(1f))
                     if (state.currencies.size > 1) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(end = 8.dp)) {
-                            state.currencies.forEach { c -> ChoicePill(c, c == state.currency, onClick = { actions.onCurrency(c) }) }
-                        }
+                        SlidingChoice(
+                            state.currencies,
+                            state.currencies.indexOf(state.currency),
+                            onChoose = { actions.onCurrency(state.currencies[it]) },
+                            modifier = Modifier.padding(end = 8.dp).width(132.dp),
+                        )
                     }
                 }
             }

@@ -45,6 +45,9 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 
+/** The two pages on which a payment is filled in, one thing at a time. */
+enum class PayStep { WHO, HOW_MUCH }
+
 /** What you filled in so far, the way you typed it. */
 @Immutable
 data class PayForm(
@@ -71,6 +74,8 @@ data class PayForm(
     val loanWith: String? = null,
     /** How many of those you paid before are listed. */
     val showing: Int = PayUi.FEW,
+    /** The page you went to. Null as long as you haven't gone to either: the one with something left to say. */
+    val step: PayStep? = null,
 ) {
     val amountMinor: Long? get() = amountText.toLongOrNull()?.takeIf { it > 0 }
 
@@ -88,20 +93,33 @@ data class PayForm(
      * it was going to no longer fits, how much still may.
      */
     fun to(route: PayRoute): PayForm = when {
-        route.to != kind -> PayForm(route.to, network = route.network, amountText = amountText, note = note)
+        route.to != kind -> PayForm(route.to, network = route.network, amountText = amountText, note = note, step = PayStep.WHO)
         route.network == null -> this
         else -> copy(network = route.network, networkFor = payeeSoFar)
     }
 
     fun withAmount(text: String): PayForm = copy(amountText = text.filter { it in '0'..'9' }.trimStart('0').take(MAX_DIGITS))
 
-    fun withPayee(payee: KnownPayee): PayForm = copy(query = "", picked = payee, digits = "", networkFor = null, adding = false)
+    /** With [digits] typed on to the amount. Those that would make it longer than any amount can be are left out, all of them. */
+    fun typing(digits: String): PayForm = (amountText + digits).trimStart('0').let { if (it.length > MAX_DIGITS) this else copy(amountText = it) }
+
+    /** With the last digit of the amount taken back. */
+    fun takingBack(): PayForm = copy(amountText = amountText.dropLast(1))
+
+    /** With who gets it picked. If their number is known too, how much is all that is left to say. */
+    fun withPayee(payee: KnownPayee): PayForm = copy(
+        query = "", picked = payee, digits = "", networkFor = null, adding = false,
+        step = if (payee.digits != null) PayStep.HOW_MUCH else PayStep.WHO,
+    )
 
     /** Back to choosing who gets it, [on] the same network. A loan was with the one before. */
     fun withoutPayee(on: Network? = network): PayForm = copy(
         query = "", picked = null, digits = "", network = on, networkFor = null, loanWith = null,
-        categoryKey = categoryKey.takeIf { loanWith == null },
+        categoryKey = categoryKey.takeIf { loanWith == null }, step = PayStep.WHO,
     )
+
+    /** Looking for someone by [text], instead of the one picked before. */
+    fun looking(text: String): PayForm = (if (picked == null) this else withoutPayee()).copy(query = text, step = PayStep.WHO)
 
     companion object {
         const val MY_BANK = "I&M Bank"
@@ -166,6 +184,7 @@ data class SamePayment(
 @Immutable
 data class PayUiState(
     val loading: Boolean = true,
+    val step: PayStep = PayStep.WHO,
     val kind: PayeeKind = PayeeKind.NUMBER,
     /** MoMo's balance as its last message stated it, and when. */
     val momoMinor: Long? = null,
@@ -210,7 +229,7 @@ data class PayUiState(
 /** Works out the screen from what is filled in and what the app knows. */
 object PayUi {
     /** How many people or shops are listed before you ask for more, or while you type to find one. */
-    const val FEW = 5
+    const val FEW = 8
     private const val MATCHES = 8
 
     /** How many "Show more" adds. Never everyone at once: that can be hundreds, and would hold up the screen. */
@@ -255,7 +274,12 @@ object PayUi {
             else -> Filed(categorized.category, categorized.source)
         }
         val paid = if (categorized != null && filed != null && amount != null && !tooLarge) categorized.copy(category = filed.category, source = filed.source) else null
-        val choices = if (form.picked != null && form.kind != PayeeKind.BANK) emptyList() else choices(form, network, data)
+        val choices = when {
+            form.kind == PayeeKind.BANK -> data.accounts
+            // All that is missing is their number.
+            form.picked != null && form.picked.digits == null -> emptyList()
+            else -> choices(form, network, data).filter { it.key != payee?.key }
+        }
         val most = when {
             form.kind == PayeeKind.BANK -> choices.size
             form.query.isBlank() -> form.showing
@@ -264,6 +288,7 @@ object PayUi {
 
         return PayUiState(
             loading = false,
+            step = step(form, clear = digits != null && MtnCodes.fits(route, digits)),
             kind = form.kind,
             momoMinor = data.momoMinor,
             momoAt = data.momoAt,
@@ -292,6 +317,17 @@ object PayUi {
                 NewPayment(route, payee, amount, form.categoryKey, form.note, form.loanWith)
             },
         )
+    }
+
+    /**
+     * The page to show: how much, once it is [clear] who gets it and you went on. Someone filled in for you, to pay
+     * them again or because you have one account, needs no going on; a number you typed does, for only you know when
+     * it is right.
+     */
+    private fun step(form: PayForm, clear: Boolean): PayStep = when {
+        !clear || form.step == PayStep.WHO -> PayStep.WHO
+        form.step == PayStep.HOW_MUCH || form.query.isBlank() -> PayStep.HOW_MUCH
+        else -> PayStep.WHO
     }
 
     /** Filled in to pay the same payee the same amount as [row] did. */
@@ -357,7 +393,6 @@ object PayUi {
     private fun choices(form: PayForm, network: Network?, data: PayData): List<KnownPayee> {
         val known = data.known(form.kind)
         val typed = form.query.trim()
-        if (form.kind == PayeeKind.BANK) return known
         fun offered() = known.filter { network == null || network == (it.network ?: it.digits?.let(PhoneNumbers::network) ?: Network.MTN) }
         if (typed.isEmpty()) return offered()
         if (typed.none(Char::isLetter)) {

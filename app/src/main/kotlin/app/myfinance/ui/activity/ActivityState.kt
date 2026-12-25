@@ -21,6 +21,12 @@ enum class WalletFilter(val label: String, val types: Set<Wallet>?) {
     IM_BANK("I&M Bank", setOf(Wallet.IM_BANK)),
     MOKASH("MoKash", setOf(Wallet.MOKASH)),
     BINANCE("Binance", setOf(Wallet.BINANCE)),
+    ;
+
+    companion object {
+        /** The one that lists [account], or every account without one. */
+        fun of(account: Wallet?): WalletFilter = entries.firstOrNull { it.types?.contains(account) == true } ?: ALL
+    }
 }
 
 enum class FlowFilter(val label: String) {

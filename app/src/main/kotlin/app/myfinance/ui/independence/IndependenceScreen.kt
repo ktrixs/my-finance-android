@@ -17,7 +17,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,9 +24,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -50,6 +46,7 @@ import app.myfinance.ui.components.DeltaChip
 import app.myfinance.ui.components.LegendRow
 import app.myfinance.ui.components.LocalHideAmounts
 import app.myfinance.ui.components.NoticeCard
+import app.myfinance.ui.components.PercentRuler
 import app.myfinance.ui.components.RankBar
 import app.myfinance.ui.components.SavingsPathChart
 import app.myfinance.ui.components.ScreenPadding
@@ -62,7 +59,6 @@ import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -216,15 +212,9 @@ private fun SlidersCard(state: IndependenceUiState, inputs: IndependenceInputs, 
     val basis = inputs.basis
     AppCard(Modifier.fillMaxWidth()) {
         SliderTitle("You save", "${estimate.percent}%")
-        Slider(
-            value = estimate.percent.toFloat(),
-            onValueChange = { actions.onShare(it.roundToInt()) },
-            valueRange = 1f..basis.maxPercent.toFloat(),
-            modifier = Modifier.semantics {
-                contentDescription = "Share of what comes in that you save"
-                stateDescription = "${estimate.percent}%"
-            },
-        )
+        Spacer(Modifier.height(10.dp))
+        PercentRuler(estimate.percent, actions.onShare, 1..basis.maxPercent, "Share of what comes in that you save", labelEvery = 5)
+        Spacer(Modifier.height(6.dp))
         // Taken from the rounded figures shown, so the two add up to what comes in.
         val living = Money.rough(estimate.livingMinor, CURRENCY)
         val saving = Money.rough(basis.incomeMinor, CURRENCY) - living
@@ -261,16 +251,17 @@ private fun SlidersCard(state: IndependenceUiState, inputs: IndependenceInputs, 
         HorizontalDivider(color = AppTheme.colors.grid)
         Spacer(Modifier.height(16.dp))
         SliderTitle("They grow by", "${estimate.growthPercent}% a year")
-        Slider(
-            value = estimate.growthPercent.toFloat(),
-            onValueChange = { actions.onGrowth(it.roundToInt()) },
-            onValueChangeFinished = actions.onGrowthDone,
-            valueRange = 0f..Independence.MAX_GROWTH_PERCENT.toFloat(),
-            modifier = Modifier.semantics {
-                contentDescription = "Growth of your savings a year, after inflation"
-                stateDescription = "${estimate.growthPercent}%"
-            },
+        Spacer(Modifier.height(10.dp))
+        PercentRuler(
+            estimate.growthPercent,
+            actions.onGrowth,
+            0..Independence.MAX_GROWTH_PERCENT,
+            "Growth of your savings a year, after inflation",
+            labelEvery = 1,
+            gap = 30.dp,
+            onDone = actions.onGrowthDone,
         )
+        Spacer(Modifier.height(6.dp))
         Text(
             "After inflation. 5% is a common guess for money invested for decades. Money left on MoMo, in a bank account or in USDT " +
                 "hardly grows once prices rise: 0% shows that.",

@@ -22,13 +22,18 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -36,10 +41,13 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireDensity
+import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Density
@@ -55,8 +63,40 @@ import kotlinx.coroutines.delay
 // closes. The screen underneath steps back a little and darkens. All of it is one layer moving, clipped and faded,
 // so it costs the same whatever is on the screen.
 
-/** Something on screen that a screen can open out of, in the window's pixels. */
-data class Origin(val bounds: Rect, val corner: Float)
+/** Something on screen that a screen can open out of, in the window's pixels, with its [picture] once it was drawn. */
+data class Origin(val bounds: Rect, val corner: Float, val picture: Picture? = null)
+
+/**
+ * What something on screen looks like, to draw it a second time: on the sheet of the screen that opens out of it. So
+ * the card itself seems to grow, and is there again when the screen folds back into it.
+ */
+@Stable
+class Picture internal constructor(private val graphics: GraphicsContext) {
+    private val layer = graphics.createGraphicsLayer()
+
+    /** False before it was drawn, and once what it shows has left the screen for good. */
+    val there: Boolean get() = !layer.isReleased && layer.size.width > 0
+
+    /** Draws the content where it is, and keeps what it looks like. */
+    internal fun ContentDrawScope.take() {
+        layer.record { this@take.drawContent() }
+        drawLayer(layer)
+    }
+
+    /** Draws it once more, as wide as what is drawn on, at the top. */
+    internal fun DrawScope.show(alpha: Float) {
+        if (alpha <= 0f || !there) return
+        val scale = size.width / layer.size.width
+        val canvas = drawContext.canvas
+        if (alpha < 1f) canvas.saveLayer(Rect(Offset.Zero, Size(size.width, layer.size.height * scale)), Paint().also { it.alpha = alpha })
+        scale(scale, pivot = Offset.Zero) { drawLayer(layer) }
+        if (alpha < 1f) canvas.restore()
+    }
+
+    internal fun drop() {
+        if (!layer.isReleased) graphics.releaseGraphicsLayer(layer)
+    }
+}
 
 /** What was last touched, and when. */
 @Stable
@@ -66,9 +106,9 @@ class LastTouched {
     var origin: Origin? = null
         private set
 
-    fun set(bounds: Rect, corner: Float) {
+    fun set(bounds: Rect, corner: Float, picture: Picture? = null) {
         at = SystemClock.uptimeMillis()
-        if (bounds.width > 0 && bounds.height > 0) origin = Origin(bounds, corner)
+        if (bounds.width > 0 && bounds.height > 0) origin = Origin(bounds, corner, picture)
     }
 
     /** Waits until nothing has been touched for [millis]. */
@@ -110,14 +150,36 @@ private data class OpensNextElement(val corner: Dp) : ModifierNodeElement<OpensN
     }
 }
 
-private class OpensNextNode(var corner: Dp) : Modifier.Node(), PointerInputModifierNode, CompositionLocalConsumerModifierNode {
+private class OpensNextNode(var corner: Dp) :
+    Modifier.Node(), PointerInputModifierNode, DrawModifierNode, CompositionLocalConsumerModifierNode {
+    /** Kept from the first touch on, so that what nobody touches costs nothing. */
+    private var picture: Picture? = null
+
     override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
         // The first pass goes from the outside in, so a row in a card has the last word over the card.
         if (pass != PointerEventPass.Initial || pointerEvent.type != PointerEventType.Press) return
-        currentValueOf(LocalLastTouched).set(requireLayoutCoordinates().boundsInRoot(), with(requireDensity()) { corner.toPx() })
+        if (picture == null) {
+            picture = Picture(requireGraphicsContext())
+            invalidateDraw()
+        }
+        currentValueOf(LocalLastTouched).set(requireLayoutCoordinates().boundsInRoot(), with(requireDensity()) { corner.toPx() }, picture)
+    }
+
+    override fun ContentDrawScope.draw() {
+        val picture = picture
+        if (picture == null) drawContent() else with(picture) { take() }
     }
 
     override fun onCancelPointerInput() = Unit
+
+    override fun onReset() = forget()
+
+    override fun onDetach() = forget()
+
+    private fun forget() {
+        picture?.drop()
+        picture = null
+    }
 }
 
 /** The screens opened over the tabs: what each came out of, and which one is on top while two are showing. */
@@ -156,9 +218,9 @@ fun AnimatedContentScope.howOpen(openings: Openings) =
     }
 
 /**
- * A screen in a NavHost: opens out of what was tapped, and steps back when another opens over it. What is on it
- * comes and goes on a sheet that starts out as a blank card, so its words never show through those of the card
- * underneath.
+ * A screen in a NavHost: opens out of what was tapped, and steps back when another opens over it. What is on it comes
+ * and goes on a sheet that starts out as the very thing that was tapped, or as a blank card when nobody knows what
+ * that looked like, so its words never show through those underneath.
  */
 @Composable
 fun AnimatedContentScope.OpeningScreen(id: String, openings: Openings, content: @Composable () -> Unit) {
@@ -178,6 +240,7 @@ fun AnimatedContentScope.OpeningScreen(id: String, openings: Openings, content: 
                 val moving = openings.top == id && open < 1f
                 if (moving) drawRect(lerp(colors.card, page, open))
                 drawContent()
+                if (moving) origin?.picture?.run { show(alpha = Opening.pictureAt(open)) }
                 if (moving && colors.dark) edge(origin, open)
             },
     ) {
@@ -218,7 +281,7 @@ private fun DrawScope.edge(origin: Origin?, open: Float) {
 }
 
 private fun Density.placeOf(origin: Origin?, window: Size, open: Float): Opening =
-    Opening.at(origin ?: nowhere(window, this), window, open, SCREEN_CORNER.toPx())
+    Opening.at(origin ?: nowhere(window, this), window, open, SCREEN_CORNER.toPx(), pictured = origin?.picture?.there == true)
 
 private fun GraphicsLayerScope.openFrom(origin: Origin?, open: Float) {
     if (open == 1f || size.minDimension <= 0f) return
@@ -244,10 +307,10 @@ internal data class Opening(val left: Float, val top: Float, val scale: Float, v
     companion object {
         /**
          * The screen is as wide as the thing it opens out of and shows as much of its top as fits there; it grows
-         * from that to full size as [open] goes from 0 to 1. Its sheet fades in over the thing itself at the very
-         * start, and out again there when it closes.
+         * from that to full size as [open] goes from 0 to 1. A sheet with the thing's picture on it is there from the
+         * start. A blank one fades in over the thing at the very start, and out again there when it closes.
          */
-        fun at(from: Origin, window: Size, open: Float, screenCorner: Float): Opening {
+        fun at(from: Origin, window: Size, open: Float, screenCorner: Float, pictured: Boolean): Opening {
             val scale = lerp(from.bounds.width / window.width, 1f, open)
             // As round as what it opens out of, then as a floating card, then square once it fills the window.
             val corner = lerp(from.corner, screenCorner, (open / 0.5f).coerceIn(0f, 1f)) * ((1f - open) / 0.12f).coerceIn(0f, 1f)
@@ -257,14 +320,18 @@ internal data class Opening(val left: Float, val top: Float, val scale: Float, v
                 scale = scale,
                 height = lerp(from.bounds.height, window.height, open) / scale,
                 corner = corner / scale,
-                alpha = (open / SHEET_THERE).coerceIn(0f, 1f),
+                alpha = if (pictured) 1f else (open / SHEET_THERE).coerceIn(0f, 1f),
             )
         }
+
+        /** How strong the picture of what was tapped is: all there at the start, gone soon after the words come in. */
+        fun pictureAt(open: Float): Float = 1f - ((open - PICTURE_STAYS) / 0.3f).coerceIn(0f, 1f)
 
         /** How strong what is on the sheet is: nothing until the sheet hides what is underneath. */
         fun wordsAt(open: Float): Float = ((open - SHEET_THERE) / 0.3f).coerceIn(0f, 1f)
 
         private const val SHEET_THERE = 0.16f
+        private const val PICTURE_STAYS = 0.06f
     }
 }
 

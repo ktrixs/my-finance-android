@@ -58,6 +58,18 @@ data class WalletCardUi(
     val rwfMinor: Long? = null,
     /** Its share of the total, in percent; null when it isn't in the total. */
     val sharePercent: Int? = null,
+    /** How fresh the figure is, where the [note] says more than that ("Synced today 14:02"). */
+    val freshness: String? = null,
+)
+
+/** One account in the deck on Home, with what shows under its card. */
+data class AccountUi(
+    val card: WalletCardUi,
+    /** What it held at the end of each of the last 30 days, in its own currency. */
+    val trend: List<Long?> = emptyList(),
+    val recent: List<TxItem> = emptyList(),
+    /** MoMo's overdraft, which is a line on MoMo's card. Null until it has been used. */
+    val overdraft: WalletCardUi? = null,
 )
 
 /** Whether the app can read I&M's alert emails, as Settings has it. */
@@ -154,6 +166,8 @@ data class HomeUiState(
     /** The total in RWF at the end of each of the last 30 days. */
     val trend: List<Long?> = emptyList(),
     val wallets: List<WalletCardUi> = emptyList(),
+    /** The accounts that have a card of their own, in the order of the deck. */
+    val accounts: List<AccountUi> = emptyList(),
     val bankNotice: BankNotice? = null,
     val loans: LoansCardUi? = null,
     val reviewCount: Int = 0,
@@ -179,6 +193,10 @@ data class HomeUiState(
 
 object HomeStateBuilder {
     private const val CURRENCY = "RWF"
+
+    /** How many of the latest transactions Home lists: of all accounts among the rest of the page, and of one, which has it to itself. */
+    private const val RECENT = 5
+    private const val RECENT_OF_ONE = 7
 
     fun build(
         summaries: List<WalletSummary>,
@@ -242,6 +260,7 @@ object HomeStateBuilder {
             shares = shares,
             trend = trend(ledger, binance?.takeIf { binanceShown }, today),
             wallets = wallets,
+            accounts = accounts(wallets, ledger, binance, today),
             bankNotice = bankNotice,
             loans = loansCard,
             reviewCount = reviewCount,
@@ -256,7 +275,7 @@ object HomeStateBuilder {
             topCategories = summary.categories.take(4),
             upcoming = recurring.filter { !it.nextDate.isAfter(today.plusDays(31)) }.sortedBy { it.nextDate }.take(3),
             recurringMonthlyMinor = recurring.sumOf { it.monthlyMinor },
-            recent = ledger.rows.take(5).map { it.toItem(today) },
+            recent = ledger.rows.take(RECENT).map { it.toItem(today) },
             safe = safe,
             maybePaid = MaybePaid.of(ledger, today).firstOrNull(),
         )
@@ -273,6 +292,23 @@ object HomeStateBuilder {
         val txns = ledger.rows.map { it.categorized.txn }
         val usdt = BinanceBook.daily(txns, binance.allChecks, from, today)
         return rwf.zip(usdt) { r, u -> if (r == null) null else r + (u?.let { BinanceBook.toRwf(it, rate) } ?: 0L) }
+    }
+
+    private fun accounts(wallets: List<WalletCardUi>, ledger: Ledger, binance: BinanceState?, today: LocalDate): List<AccountUi> {
+        val from = today.minusDays(29)
+        return wallets.filter { it.type != Wallet.MOMO_ADVANCE }.map { card ->
+            val own = if (card.type == Wallet.MOMO) setOf(Wallet.MOMO, Wallet.MOMO_ADVANCE) else setOf(card.type)
+            AccountUi(
+                card,
+                trend = if (card.type == Wallet.BINANCE) {
+                    binance?.let { BinanceBook.daily(ledger.rows.map { row -> row.categorized.txn }, it.allChecks, from, today) }.orEmpty()
+                } else {
+                    BalanceHistory.daily(ledger.balances.filter { it.walletId == card.id }, from, today)
+                },
+                recent = ledger.rows.asSequence().filter { it.wallet.type in own }.take(RECENT_OF_ONE).map { it.toItem(today, within = card.type) }.toList(),
+                overdraft = wallets.firstOrNull { it.type == Wallet.MOMO_ADVANCE }?.takeIf { card.type == Wallet.MOMO && ledger.overdraft.used },
+            )
+        }
     }
 
     private fun card(
@@ -319,6 +355,7 @@ object HomeStateBuilder {
             note = note,
             action = CardAction.OPEN_BINANCE,
             rwfMinor = state.rwfMinor,
+            freshness = fresh.replaceFirstChar { it.uppercase() }.takeIf { state.rwfMinor != null },
         )
     }
 

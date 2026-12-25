@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -19,7 +20,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +52,7 @@ import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.CategoryPickerSheet
 import app.myfinance.ui.components.EmptyState
 import app.myfinance.ui.components.ScreenPadding
+import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.theme.AppTheme
@@ -128,7 +129,8 @@ fun RulesContent(
     onRemove: (CategoryRuleEntity) -> Unit = {},
     onRestore: (CategoryRuleEntity) -> Unit = {},
 ) {
-    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
+    val list = rememberLazyListState()
+    val scroll = rememberBarOver(list)
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<RuleUi?>(null) }
@@ -140,6 +142,7 @@ fun RulesContent(
     ) { padding ->
         ArrivingList(
             ready = !state.loading,
+            list = list,
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
         ) {
             item("intro") {

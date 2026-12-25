@@ -7,12 +7,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +47,7 @@ import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SectionHeader
 import app.myfinance.ui.components.moneyText
+import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.components.roughMoneyText
 import app.myfinance.ui.components.transactionDays
 import app.myfinance.ui.icons.AppIcons
@@ -105,7 +106,8 @@ fun CategoryContent(
     onSetBudget: (Long) -> Unit = {},
     onRemoveBudget: () -> Unit = {},
 ) {
-    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
+    val list = rememberLazyListState()
+    val scroll = rememberBarOver(list)
     var editing by remember { mutableStateOf(false) }
     val category = state.category
     Scaffold(
@@ -115,6 +117,7 @@ fun CategoryContent(
     ) { padding ->
         ArrivingList(
             ready = !state.loading,
+            list = list,
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
             // The rows of a day touch each other, so the cards keep their own distance.
             gap = 0.dp,

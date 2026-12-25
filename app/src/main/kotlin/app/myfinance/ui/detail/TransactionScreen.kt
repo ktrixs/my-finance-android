@@ -83,6 +83,7 @@ import app.myfinance.ui.components.ArrivingColumn
 import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.CategoryPickerSheet
 import app.myfinance.ui.components.ChoicePill
+import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.LabelValueRow
 import app.myfinance.ui.components.ScreenPadding
@@ -283,7 +284,7 @@ fun TransactionContent(
         topBar = {
             AppTopBar("", onBack = onBack, actions = {
                 if (detail != null) {
-                    IconButton(onClick = { confirmRemove = true }) { Icon(AppIcons.Delete, contentDescription = "Remove") }
+                    CircleIconButton(AppIcons.Delete, "Remove", { confirmRemove = true })
                 }
             })
         },

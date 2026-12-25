@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -31,6 +30,7 @@ import app.myfinance.data.Money
 import app.myfinance.insights.Category
 import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.ChoicePill
+import app.myfinance.ui.components.MainButton
 
 /** A sheet to set or change a monthly limit, starting from a suggestion when there is no limit yet. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,9 +96,7 @@ fun BudgetEditorSheet(
                 )
             }
             Spacer(Modifier.height(20.dp))
-            Button(onClick = { value?.let(onSave) }, enabled = value != null, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                Text(if (currentMinor == null) "Set budget" else "Save")
-            }
+            MainButton(if (currentMinor == null) "Set budget" else "Save", onClick = { value?.let(onSave) }, enabled = value != null)
             if (onRemove != null) {
                 TextButton(onClick = onRemove, modifier = Modifier.fillMaxWidth()) {
                     Text("Remove this budget", color = MaterialTheme.colorScheme.error)

@@ -14,13 +14,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,10 +32,14 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.GmailSetupSection
+import app.myfinance.ui.components.GmailStatus
+import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.MomoSections
 import app.myfinance.ui.components.PinField
 import app.myfinance.ui.components.SectionCard
+import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.SystemSettings
 
 @Composable
@@ -68,24 +70,24 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = hiltViewModel()) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (index > 0) TextButton(onClick = viewModel::back) { Text("Back") }
-            Spacer(Modifier.weight(1f))
-            when (state.step) {
-                Step.PIN -> Button(
-                    onClick = { viewModel.finish(pin.text.toString(), pinConfirm.text.toString()) },
-                    enabled = !state.finishing,
-                ) { Text("Finish") }
-                Step.NAME -> Button(onClick = viewModel::next, enabled = state.name.isNotBlank()) { Text("Next") }
-                Step.WALLETS -> Button(onClick = viewModel::next, enabled = state.momo || state.imBank || state.binance) {
-                    Text("Next")
-                }
-                Step.GMAIL -> {
-                    val connected = state.gmail is app.myfinance.ui.components.GmailStatus.Connected
-                    Button(onClick = viewModel::next) { Text(if (connected) "Next" else "Skip for now") }
-                }
-                else -> Button(onClick = viewModel::next) { Text(if (state.step == Step.WELCOME) "Get started" else "Next") }
-            }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (index > 0) CircleIconButton(AppIcons.ArrowBack, "Back", viewModel::back)
+            MainButton(
+                when (state.step) {
+                    Step.WELCOME -> "Get started"
+                    Step.GMAIL -> if (state.gmail is GmailStatus.Connected) "Next" else "Skip for now"
+                    Step.PIN -> "Finish"
+                    else -> "Next"
+                },
+                onClick = { if (state.step == Step.PIN) viewModel.finish(pin.text.toString(), pinConfirm.text.toString()) else viewModel.next() },
+                modifier = Modifier.weight(1f),
+                enabled = when (state.step) {
+                    Step.NAME -> state.name.isNotBlank()
+                    Step.WALLETS -> state.momo || state.imBank || state.binance
+                    Step.PIN -> !state.finishing
+                    else -> true
+                },
+            )
         }
     }
 }

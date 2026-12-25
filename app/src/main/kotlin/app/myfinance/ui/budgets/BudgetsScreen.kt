@@ -28,7 +28,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,7 +44,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.myfinance.budget.BudgetWatcher
 import app.myfinance.data.AnalyticsRepository
@@ -58,7 +56,10 @@ import app.myfinance.insights.Hue
 import app.myfinance.insights.PlannedStatus
 import app.myfinance.insights.SalaryPlanner
 import app.myfinance.ui.Format
+import app.myfinance.ui.LocalBarRoom
 import app.myfinance.ui.Tab
+import app.myfinance.ui.components.rememberBarOver
+import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.plan.PaymentStateLabel
 import app.myfinance.ui.plan.paymentCaption
 import app.myfinance.ui.components.AppCard
@@ -131,7 +132,7 @@ class BudgetsViewModel @Inject constructor(
 
 @Composable
 fun BudgetsScreen(onOpenPlan: () -> Unit = {}, viewModel: BudgetsViewModel = hiltViewModel()) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectWhenSeen { it.loading }
     val context = LocalContext.current
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         viewModel.setAlerts(granted)
@@ -161,7 +162,8 @@ fun BudgetsContent(
     onRemoveBudget: (String?) -> Unit = {},
     onAlerts: (Boolean) -> Unit = {},
 ) {
-    val scroll = TopAppBarDefaults.pinnedScrollBehavior()
+    val list = rememberTabListState(Tab.BUDGETS)
+    val scroll = rememberBarOver(list)
     var editing by remember { mutableStateOf<Editing?>(null) }
     var picking by remember { mutableStateOf(false) }
     val summary = state.summary
@@ -178,8 +180,8 @@ fun BudgetsContent(
     ) { padding ->
         ArrivingList(
             ready = summary != null,
-            list = rememberTabListState(Tab.BUDGETS),
-            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+            list = list,
+            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + LocalBarRoom.current + 24.dp),
         ) {
             if (summary == null) return@ArrivingList
             item("plan") {
