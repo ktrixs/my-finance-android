@@ -22,6 +22,7 @@ def main(dumps):
             rule = re.match(r"^[HSP]*L([^;$]+)[^;]*;(->)?", line)  # "[L…" is an array: nothing to compile
             if rule and not rule[1].startswith(OWN):
                 (ran if rule[2] else loaded).add(rule[1])
+    loaded |= ran  # Android lists only some of the classes; one whose code ran was loaded for it.
     rules = [f"HSPL{OWN}**->**(**)**", f"L{OWN}**;"]
     rules += [f"HSPL{name}**->**(**)**" for name in sorted(ran)]
     rules += [f"L{name}**;" for name in sorted(loaded)]
