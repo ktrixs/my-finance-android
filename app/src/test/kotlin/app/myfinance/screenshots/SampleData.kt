@@ -35,6 +35,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneOffset
+import kotlin.math.abs
 import kotlin.random.Random
 
 /**
@@ -360,6 +361,37 @@ object SampleData {
         return AnalyticsRepository.build(all, wallets, rules, settings = settings, planned = plannedPayments)
     }
 
+    /** A bet of [amount], or a payout when it is below 0. */
+    private fun bet(id: Long, month: Int, day: Int, hour: Int, amount: Long, company: String = "KIVU BET Ltd") = schoolFees.copy(
+        id = 400_000 + id,
+        walletId = 1,
+        direction = if (amount > 0) Direction.DEBIT else Direction.CREDIT,
+        kind = if (amount > 0) TxKind.EXPENSE else TxKind.INCOME,
+        amountMinor = abs(amount),
+        occurredAt = LocalDateTime.of(2026, month, day, hour, 10).toInstant(offset).toEpochMilli(),
+        counterparty = company,
+        description = if (amount > 0) null else "Withdrawal",
+        source = SourceChannel.SMS,
+        template = if (amount > 0) Template.MOMO_REQUEST_TO_PAY else Template.MOMO_RECEIVED_WITH_SENDER_INFO,
+        externalId = "S${400_000 + id}",
+        dedupKey = "sample:${400_000 + id}",
+    )
+
+    /** The half year with some betting: every month costs something, except November, which ends 43,000 ahead. */
+    val bettingLedger: Ledger by lazy {
+        val bets = listOf(
+            bet(1, 7, 4, 15, 4_000), bet(2, 7, 18, 16, 8_000),
+            bet(3, 8, 8, 14, 12_000), bet(4, 8, 15, 14, 8_000), bet(5, 8, 16, 9, -5_000),
+            bet(6, 9, 12, 17, 15_000),
+            bet(7, 10, 3, 13, 20_000), bet(8, 10, 17, 13, 10_000, "LAKE CASINO Ltd"), bet(9, 10, 18, 10, -18_000),
+            bet(10, 11, 7, 12, 15_000), bet(11, 11, 8, 11, -60_000), bet(12, 11, 21, 12, 10_000), bet(13, 11, 22, 8, -8_000),
+            bet(14, 12, 5, 15, 14_000), bet(15, 12, 12, 15, 6_000, "LAKE CASINO Ltd"), bet(16, 12, 13, 9, -7_500, "LAKE CASINO Ltd"),
+            bet(17, 12, 19, 14, 10_000), bet(18, 12, 19, 21, -2_000),
+        )
+        val all = (transactions + bets).sortedWith(compareByDescending<TransactionEntity> { it.occurredAt }.thenByDescending { it.id })
+        AnalyticsRepository.build(all, wallets, rules, settings = settings)
+    }
+
     /** December's USDT, typed in on 10 December. */
     private val decemberUsdt: TransactionEntity by lazy {
         transactions.first {
@@ -401,13 +433,15 @@ object SampleData {
         )
     }
 
-    /** The half year with Binance filled in: December's buy linked to its MoMo payment, and a card payment. */
-    val binanceLedger: Ledger by lazy {
+    /** The half year with Binance filled in, December's buy linked to its MoMo payment and a card payment, and [more]. */
+    private fun withBinance(more: List<TransactionEntity> = emptyList()): Ledger {
         val linked = transactions.map { if (it.id == decemberUsdt.id) it.copy(conversionId = usdtPayment.id) else it }
-        val all = (linked + schoolFees + savingsMove + usdtPayment + binanceCardSpend)
+        val all = (linked + schoolFees + savingsMove + usdtPayment + binanceCardSpend + more)
             .sortedWith(compareByDescending<TransactionEntity> { it.occurredAt }.thenByDescending { it.id })
-        AnalyticsRepository.build(all, wallets, rules, settings = settings, planned = plannedPayments)
+        return AnalyticsRepository.build(all, wallets, rules, settings = settings, planned = plannedPayments)
     }
+
+    val binanceLedger: Ledger by lazy { withBinance() }
 
     /** The balance read in the Binance app on 18 December. */
     val binanceChecks = listOf(
@@ -443,12 +477,7 @@ object SampleData {
     }
 
     /** The half year with Binance connected: the synced P2P buy joins the entries. */
-    val syncedLedger: Ledger by lazy {
-        val linked = transactions.map { if (it.id == decemberUsdt.id) it.copy(conversionId = usdtPayment.id) else it }
-        val all = (linked + schoolFees + savingsMove + usdtPayment + binanceCardSpend + syncedBuy)
-            .sortedWith(compareByDescending<TransactionEntity> { it.occurredAt }.thenByDescending { it.id })
-        AnalyticsRepository.build(all, wallets, rules, settings = settings, planned = plannedPayments)
-    }
+    val syncedLedger: Ledger by lazy { withBinance(listOf(syncedBuy)) }
 
     /** Binance connected with a read-only key, last synced this morning at 10:32. */
     val binanceSync: BinanceSettings by lazy {
@@ -562,8 +591,34 @@ object SampleData {
     )
 
     /** What the Pay screen works with. */
-    fun payData(saved: List<SavedPayee> = payees, waiting: List<StartedPaymentEntity> = emptyList()) =
-        PayData(summaries, binanceLedger, rules, settings, saved, waiting, PlanSettings(salaryMinor = 865_000, savePercent = 20))
+    fun payData(saved: List<SavedPayee> = payees, waiting: List<StartedPaymentEntity> = emptyList(), ledger: Ledger = binanceLedger) =
+        PayData(summaries, ledger, rules, settings, saved, waiting, PlanSettings(salaryMinor = 865_000, savePercent = 20))
+
+    /** Paid by eKash to an Airtel number, which MoMo's message leaves out. */
+    private fun toAirtel(id: Long, daysAgo: Long, name: String, amount: Long) = schoolFees.copy(
+        id = 500_000 + id,
+        walletId = 1,
+        amountMinor = amount,
+        feeMinor = 20,
+        occurredAt = today.minusDays(daysAgo).atTime(16, 5).toInstant(offset).toEpochMilli(),
+        counterparty = name,
+        counterpartyBank = "AIRTEL",
+        description = null,
+        source = SourceChannel.SMS,
+        template = Template.MOMO_BANK_TRANSFER,
+        externalId = "S${500_000 + id}",
+        dedupKey = "sample:${500_000 + id}",
+    )
+
+    /** The half year with a few payments to people on Airtel, from before the app could pay. */
+    val airtelLedger: Ledger by lazy {
+        withBinance(
+            listOf(
+                toAirtel(1, 40, "SANDRINE UWERA", 9_000), toAirtel(2, 12, "SANDRINE UWERA", 15_000),
+                toAirtel(3, 5, "DAVID GASANA", 2_000), toAirtel(4, 9, "PATRICK NSHUTI", 7_000),
+            ),
+        )
+    }
 
     /** The accounts of someone who saves on MoKash too, the savings account inside MoMo. */
     val summariesWithMokash: List<WalletSummary> by lazy {

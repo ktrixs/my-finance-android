@@ -154,17 +154,12 @@ class PaymentsRepository @Inject constructor(
         val kind = payment.route.to
         val here = payees.find(kind, payment.digits)
         val momoName = tx.counterparty?.takeIf { it.isNotBlank() && !PaymentMatch.namesOnlyEkash(it) }
-        val network = when (payment.route) {
-            PayRoute.MOMO_NUMBER -> Network.MTN
-            PayRoute.EKASH_NUMBER -> Network.AIRTEL
-            else -> null
-        }
         val known = (here ?: PayeeEntity(kind = kind, digits = payment.digits, createdAt = tx.createdAt))
         val learned = known.copy(
             name = payment.name ?: known.name,
             momoName = momoName ?: payment.momoName ?: known.momoName,
             // Only worth keeping where the number itself says something else.
-            network = network?.takeIf { it != PhoneNumbers.network(payment.digits) },
+            network = payment.route.network?.takeIf { it != PhoneNumbers.network(payment.digits) },
             lastUsedAt = maxOf(tx.occurredAt, known.lastUsedAt ?: 0),
         )
         if (here == null) payees.insert(learned) else payees.update(learned)

@@ -4,7 +4,7 @@ import app.myfinance.data.Money
 import app.myfinance.insights.Analytics
 import app.myfinance.insights.Categorized
 import app.myfinance.insights.RecurringPayment
-import app.myfinance.pay.PayeeKind
+import app.myfinance.pay.PayRoute
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
@@ -16,14 +16,15 @@ import kotlin.math.roundToInt
  * go at the end.
  */
 enum class Opens(
-    /** Opens the screen to pay from, on this kind of payee and with nothing filled in: who and how much is yours to say. */
-    val pays: PayeeKind? = null,
+    /** Opens the screen to pay from, on this way to pay and with nothing filled in: who and how much is yours to say. */
+    val pays: PayRoute? = null,
 ) {
     HOME,
     INSIGHTS,
-    SEND(PayeeKind.NUMBER),
-    PAY_SHOP(PayeeKind.SHOP),
-    TO_BANK(PayeeKind.BANK),
+    SEND(PayRoute.MOMO_NUMBER),
+    PAY_SHOP(PayRoute.MOMO_PAY),
+    TO_BANK(PayRoute.EKASH_ACCOUNT),
+    SEND_AIRTEL(PayRoute.EKASH_NUMBER),
 }
 
 /**

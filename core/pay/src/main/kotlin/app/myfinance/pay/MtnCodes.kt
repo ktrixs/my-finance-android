@@ -1,12 +1,16 @@
 package app.myfinance.pay
 
 /** How a payment travels, which decides the code MTN wants for it. */
-enum class PayRoute(val to: PayeeKind) {
+enum class PayRoute(
+    val to: PayeeKind,
+    /** The network of the number it goes to; null where it goes to no number. */
+    val network: Network? = null,
+) {
     /** MoMo to another MTN number. */
-    MOMO_NUMBER(PayeeKind.NUMBER),
+    MOMO_NUMBER(PayeeKind.NUMBER, Network.MTN),
 
     /** eKash, the national switch, to an Airtel Money number. */
-    EKASH_NUMBER(PayeeKind.NUMBER),
+    EKASH_NUMBER(PayeeKind.NUMBER, Network.AIRTEL),
 
     /** eKash to a bank account. */
     EKASH_ACCOUNT(PayeeKind.BANK),

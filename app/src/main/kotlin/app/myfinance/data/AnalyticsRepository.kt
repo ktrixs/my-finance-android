@@ -16,6 +16,7 @@ import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.di.ApplicationScope
 import app.myfinance.insights.Analytics
 import app.myfinance.insights.BalancePoint
+import app.myfinance.insights.Betting
 import app.myfinance.insights.Budget
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Categorized
@@ -335,10 +336,12 @@ class AnalyticsRepository @Inject constructor(
             val loans = Loans.build(first.map { it.categorized }, settlements.map(::toSettlement))
             val withLoans = first.mapIndexed { i, row -> row.copy(categorized = loans.categorized[i]) }
             val rates = UsdtRates.of(read.map { it.third }, usdtRate)
+            // What was won at betting depends on what it is counted with: one account's currency, or everything in RWF.
+            val own = Betting.settle(withLoans.map { it.categorized })
+            val valued = Betting.settle(withLoans.map { rates.inRwf(it.categorized) })
             // Payments to make are matched last, so an own transfer or a loan is already known as one.
-            val valued = withLoans.map { rates.inRwf(it.categorized) }
             val book = PlannedPayments.match(planned.map(::toPlanned), valued)
-            val rows = withLoans.mapIndexed { i, row -> row.copy(planned = book.paymentFor(row.id), inRwf = valued[i]) }
+            val rows = withLoans.mapIndexed { i, row -> row.copy(categorized = own[i], planned = book.paymentFor(row.id), inRwf = valued[i]) }
             val balances = rows.mapNotNull { row ->
                 val balance = row.entity.balanceAfterMinor ?: return@mapNotNull null
                 if (row.entity.currency != "RWF") return@mapNotNull null

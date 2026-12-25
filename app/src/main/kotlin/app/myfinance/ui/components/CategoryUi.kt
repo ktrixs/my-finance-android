@@ -38,6 +38,7 @@ fun categoryIcon(category: Category): ImageVector = when (category.key) {
     Categories.PERSONAL_CARE.key -> AppIcons.Spa
     Categories.EDUCATION.key -> AppIcons.School
     Categories.ENTERTAINMENT.key -> AppIcons.Celebration
+    Categories.BETTING.key -> AppIcons.Casino
     Categories.SENT_PEOPLE.key -> AppIcons.People
     Categories.GIFTS.key -> AppIcons.VolunteerActivism
     Categories.INSURANCE.key -> AppIcons.Shield

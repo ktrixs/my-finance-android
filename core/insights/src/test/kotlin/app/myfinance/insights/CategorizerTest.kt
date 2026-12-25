@@ -40,6 +40,41 @@ class CategorizerTest {
         assertEquals(CategorySource.AUTO, c.source)
     }
 
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource(
+        "KIVU BET Ltd, betting",
+        "GORILLA GAMES, betting",
+        "BETPAWA RWANDA, betting",
+        "1XBET, betting",
+        "LAKE CASINO, betting",
+        "NATIONAL LOTTERY, betting",
+        "SUNNY GAMES ARCADE, entertainment",
+        "ELISABET TAILORS, other",
+    )
+    fun `betting companies are told from games, and from names that only look like betting`(name: String, expected: String) {
+        assertEquals(expected, categoryOf(txn(day, 5_000, counterparty = name)).key)
+    }
+
+    private fun received(from: String, words: String? = null, kind: TxKind = TxKind.INCOME, override: String? = null) = txn(
+        day, 8_000, Template.MOMO_RECEIVED_WITH_SENDER_INFO, from, Direction.CREDIT, kind, description = words, override = override,
+    )
+
+    @Test
+    fun `money back from a betting company is betting too, and a friend's words about a bet are not`() {
+        assertEquals(Categories.BETTING, categoryOf(received("KIVU BET Ltd", "Withdrawal")))
+        assertEquals(Categories.BETTING, categoryOf(received("KIVU BET Ltd", kind = TxKind.REFUND)))
+        assertEquals(Categories.FROM_PEOPLE, categoryOf(received("Eric Nshuti", "you won the bet")))
+        assertEquals(Categories.OTHER_INCOME, categoryOf(received("NOVA PAY", "Withdrawal")))
+    }
+
+    @Test
+    fun `a payee you file under betting is betting both ways, and so is one payment you pick`() {
+        val withRule = Categorizer(mapOf("n:ZEBRA TRADING LTD" to Categories.BETTING.key))
+        val both = listOf(txn(day, 5_000, counterparty = "ZEBRA TRADING LTD"), received("ZEBRA TRADING LTD", "Withdrawal"))
+        assertEquals(listOf(Categories.BETTING, Categories.BETTING), both.map { withRule.categorize(it).category })
+        assertEquals(Categories.BETTING, categoryOf(received("Eric Nshuti", override = Categories.BETTING.key)))
+    }
+
     @Test
     fun `an unknown merchant waits in Other to be sorted`() {
         val c = categorizer.categorize(txn(day, 7_000, counterparty = "ZEBRA TRADING LTD"))

@@ -5,6 +5,7 @@ import app.myfinance.pay.BankAccounts
 import app.myfinance.pay.FilledIn
 import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.MtnCodes
+import app.myfinance.pay.Network
 import app.myfinance.pay.Opened
 import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
@@ -17,7 +18,18 @@ import java.util.Locale
 object PayText {
     private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 
+    /** Every way to pay, in the order it is offered. */
+    val ROUTES = listOf(PayRoute.MOMO_NUMBER, PayRoute.EKASH_NUMBER, PayRoute.MOMO_PAY, PayRoute.EKASH_ACCOUNT)
+
     fun money(minor: Long): String = Money.format(minor, "RWF")
+
+    /** Who gets the money, in as few words as fit on a button. */
+    fun route(route: PayRoute): String = when (route) {
+        PayRoute.MOMO_NUMBER -> "MTN"
+        PayRoute.EKASH_NUMBER -> "Airtel"
+        PayRoute.MOMO_PAY -> "A shop"
+        PayRoute.EKASH_ACCOUNT -> "My bank"
+    }
 
     /** Under a name: "0780 000 001 · 6 payments", "Number ends in 996 · 1 payment", "Code 05234". */
     fun about(payee: KnownPayee): String {
@@ -59,11 +71,33 @@ object PayText {
         }
     }
 
+    /** How the money gets to their number, where that isn't what you'd expect, or isn't what you chose; null otherwise. */
+    fun network(state: PayUiState): String? {
+        val starts = state.startsLike
+        return when {
+            starts == null -> "By eKash, from your MoMo to their Airtel Money.".takeIf { state.network == Network.AIRTEL }
+            starts == state.network -> {
+                val (goes, other) = if (starts == Network.MTN) "by MoMo" to Network.AIRTEL else "by eKash" to Network.MTN
+                "This number starts like ${an(starts)} number, so it goes $goes. If they use ${wallet(other)} with it, tap ${name(other)} above."
+            }
+            else -> {
+                val said = if (starts == Network.MTN) Network.AIRTEL else Network.MTN
+                "This number starts like ${an(starts)} number. Keep ${name(said)} only if they use ${wallet(said)} with it."
+            }
+        }
+    }
+
+    private fun name(network: Network) = if (network == Network.MTN) "MTN" else "Airtel"
+
+    private fun an(network: Network) = "an ${name(network)}"
+
+    private fun wallet(network: Network) = if (network == Network.MTN) "MTN MoMo" else "Airtel Money"
+
     /** What still has to be filled in; null when nothing does. */
     fun missing(state: PayUiState): String? = when (state.missing) {
         Missing.SIM -> "Choose the SIM your MoMo is on"
         Missing.PAYEE -> when (state.kind) {
-            PayeeKind.NUMBER -> "Pick someone, or type their number"
+            PayeeKind.NUMBER -> if (state.network == Network.AIRTEL) "Pick someone, or type their Airtel number" else "Pick someone, or type their number"
             PayeeKind.SHOP -> "Pick a shop, or type its MoMoPay code"
             PayeeKind.BANK -> "Add your account first"
         }

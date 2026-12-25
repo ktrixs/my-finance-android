@@ -38,6 +38,11 @@ data class Categorized(
     val matchKey: String?,
     /** Set to MoKash on MoMo's side of money moved to or from it, which MoMo's message can't always tell. */
     val otherSide: Wallet? = null,
+    /**
+     * Betting only: what this added to your winnings of the month. Of money back, the part on top of all that went in;
+     * below 0 for a bet that took from them again. See [Betting].
+     */
+    val wonMinor: Long = 0,
 )
 
 /** What the app knows besides your rules: your name, and which guesses it may make. */
@@ -243,7 +248,8 @@ class Categorizer(
         fun fits(category: Category, txn: Txn): Boolean = when (category.type) {
             // Loans run both ways: what you lend comes back, what you borrow goes back.
             CategoryType.TRANSFER, CategoryType.LOAN -> true
-            CategoryType.SPENDING -> txn.direction == Direction.DEBIT || txn.kind == TxKind.REFUND
+            // So does betting: what comes back is taken off what went in.
+            CategoryType.SPENDING -> txn.direction == Direction.DEBIT || txn.kind == TxKind.REFUND || category == Categories.BETTING
             CategoryType.INCOME -> txn.direction == Direction.CREDIT
         }
 
@@ -273,6 +279,10 @@ class Categorizer(
 internal object BuiltInRules {
     fun categorize(t: Txn): Pair<Category, Boolean> {
         if (t.kind == TxKind.INTERNAL_TRANSFER) return Categories.TRANSFERS to true
+        // Winnings, and what was never bet: by who sent it, since a friend can write "bet" as well.
+        if (t.direction == Direction.CREDIT && t.counterparty?.let(MatchKeys::normalize)?.let(Keywords::isBetting) == true) {
+            return Categories.BETTING to true
+        }
         val text = searchText(t)
         return when (t.template) {
             Template.MOMO_ADVANCE_USED, Template.MOMO_ADVANCE_REPAID, Template.MOMO_BANK_DEPOSIT ->
@@ -370,6 +380,21 @@ internal object CardShops {
 internal object Keywords {
     internal class Entry(val category: Category, val words: List<String>)
 
+    /**
+     * MoMo names the company behind a betting site rather than the site: Fidotech runs Winner, Cheza Rwanda Games
+     * runs Gorilla Games and Choplife runs betPawa.
+     */
+    private val betting = Entry(
+        Categories.BETTING,
+        listOf(
+            "BET", "BETS", "BETTING", "BOOKMAKER", "CASINO", "JACKPOT", "LOTTO", "LOTTERY",
+            "FIDOTECH", "WINNER RWANDA", "CHEZA RWANDA GAMES", "CHEZA GAMES", "GORILLA GAMES", "CHOPLIFE", "BETPAWA",
+            "FORTEBET", "ELEPHANTBET", "BETWAY", "PREMIERBET", "FORZZA", "MOJA RWANDA",
+            "SPORTYBET", "SPORTPESA", "BET365", "1XBET", "22BET", "MELBET", "BETWINNER", "PARIPESA", "HELABET", "LINEBET",
+            "BETFAIR", "BWIN", "UNIBET", "POKERSTARS", "DRAFTKINGS", "FANDUEL",
+        ),
+    )
+
     // First match wins, so the narrower lists come first.
     internal val debit = listOf(
         Entry(
@@ -456,12 +481,12 @@ internal object Keywords {
                 "WELLNESS", "MASSAGE", "NAILS",
             ),
         ),
+        betting,
         Entry(
             Categories.ENTERTAINMENT,
             listOf(
-                "CINEMA", "MOVIES", "GAMES", "GAMING", "BET", "BETTING", "BETPAWA", "SPORTYBET", "CASINO", "LOTTO",
-                "LOTTERY", "CLUB", "NIGHTCLUB", "EVENT", "EVENTS", "TICKET", "TICKETS", "CONCERT", "ZOO", "MUSEUM",
-                "PLAYSTATION", "STEAM",
+                "CINEMA", "MOVIES", "GAMES", "GAMING", "CLUB", "NIGHTCLUB", "EVENT", "EVENTS", "TICKET", "TICKETS",
+                "CONCERT", "ZOO", "MUSEUM", "PLAYSTATION", "STEAM",
             ),
         ),
         Entry(
@@ -523,6 +548,7 @@ internal object Keywords {
     private val paymentIndex = Index(debit.filter { it.category != Categories.FEES })
     private val shopIndex = Index(shops + debit.filter { it.category != Categories.FEES })
     private val creditIndex = Index(credit)
+    private val bettingIndex = Index(listOf(betting))
 
     /**
      * [text] must already be normalized (see [MatchKeys.normalize]). [bankCharges] tells whether the line can be one
@@ -536,6 +562,9 @@ internal object Keywords {
 
     /** As [match], for the name of a shop paid by card. */
     fun matchShop(name: String): Category? = shopIndex.match(name)
+
+    /** Whether [name] is a betting company's. */
+    fun isBetting(name: String): Boolean = bettingIndex.match(name) != null
 
     /** The words of [entries] by their first word, so a text is read once however many words there are. */
     private class Index(private val entries: List<Entry>) {

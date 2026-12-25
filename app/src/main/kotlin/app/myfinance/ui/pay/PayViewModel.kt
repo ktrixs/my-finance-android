@@ -18,9 +18,9 @@ import app.myfinance.pay.CodeWay
 import app.myfinance.pay.FilledIn
 import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.MomoSim
-import app.myfinance.pay.Network
 import app.myfinance.pay.NewPayment
 import app.myfinance.pay.Opened
+import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.PaymentsRepository
 import app.myfinance.pay.PhoneNumbers
@@ -64,7 +64,7 @@ class PayViewModel @Inject constructor(
     val sms: SmsFeature,
 ) : ViewModel() {
     /** What you typed is kept here as it is, so no letter gets lost on its way round through [state]. */
-    var form by mutableStateOf(PayForm(PayeeKind.entries.firstOrNull { it.name == savedState.get<String>("kind") } ?: PayeeKind.NUMBER))
+    var form by mutableStateOf(routeAsked().let { PayForm(it.to, network = it.network) })
         private set
 
     /** Filled in, with something to read before MTN's window opens and covers it; null otherwise. */
@@ -101,7 +101,7 @@ class PayViewModel @Inject constructor(
         .conflate()
         .map { (form, data, sim) -> build(form, data, sim) }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PayUiState(kind = form.kind))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PayUiState(kind = form.kind, network = form.network))
 
     /** The SIM card the code went out on; null on a phone where there is nothing to choose. */
     val simUsed: StateFlow<SimUsed?> = combine(sims.filterNotNull(), savedState.getStateFlow(OTHER_SIM_TRIED, false)) { sim, tried ->
@@ -144,7 +144,14 @@ class PayViewModel @Inject constructor(
         }
     }
 
-    fun setKind(kind: PayeeKind) = change { it.to(kind) }
+    /** The way to pay this page was opened for. In a page that an older version left open, only the kind of payee is there. */
+    private fun routeAsked(): PayRoute {
+        val name = savedState.get<String>("kind")
+        return PayRoute.entries.firstOrNull { it.name == name }
+            ?: PayRoute.of(PayeeKind.entries.firstOrNull { it.name == name } ?: PayeeKind.NUMBER)
+    }
+
+    fun setRoute(route: PayRoute) = change { it.to(route) }
 
     fun setQuery(text: String) = change { it.copy(query = text.take(MAX_QUERY)) }
 
@@ -152,15 +159,14 @@ class PayViewModel @Inject constructor(
 
     fun setBank(text: String) = change { it.copy(bank = text.take(MAX_QUERY)) }
 
-    fun pick(payee: KnownPayee) = change { it.copy(query = "", picked = payee, digits = "", network = null, adding = false) }
+    fun pick(payee: KnownPayee) = change { it.withPayee(payee) }
 
     fun addAccount(on: Boolean) = change { it.copy(adding = on, digits = "") }
 
     fun showMore() = change { it.copy(showing = it.showing + PayUi.MORE) }
 
-    fun clearPayee() = change { it.withoutPayee() }
-
-    fun setNetwork(network: Network) = change { it.copy(network = network) }
+    /** Back to choosing, among those on the network the page shows. */
+    fun clearPayee() = change { it.withoutPayee(state.value.network) }
 
     fun setAmount(text: String) = change { it.withAmount(text) }
 

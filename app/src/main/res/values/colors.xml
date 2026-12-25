@@ -1,5 +1,13 @@
 <resources>
     <color name="window_background">#F3F6F4</color>
-    <color name="shortcut_background">#E3F1EA</color>
-    <color name="shortcut_glyph">#0B6E4F</color>
+
+    <!-- The shortcuts on the app's icon, in the colours of the same buttons on Home. -->
+    <color name="shortcut_mtn_background">#FCF0D2</color>
+    <color name="shortcut_mtn_glyph">#A86F00</color>
+    <color name="shortcut_airtel_background">#FCE4E4</color>
+    <color name="shortcut_airtel_glyph">#CC3334</color>
+    <color name="shortcut_shop_background">#E0F2E3</color>
+    <color name="shortcut_shop_glyph">#0A8128</color>
+    <color name="shortcut_bank_background">#E3EEFC</color>
+    <color name="shortcut_bank_glyph">#2370CD</color>
 </resources>

@@ -61,7 +61,7 @@ object BudgetsStateBuilder {
             .filter { it.key !in withBudget }
             .map { category ->
                 val average = Analytics.averageMonthly(all, category.key, month, 3, CURRENCY)
-                BudgetCandidate(category, average, BudgetMath.suggest(average), spentBy[category.key] ?: 0L)
+                BudgetCandidate(category, average, BudgetMath.suggestFor(category, average), spentBy[category.key] ?: 0L)
             }
             .sortedWith(compareByDescending<BudgetCandidate> { maxOf(it.averageMinor ?: 0L, it.spentMinor) }.thenBy { it.category.name })
         val overallAverage = Analytics.averageMonthly(all, null, month, 3, CURRENCY)

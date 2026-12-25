@@ -103,7 +103,7 @@ private fun EntryType.icon(): ImageVector = when (this) {
 /** The spending categories offered for a Binance card payment, most likely first. */
 private val SPENT_CATEGORIES = listOf(
     Categories.GROCERIES, Categories.EATING_OUT, Categories.ONLINE_PAYMENTS, Categories.SHOPPING, Categories.TRANSPORT,
-    Categories.TV_SUBSCRIPTIONS, Categories.ENTERTAINMENT, Categories.HEALTH, Categories.EDUCATION, Categories.OTHER,
+    Categories.TV_SUBSCRIPTIONS, Categories.ENTERTAINMENT, Categories.BETTING, Categories.HEALTH, Categories.EDUCATION, Categories.OTHER,
 )
 
 data class AddBinanceUiState(

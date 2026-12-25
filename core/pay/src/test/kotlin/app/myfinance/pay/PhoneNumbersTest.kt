@@ -31,6 +31,14 @@ class PhoneNumbersTest {
     }
 
     @Test
+    fun `tells how a number starts as soon as three digits are there`() {
+        listOf("073", "0730", "0730000001", "73", "+250 73", "250730", "00250 730 000 001", "+250 0730").forEach {
+            assertEquals("073", PhoneNumbers.start(it), it)
+        }
+        listOf("", "0", "07", "7", "250", "+250 7", "2", "0252", "aline 073", "Patrick").forEach { assertNull(PhoneNumbers.start(it), it) }
+    }
+
+    @Test
     fun `spaces a number the way people read it, also half typed`() {
         assertEquals("0780 000 001", PhoneNumbers.spaced("0780000001"))
         assertEquals("0780 00", PhoneNumbers.spaced("078000"))

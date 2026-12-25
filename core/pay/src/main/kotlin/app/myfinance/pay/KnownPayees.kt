@@ -114,7 +114,7 @@ object KnownPayees {
 
     /** Your own accounts at banks, as you typed them, the one you used last first. */
     fun accounts(saved: List<SavedPayee>): List<KnownPayee> =
-        saved.filter { it.kind == PayeeKind.BANK }.map { payee(PayeeKind.BANK, Group(it.digits, it)) }.sortedByDescending { it.lastAt }
+        saved.filter { it.kind == PayeeKind.BANK }.map { payee(PayeeKind.BANK, Group(it.digits, it)) { null } }.sortedByDescending { it.lastAt }
 
     /**
      * Who of [known] got [t], to pay them again. By the number or code the message shows, and otherwise by the name
@@ -130,11 +130,7 @@ object KnownPayees {
     }
 
     /** The network a payment to a person went to; null for a payment to anything but a person's number. */
-    private fun networkOf(t: Txn): Network? = when (PaymentMatch.routesOf(t).singleOrNull()) {
-        PayRoute.MOMO_NUMBER -> Network.MTN
-        PayRoute.EKASH_NUMBER -> Network.AIRTEL
-        else -> null
-    }
+    private fun networkOf(t: Txn): Network? = PaymentMatch.routesOf(t).singleOrNull()?.network
 
     private class Group(val digits: String?, val saved: SavedPayee? = null) {
         val payments = ArrayList<Txn>()
@@ -172,20 +168,22 @@ object KnownPayees {
             val known = byName[name]?.singleOrNull()?.takeIf { PhoneNumbers.matches(t.counterpartyPhone, it.digits!!) != false }
             (known ?: unnumbered.getOrPut(name) { Group(null) }).payments += t
         }
-        return (byDigits.values + unnumbered.values).map { payee(kind, it) }.sortedWith(
+        return (byDigits.values + unnumbered.values).map { payee(kind, it, digitsIn) }.sortedWith(
             // Of the regular ones, those with nothing left to type first.
             compareByDescending<KnownPayee> { it.savedId != null || it.times >= REGULAR }.thenByDescending { it.digits != null }.thenByDescending { it.lastAt },
         )
     }
 
-    private fun payee(kind: PayeeKind, group: Group): KnownPayee {
+    private fun payee(kind: PayeeKind, group: Group, digitsIn: (Txn) -> String?): KnownPayee {
         val payments = group.payments.sortedByDescending { it.at }
+        // A payment that joined by the name alone may have gone to another number of theirs, on the other network.
+        val aboutTheNumber = payments.firstOrNull { group.digits == null || digitsIn(it) == group.digits }
         return KnownPayee(
             kind = kind,
             digits = group.digits,
             given = group.saved?.name,
             momoName = payments.firstOrNull()?.counterparty ?: group.saved?.momoName,
-            network = group.saved?.network ?: payments.firstOrNull()?.let(::networkOf),
+            network = group.saved?.network ?: aboutTheNumber?.let(::networkOf),
             savedId = group.saved?.id,
             times = payments.size,
             lastAt = listOfNotNull(payments.firstOrNull()?.at, group.saved?.lastUsedAt).maxOrNull(),
