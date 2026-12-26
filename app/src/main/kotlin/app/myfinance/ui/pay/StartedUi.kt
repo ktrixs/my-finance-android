@@ -32,12 +32,13 @@ data class StartedUi(
     val id: Long,
     val status: PaymentStatus,
     val route: PayRoute,
+    /** Who gets it, or for a bill what it is for: "Electricity for Home". */
     val name: String,
     /** The number, the shop's code or the end of the account, where [name] doesn't say it already. */
     val to: String?,
     /** What MTN's window should call them, when the app knows. */
     val nameAtMtn: String?,
-    /** How much you filled in. */
+    /** How much you filled in; [app.myfinance.pay.AMOUNT_AT_MTN] when that is for MTN's window to say. */
     val amountMinor: Long,
     /** The number, code or account itself, to paste where MTN's menu asks for it. */
     val digits: String,
@@ -66,6 +67,8 @@ data class StartedUi(
         val name: String?,
         /** Null until the ledger has read the message too. */
         val category: Category?,
+        /** The electricity itself, to type into the meter. */
+        val token: TokenUi? = null,
         val less: LessToType? = null,
     )
 
@@ -91,12 +94,14 @@ data class StartedUi(
                     amountMinor = row?.entity?.amountMinor ?: payment.amountMinor,
                     feeMinor = row?.entity?.feeMinor ?: 0,
                     balanceMinor = row?.entity?.balanceAfterMinor,
-                    name = row?.entity?.counterparty?.let { KnownPayee(payment.route.to, null, momoName = it).name },
+                    // The company of a bill is no news.
+                    name = row?.entity?.counterparty?.takeUnless { payment.route.to.isBill }?.let { KnownPayee(payment.route.to, null, momoName = it).name },
                     category = row?.categorized?.category,
+                    token = row?.entity?.let { tx -> TokenUi.of(tx, payment.name?.let { mapOf(payment.digits to it) }.orEmpty()) },
                     less = less(filledIn, way),
                 )
             }
-            val payee = KnownPayee(payment.route.to, payment.digits, payment.name, payment.momoName ?: row?.entity?.counterparty)
+            val payee = KnownPayee(payment.route.to, payment.digits, payment.name, (payment.momoName ?: row?.entity?.counterparty).takeUnless { payment.route.to.isBill })
             return build(payment.id, payment.status, payment.route, payee, payment.amountMinor, filledIn, payment.startedAt, paid)
         }
 
@@ -120,15 +125,16 @@ data class StartedUi(
             val digits = requireNotNull(payee.digits) { "Nothing to pay without a number" }
             val number = when (route.to) {
                 PayeeKind.NUMBER -> PhoneNumbers.spaced(digits)
-                PayeeKind.SHOP -> digits
                 PayeeKind.BANK -> BankAccounts.masked(digits)
+                else -> digits
             }
+            val (name, to) = if (route.to.isBill) PayText.billFor(payee) else payee.name to number.takeIf { payee.given != null || payee.momoName != null }
             return StartedUi(
                 id = id,
                 status = status,
                 route = route,
-                name = payee.name,
-                to = number.takeIf { payee.given != null || payee.momoName != null },
+                name = name,
+                to = to,
                 nameAtMtn = payee.momoName?.let { KnownPayee(route.to, null, momoName = it).name },
                 amountMinor = amountMinor,
                 digits = digits,

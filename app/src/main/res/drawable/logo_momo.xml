@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MTN MoMo's logo, drawn from the one on MTN's own site. It belongs to MTN. Only shown to name an account or a network (see ui/components/Logos.kt). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <path
+        android:fillColor="#004F71"
+        android:pathData="M0,0 H100 V100 H0 Z" />
+    <path
+        android:fillColor="#FFCB05"
+        android:pathData="M0,87.4 H100 V100 H0 Z" />
+    <path
+        android:fillColor="#FFCB05"
+        android:pathData="M40.16,20.11 C56.52,29.51 67.02,44.92 69.41,63.7 C70.05,68.76 69.87,73.69 69.35,78.75 C61.93,69.21 51.39,61.22 40.36,56.33 C38.77,55.62 37.08,54.83 35.43,54.26 C30.34,52.48 25.88,51.31 20.54,50.42 Z" />
+    <path
+        android:fillColor="#FFCB05"
+        android:pathData="M59.51,8.82 C66.97,18.86 71.79,30.87 72.7,43.41 C73,47.47 72.84,51.68 72.44,55.73 C69.23,41.49 62.69,30.4 51.86,20.63 Z" />
+    <path
+        android:fillColor="#004F71"
+        android:pathData="M34.93,41.9 a8.99,8.99 0 1 0 17.98,0 a8.99,8.99 0 1 0 -17.98,0 Z" />
+</vector>

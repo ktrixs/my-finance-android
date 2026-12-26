@@ -12,16 +12,14 @@ enum class FilledIn {
     PAYEE,
 
     /** Who gets it and how much: MTN only asks for your PIN. */
-    ALL;
-
-    val less: FilledIn get() = entries[(ordinal - 1).coerceAtLeast(0)]
+    ALL,
 }
 
 /**
  * How much the app fills in for the payments of one route.
  *
- * It starts with everything, so that only the PIN is left to type. MTN may refuse a code one day: its menus change, or
- * are out of order. Its refusal names no reason, and it comes in a window that this app can't read. So it is for you to
+ * It starts with all that a code can hold, so that little more than the PIN is left to type. MTN may refuse a code one
+ * day: its menus change, or are out of order. Its refusal names no reason, and it comes in a window that this app can't read. So it is for you to
  * say, and then the app goes back to a code that MTN itself tells people to dial ([sure]). Once a payment went through
  * that way, more can be filled in again on [trial]: it stays if MoMo says that such a payment went through, and
  * otherwise the next one goes the way that worked before.
@@ -53,12 +51,12 @@ data class CodeWay(
     fun tried(wentThrough: Boolean): CodeWay = if (wentThrough) CodeWay(most, most) else copy(trial = null)
 
     /**
-     * MTN refused a code with [what] filled in, and one with [instead] is opened. Something that was only a try isn't
-     * tried again, though a little less may be. Something that worked until now may only be out of order, so that can
-     * be tried again once a payment went through without it.
+     * MTN refused a code for [route] with [what] filled in, and one with [instead] is opened. Something that was only a
+     * try isn't tried again, though a little less may be. Something that worked until now may only be out of order, so
+     * that can be tried again once a payment went through without it.
      */
-    fun refused(what: FilledIn, instead: FilledIn): CodeWay =
-        if (what > works) CodeWay(works, maxOf(works, what.less)) else CodeWay(instead, most)
+    fun refused(route: PayRoute, what: FilledIn, instead: FilledIn): CodeWay =
+        if (what > works) CodeWay(works, maxOf(works, MtnCodes.levels(route).last { it < what })) else CodeWay(instead, most)
 
     fun format(): String = listOfNotNull(works, most, trial).joinToString(",")
 
@@ -68,7 +66,7 @@ data class CodeWay(
 
         /**
          * As much as can be filled in without a doubt. "Dial *182*8*1*CODE# and follow the prompts", says MTN about
-         * shops; for sending money, MTN and Airtel only ever name the menus.
+         * shops; for sending money, MTN and Airtel only ever name the menus. For a bill it is MTN's menu for that bill.
          */
         fun sure(route: PayRoute): FilledIn = if (route == PayRoute.MOMO_PAY) FilledIn.PAYEE else FilledIn.KIND
 
@@ -79,8 +77,8 @@ data class CodeWay(
             else -> null
         }
 
-        /** How every route starts out. */
-        val START = CodeWay(FilledIn.ALL, FilledIn.ALL)
+        /** How [route] starts out: with all that its code can hold. */
+        fun start(route: PayRoute) = CodeWay(route.most, route.most)
 
         /** Reads what [format] wrote; null when it isn't that. */
         fun parse(text: String): CodeWay? {

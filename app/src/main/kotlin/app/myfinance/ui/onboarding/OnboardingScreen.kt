@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.myfinance.parser.Wallet
 import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.GmailSetupSection
 import app.myfinance.ui.components.GmailStatus
@@ -39,6 +41,7 @@ import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.MomoSections
 import app.myfinance.ui.components.PinField
 import app.myfinance.ui.components.SectionCard
+import app.myfinance.ui.components.WalletMark
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.SystemSettings
 
@@ -132,9 +135,9 @@ private fun NameStep(name: String, onChange: (String) -> Unit) {
 private fun WalletsStep(state: OnboardingUiState, viewModel: OnboardingViewModel) {
     Text("Your accounts", style = MaterialTheme.typography.headlineSmall)
     Text("Choose what to track. You can change this later in Settings.", style = MaterialTheme.typography.bodyMedium)
-    SwitchRow("MTN MoMo", "From MoMo's SMS", state.momo, viewModel::setMomo)
-    SwitchRow("I&M Bank", "From I&M's alert emails", state.imBank, viewModel::setImBank)
-    SwitchRow("Binance", "Read with a key you make, or typed in", state.binance, viewModel::setBinance)
+    WalletSwitchRow(Wallet.MOMO, "MTN MoMo", "From MoMo's SMS", state.momo, viewModel::setMomo)
+    WalletSwitchRow(Wallet.IM_BANK, "I&M Bank", "From I&M's alert emails", state.imBank, viewModel::setImBank)
+    WalletSwitchRow(Wallet.BINANCE, "Binance", "Read with a key you make, or typed in", state.binance, viewModel::setBinance)
 }
 
 @Composable
@@ -177,6 +180,16 @@ private fun PinStep(
     PinField(pinConfirm, "PIN again", Modifier.fillMaxWidth(), error = state.pinError)
     if (biometricAvailable) {
         SwitchRow("Unlock with fingerprint", "Your PIN still works too", state.biometric, viewModel::setBiometric)
+    }
+}
+
+/** Whether an account is kept track of, with its logo in front. */
+@Composable
+fun WalletSwitchRow(type: Wallet, title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        WalletMark(type, size = 36.dp)
+        Spacer(Modifier.width(14.dp))
+        SwitchRow(title, subtitle, checked, onChange)
     }
 }
 

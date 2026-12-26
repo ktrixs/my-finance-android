@@ -51,9 +51,12 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.myfinance.ui.components.ScreenPadding
+import app.myfinance.ui.components.rememberFitting
+import app.myfinance.ui.components.roomBeside
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.LocalLastTouched
 import app.myfinance.ui.motion.LocalOnScreen
@@ -66,10 +69,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
-/** The four places along the bottom of the app. */
+/** The places along the bottom of the app. What moves money is in the middle, between what moved and what it tells you. */
 enum class Tab(val label: String, val icon: ImageVector) {
     HOME("Home", AppIcons.Home),
     ACTIVITY("Activity", AppIcons.ReceiptLong),
+    PAY("Pay", AppIcons.Send),
     INSIGHTS("Insights", AppIcons.Insights),
     BUDGETS("Budgets", AppIcons.Savings),
 }
@@ -157,11 +161,11 @@ internal fun barRoom(): Dp = barHeight() + BAR_MARGIN
 private fun barHeight(): Dp = with(LocalDensity.current) { maxOf(BAR_HEIGHT, 43.dp + MaterialTheme.typography.labelMedium.lineHeight.toDp()) }
 
 /**
- * The bar along the bottom, floating over the page: what scrolls under it fades out. The chosen tab stands on a
- * raised pill, which slides over to the next one and stretches on the way.
+ * The bar along the bottom with [tabs], floating over the page: what scrolls under it fades out. The chosen tab
+ * stands on a raised pill, which slides over to the next one and stretches on the way.
  */
 @Composable
-fun TabBar(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
+fun TabBar(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier, tabs: List<Tab> = Tab.entries) {
     val haptics = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
     val fade = scheme.background
@@ -174,20 +178,23 @@ fun TabBar(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier)
             .padding(start = ScreenPadding, end = ScreenPadding, bottom = BAR_MARGIN),
         contentAlignment = Alignment.Center,
     ) {
+        val room = roomBeside(tabs.size, BAR_WIDTH, apart = 10.dp)
+        val names = rememberFitting(tabs.map { it.label }, MaterialTheme.typography.labelMedium, room)
         Row(
             Modifier
-                .widthIn(max = 460.dp)
+                .widthIn(max = BAR_WIDTH)
                 .shadow(10.dp, CircleShape)
                 .background(scheme.surfaceContainerHigh)
                 .border(1.dp, scheme.outlineVariant.copy(alpha = 0.7f), CircleShape)
                 .height(barHeight())
-                .raises(rememberSliding(current.ordinal), Tab.entries.size, scheme.surfaceBright, inset = 5.dp)
+                .raises(rememberSliding(tabs.indexOf(current)), tabs.size, scheme.surfaceBright, inset = 5.dp)
                 .selectableGroup(),
         ) {
-            Tab.entries.forEach { tab ->
+            tabs.forEach { tab ->
                 TabItem(
                     tab,
                     selected = tab == current,
+                    style = names,
                     onClick = {
                         if (tab != current) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         onSelect(tab)
@@ -200,7 +207,7 @@ fun TabBar(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier)
 }
 
 @Composable
-private fun TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun TabItem(tab: Tab, selected: Boolean, style: TextStyle, onClick: () -> Unit, modifier: Modifier) {
     val scheme = MaterialTheme.colorScheme
     val color by animateColorAsState(if (selected) scheme.primary else scheme.onSurfaceVariant, tween(180), label = "tab colour")
     // The icon hops when it is chosen: it starts a little smaller and springs to size.
@@ -227,7 +234,7 @@ private fun TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit, modifier: 
                 scaleY = size
             },
         )
-        Text(tab.label, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
+        Text(tab.label, style = style, color = color, maxLines = 1)
     }
 }
 
@@ -235,5 +242,6 @@ private fun TabItem(tab: Tab, selected: Boolean, onClick: () -> Unit, modifier: 
 internal const val QUIET_MS = 700L
 private val SHIFT = 36.dp
 private val BAR_HEIGHT = 64.dp
+private val BAR_WIDTH = 460.dp
 private val BAR_MARGIN = 10.dp
 private const val SLICES = 10

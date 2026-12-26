@@ -1,5 +1,6 @@
 package app.myfinance.pay
 
+import app.myfinance.insights.Txn
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Template
 import app.myfinance.pay.Payments.NOW
@@ -25,7 +26,7 @@ class PaymentMatchTest {
         dropped: Boolean = false,
     ) = WaitingPayment(id, route, digits, amount, startedAt, momoName, dropped)
 
-    private fun found(message: app.myfinance.insights.Txn, vararg waiting: WaitingPayment) = PaymentMatch.find(message, waiting.toList())?.id
+    private fun found(message: Txn, vararg waiting: WaitingPayment) = PaymentMatch.find(message, waiting.toList())?.id
 
     @Test
     fun `finds each kind of payment by the message MoMo sends for it`() {
@@ -104,6 +105,53 @@ class PaymentMatchTest {
         assertEquals(2, found(toPerson("Silas S.", 5_000), waiting(1, dropped = true), waiting(2, startedAt = NOW.minusMinutes(9))))
     }
 
+    private fun bill(name: String, amount: Long = 5_000, at: LocalDateTime = NOW) = payment(Template.MOMO_BILL_PAYMENT, name, amount, at)
+
+    /** One waiting payment for each kind of bill, under an id of its own. */
+    private val bills = PayRoute.entries.filter { it.to.isBill }.associateWith { route ->
+        waiting(100L + route.ordinal, route, if (route.to == PayeeKind.LINE) OWN_LINE else "12345678901", if (route.asksHowMuch) 5_000 else AMOUNT_AT_MTN)
+    }
+
+    @Test
+    fun `finds a bill by the company MoMo names`() {
+        fun paid(message: Txn) = found(message, waiting(1), waiting(4, PayRoute.MOMO_PAY, "05234"), *bills.values.toTypedArray())?.let { id -> bills.entries.single { it.value.id == id }.key }
+        assertEquals(PayRoute.AIRTIME, paid(bill("Airtime")))
+        assertEquals(PayRoute.ELECTRICITY, paid(bill("MTN Cash Power")))
+        assertEquals(PayRoute.TV, paid(bill("Canalplus", 12_000)))
+        assertEquals(PayRoute.TV, paid(bill("StarTimes", 9_000)))
+        assertEquals(PayRoute.BUNDLES, paid(bill("Bundles and Packs", 1_000)))
+        assertEquals(PayRoute.WATER, paid(bill("WASAC Group", 7_400)))
+        assertEquals(PayRoute.CANALBOX, paid(bill("Canal Box", 30_000)))
+        assertEquals(PayRoute.TAXES, paid(bill("RRA", 60_000)))
+        assertEquals(PayRoute.IREMBO, paid(payment(Template.MOMO_REQUEST_TO_PAY, "IREMBO Ltd", 1_500)))
+        assertEquals(PayRoute.BUNDLES, paid(payment(Template.MOMO_REQUEST_TO_PAY, "Data Bundle MTN", 500)))
+    }
+
+    @Test
+    fun `takes the amount of a bill from MoMo, and one typed in MTN's window too`() {
+        val power = bills.getValue(PayRoute.ELECTRICITY)
+        assertEquals(power.id, found(bill("MTN Cash Power", 10_000), power))
+        assertNull(found(bill("MTN Cash Power", 10_000), power.copy(dropped = true)), "you said you didn't pay")
+        assertEquals(power.id, found(bill("MTN Cash Power", 5_000), power.copy(dropped = true)), "that very amount")
+        assertNull(found(bill("MTN Cash Power", 5_000, NOW.plusMinutes(30)), power))
+        val irembo = bills.getValue(PayRoute.IREMBO)
+        assertEquals(irembo.id, found(payment(Template.MOMO_REQUEST_TO_PAY, "IREMBO Ltd", 1_500), irembo.copy(dropped = true)))
+    }
+
+    @Test
+    fun `lets a company it never heard of be the bill that is waiting, and nothing else`() {
+        val unknown = bill("WSC Collections", 7_400)
+        val water = bills.getValue(PayRoute.WATER)
+        assertEquals(water.id, found(unknown, water, bills.getValue(PayRoute.IREMBO), bills.getValue(PayRoute.ELECTRICITY)))
+        assertNull(found(unknown, water.copy(dropped = true)), "you said you didn't pay")
+        assertNull(found(unknown, bills.getValue(PayRoute.IREMBO), waiting(4, PayRoute.MOMO_PAY, "05234", amount = 7_400)))
+        val shop = payment(Template.MOMO_REQUEST_TO_PAY, "KAMALIZA TRADING", 5_000)
+        assertEquals(4, found(shop, water, waiting(4, PayRoute.MOMO_PAY, "05234")), "a shop with that very amount goes first")
+        assertEquals(water.id, found(shop, water))
+        assertNull(found(bill("eKash", 5_000), water))
+        assertNull(found(toPerson("Silas S.", 5_000), water))
+    }
+
     @Test
     fun `finds the payment that failed by its amount and time`() {
         val text = "*143*R*Y'ello, the transaction with amount 5000 RWF for KAMALIZA TRADING with message: failed at 2026-12-21 18:30:00 ."
@@ -113,5 +161,22 @@ class PaymentMatchTest {
         assertNull(PaymentMatch.findFailed("Your payment of 15000 RWF has failed.", NOW, listOf(shop)))
         assertNull(PaymentMatch.findFailed(text, NOW.plusHours(1), listOf(shop)))
         assertNull(PaymentMatch.findFailed(text, NOW, listOf(shop.copy(dropped = true))))
+    }
+
+    @Test
+    fun `finds the bill that failed by the company`() {
+        fun failed(text: String, vararg waiting: WaitingPayment) = PaymentMatch.findFailed(text, NOW, waiting.toList())?.id
+        fun direct(name: String, amount: Long) = "*143*TxId:11*S*Your payment of $amount RWF to $name with token has failed at 2026-12-21 18:30:00. Message: - -. *EN#"
+        fun requested(name: String, amount: Long) = "*143*R*Y'ello, the transaction with amount $amount RWF for $name with message: 880000000001 failed at 2026-12-21 18:30:00 ."
+        val all = arrayOf(waiting(1), waiting(4, PayRoute.MOMO_PAY, "05234"), *bills.values.toTypedArray())
+        assertEquals(bills.getValue(PayRoute.AIRTIME).id, failed(direct("Airtime", 5_000), *all))
+        assertEquals(bills.getValue(PayRoute.ELECTRICITY).id, failed(direct("MTN Cash Power", 7_000), *all), "another amount, typed in MTN's window")
+        assertEquals(bills.getValue(PayRoute.IREMBO).id, failed(requested("IREMBO Ltd", 1_500), *all))
+        assertEquals(bills.getValue(PayRoute.WATER).id, failed(direct("WSC Collections", 7_400), bills.getValue(PayRoute.WATER), waiting(1)))
+        assertNull(failed(direct("Airtime", 5_000), waiting(1), waiting(4, PayRoute.MOMO_PAY, "05234")), "not the money to a person")
+        assertEquals(1, failed("Your payment of 5,000.00 RWF has failed.", waiting(1), bills.getValue(PayRoute.WATER)), "no company, so no bill without an amount")
+        val home = waiting(21, PayRoute.ELECTRICITY, "12345678901", amount = 2_000)
+        val shop = waiting(22, PayRoute.ELECTRICITY, "12345678902", amount = 7_000, startedAt = NOW.minusMinutes(9))
+        assertEquals(22, failed(direct("MTN Cash Power", 7_000), home, shop), "the same amount goes first")
     }
 }

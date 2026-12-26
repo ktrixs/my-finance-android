@@ -29,6 +29,7 @@ import javax.inject.Singleton
 data class NewPayment(
     val route: PayRoute,
     val payee: KnownPayee,
+    /** [AMOUNT_AT_MTN] when only MTN's window says how much. */
     val amountMinor: Long,
     val categoryKey: String? = null,
     val note: String? = null,
@@ -48,7 +49,7 @@ class PaymentsRepository @Inject constructor(
     private val started: StartedPaymentDao,
     private val transactions: TransactionDao,
 ) {
-    /** Everyone you paid from the app, and your own bank accounts. */
+    /** Everyone you paid from the app, your own bank accounts, and your numbers for bills. */
     val saved: Flow<List<SavedPayee>> = payees.observeAll().distinctUntilChanged().map { list -> list.map(::toSaved) }
 
     /** Payments whose code was opened and that MoMo has said nothing about, the last one first. */
@@ -56,13 +57,16 @@ class PaymentsRepository @Inject constructor(
 
     fun observe(id: Long): Flow<StartedPaymentEntity?> = started.observe(id)
 
-    /** Remembers a payment just before its code is opened. Returns its id. */
+    /** Remembers a payment just before its code is opened, and with it a number of your own. Returns its id. */
     suspend fun start(payment: NewPayment, now: OffsetDateTime = OffsetDateTime.now()): Long {
+        val digits = requireNotNull(payment.payee.digits) { "Nothing to pay without a number" }
         started.forgetBefore(now.minus(KEPT).toInstant().toEpochMilli())
+        // Your meter stays yours, whatever becomes of the payment, and is long to type again.
+        if (payment.route.to.isYours && digits.isNotEmpty()) saveYours(payment.route.to, digits, payment.payee.given.orEmpty(), now.toInstant().toEpochMilli())
         return started.insert(
             StartedPaymentEntity(
                 route = payment.route,
-                digits = requireNotNull(payment.payee.digits) { "Nothing to pay without a number" },
+                digits = digits,
                 name = payment.payee.given,
                 momoName = payment.payee.momoName,
                 amountMinor = payment.amountMinor,
@@ -91,14 +95,13 @@ class PaymentsRepository @Inject constructor(
         started.byId(id)?.takeIf { it.status != PaymentStatus.PAID }?.let { started.update(to(it)) }
     }
 
-    /** Keeps the number of your own account, so that it is typed once. */
-    suspend fun saveAccount(digits: String, name: String, nowMs: Long = System.currentTimeMillis()) = db.withTransaction {
+    /** Keeps the number of your own account, meter or the like, so that it is typed once. */
+    suspend fun saveYours(kind: PayeeKind, digits: String, name: String, nowMs: Long = System.currentTimeMillis()) = db.withTransaction {
         val label = name.trim().ifEmpty { null }
-        val here = payees.find(PayeeKind.BANK, digits)
-        if (here == null) {
-            payees.insert(PayeeEntity(kind = PayeeKind.BANK, digits = digits, name = label, createdAt = nowMs))
-        } else {
-            payees.update(here.copy(name = label ?: here.name))
+        val here = payees.find(kind, digits)
+        when {
+            here == null -> payees.insert(PayeeEntity(kind = kind, digits = digits, name = label, createdAt = nowMs))
+            label != null && label != here.name -> payees.update(here.copy(name = label))
         }
     }
 
@@ -111,7 +114,7 @@ class PaymentsRepository @Inject constructor(
      */
     suspend fun messageSaved(tx: TransactionEntity): Long? {
         val message = AnalyticsRepository.toTxn(tx, Wallet.MOMO)
-        if (PaymentMatch.routesOf(message).isEmpty()) return null
+        if (PaymentMatch.couldBe(message).isEmpty()) return null
         val candidates = around(tx.occurredAt)
         val found = PaymentMatch.find(message, candidates.map { waiting(it, tx.utcOffsetSeconds) })?.id ?: return null
         val payment = candidates.single { it.id == found }
@@ -132,14 +135,17 @@ class PaymentsRepository @Inject constructor(
     private suspend fun around(atMs: Long): List<StartedPaymentEntity> =
         started.unpaid(atMs - PaymentMatch.LATE.toMillis(), atMs + PaymentMatch.EARLY.toMillis())
 
-    /** What the message leaves out: the number MoMo masks, the name an eKash payment can lack, and what you chose. */
+    /** What the message leaves out: the number MoMo masks, the name an eKash payment can lack, whose bill it was, and what you chose. */
     private fun completed(tx: TransactionEntity, payment: StartedPaymentEntity): TransactionEntity {
         val nameless = PaymentMatch.namesOnlyEkash(tx.counterparty)
         val own = payment.route == PayRoute.EKASH_ACCOUNT
         val toAPerson = payment.route.to == PayeeKind.NUMBER
+        val toANumber = toAPerson || payment.route.to == PayeeKind.LINE && payment.digits != OWN_LINE
+        val billFor = Billers.numberFor(payment.route.to, payment.digits)
         return tx.copy(
             counterparty = if (nameless) payment.momoName ?: payment.name ?: tx.counterparty else tx.counterparty,
-            counterpartyPhone = if (toAPerson && PhoneNumbers.local(tx.counterpartyPhone) == null) PhoneNumbers.abroad(payment.digits) else tx.counterpartyPhone,
+            counterpartyPhone = if (toANumber && PhoneNumbers.local(tx.counterpartyPhone) == null) PhoneNumbers.abroad(payment.digits) else tx.counterpartyPhone,
+            description = if (billFor == null) tx.description else listOfNotNull(tx.description, billFor).joinToString(", ").replaceFirstChar { it.uppercase() },
             kind = if (own) TxKind.INTERNAL_TRANSFER else tx.kind,
             counterpartyWallet = if (own && tx.counterpartyBank == IMBANK) Wallet.IM_BANK else tx.counterpartyWallet,
             // MoMo's own words for such a payment ("a bill paid to eKash") would leave it unsorted.
@@ -152,8 +158,10 @@ class PaymentsRepository @Inject constructor(
     /** Learns who the number belongs to, so that next time they are a tap away. */
     private suspend fun remember(payment: StartedPaymentEntity, tx: TransactionEntity) {
         val kind = payment.route.to
+        if (kind.isNew || payment.digits.isEmpty()) return
         val here = payees.find(kind, payment.digits)
-        val momoName = tx.counterparty?.takeIf { it.isNotBlank() && !PaymentMatch.namesOnlyEkash(it) }
+        // A bill's message has the company's name, which is the same for every meter.
+        val momoName = tx.counterparty?.takeIf { it.isNotBlank() && !PaymentMatch.namesOnlyEkash(it) && !kind.isBill }
         val known = (here ?: PayeeEntity(kind = kind, digits = payment.digits, createdAt = tx.createdAt))
         val learned = known.copy(
             name = payment.name ?: known.name,

@@ -2,6 +2,8 @@ package app.myfinance.ui.pay
 
 import android.Manifest.permission.CALL_PHONE
 import android.app.Application
+import android.content.ClipboardManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
@@ -48,6 +50,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -137,7 +140,7 @@ class PayScreenTest {
     private fun show(vararg arguments: Pair<String, Any?>) {
         val first = viewModel == null
         viewModel = PayViewModel(
-            SavedStateHandle(mapOf(*arguments)), analytics, app.ledger, app.binance, app.payments, settings, phone, sms,
+            SavedStateHandle(mapOf(*arguments)), app.payBook, analytics, app.payments, settings, phone, sms,
         ).also { reading += it.viewModelScope.coroutineContext.job }
         if (first) {
             compose.setContent {
@@ -146,7 +149,8 @@ class PayScreenTest {
                 }
             }
         }
-        compose.waitUntil(WAIT_MS) { onTheFirstPage() || isThere(hasContentDescription("Choose someone else")) }
+        val bill = Bills.ALL.firstOrNull { it.route.name == arguments.toMap()["kind"] }
+        compose.waitUntil(WAIT_MS) { if (bill != null) isThere(hasText(bill.title)) else onTheFirstPage() || isThere(hasContentDescription("Choose someone else")) }
     }
 
     private fun onTheFirstPage() = isThere(hasText("My bank"))
@@ -492,7 +496,7 @@ class PayScreenTest {
         assertEquals("one payment, however often it was opened", null, runBlocking { db.startedPayments().byId(2) })
         assertEquals(PaymentStatus.PAID, runBlocking { db.startedPayments().byId(1) }!!.status)
         assertEquals("the next one goes that way too", FilledIn.NOTHING, way(PayRoute.MOMO_NUMBER).filledIn)
-        assertEquals("the others don't", CodeWay.START, way(PayRoute.EKASH_NUMBER))
+        assertEquals("the others don't", CodeWay.start(PayRoute.EKASH_NUMBER), way(PayRoute.EKASH_NUMBER))
     }
 
     /** You see MTN refuse it and just start over, which tells the app nothing. */
@@ -671,6 +675,165 @@ class PayScreenTest {
         tap("Pay 7,500 RWF")
         waitFor("Finish in MTN's window")
         assertEquals("*182*1*1*0780000001*7500#", phone.codes.single())
+    }
+
+    @Test
+    fun `opens for someone tapped on the Pay tab with only the amount left to type`() {
+        knowsTheWay()
+        receive { "*165*S*7500 RWF transferred to ALINE UWASE (250780000001) at $it .Fee: 100RWF. Balance: 90000RWF.Dial *182*1*3# and send money abroad *EN#" }
+        show("kind" to "MOMO_NUMBER", "to" to "0780000001")
+        waitFor("How much?")
+        compose.onNodeWithText("Aline Uwase").assertIsDisplayed()
+        typeAmount("5000")
+        tap("Pay 5,000 RWF")
+        waitFor("Finish in MTN's window")
+        assertEquals("*182*1*1*0780000001*5000#", phone.codes.single())
+    }
+
+    @Test
+    fun `fills in no number that is new to the app, whoever asks for it`() {
+        receive { "*165*S*7500 RWF transferred to ALINE UWASE (250780000001) at $it .Fee: 100RWF. Balance: 90000RWF.Dial *182*1*3# and send money abroad *EN#" }
+        show("kind" to "MOMO_NUMBER", "to" to "0790000009")
+        waitFor("Aline Uwase")
+        assertEquals("nowhere on the page", emptyList<Any>(), compose.onAllNodes(hasText("0790 000 009", substring = true) or hasText("0790000009", substring = true)).fetchSemanticsNodes())
+    }
+
+    private fun billPaid(amount: Int, company: String, token: String = "", message: String = "- -. ") = receive {
+        "*162*TxId:29081636205*S*Your payment of $amount RWF to $company with token $token and ET Id: 8813 was completed at $it. " +
+            "Fee 0 RWF. Balance: 900 RWF . Message: $message*EN#"
+    }
+
+    @Test
+    fun `electricity for a meter typed once, up to its token`() {
+        knowsTheWay()
+        show("kind" to "ELECTRICITY")
+        waitFor("Type the meter number")
+        compose.onNodeWithText("Type the meter number").assertIsNotEnabled()
+        type("Meter number", "12345678901")
+        type("What you call it, if you like", "Home")
+        tap("Next: how much")
+        waitFor("Meter 12345678901")
+        compose.onNodeWithText("Home").assertIsDisplayed()
+        compose.onNodeWithText("Electricity & water", substring = true).assertExists()
+        typeAmount("5000")
+        tap("Pay 5,000 RWF")
+        waitFor("Check what MTN shows")
+        assertEquals(listOf("*720*1*12345678901*5000#"), phone.codes)
+        assertEquals("nothing to paste", emptyList<String>(), phone.copied)
+        billPaid(5_000, "MTN Cash Power", "12345-67890-11111-22222", "- Electricity units: 27.9kwH.")
+        waitFor("Electricity token")
+        compose.onNodeWithText("12345-67890-11111-22222").assertIsDisplayed()
+        compose.onNodeWithText("27.9 units for Home").assertIsDisplayed()
+        compose.onNodeWithText("Copy").performClick()
+        compose.waitUntil(WAIT_MS) { isThere(hasText("Copied")) }
+        val clip = compose.activity.getSystemService(ClipboardManager::class.java).primaryClip
+        assertEquals("12345-67890-11111-22222", clip?.getItemAt(0)?.text)
+        compose.onNodeWithText("Send").performClick()
+        val sent = shadowOf(compose.activity).nextStartedActivity.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+        assertEquals("Electricity token: 12345-67890-11111-22222\n27.9 units for Home", sent?.getStringExtra(Intent.EXTRA_TEXT))
+
+        show("kind" to "ELECTRICITY")
+        waitFor("Type how much")
+        compose.onNodeWithText("Home").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Choose another").assertExists().performClick()
+        waitFor("Your meters")
+        compose.onNodeWithText("Add another meter").performClick()
+        waitFor("Type the meter number")
+        compose.onNodeWithText("Cancel").performClick()
+        waitFor("Next: how much")
+        compose.onNodeWithContentDescription("Forget Home").performClick()
+        waitFor("The meter number goes from this page. What you paid stays in your lists.")
+        compose.onNodeWithText("Forget").performClick()
+        waitFor("What you call it, if you like")
+        assertEquals(0, runBlocking { app.payments.saved.first() }.size)
+    }
+
+    @Test
+    fun `goes to MTN's menu for a meter when it refuses the whole code`() {
+        knowsTheWay()
+        show("kind" to "ELECTRICITY")
+        waitFor("Type the meter number")
+        type("Meter number", "12345678901")
+        tap("Next: how much")
+        waitFor("Type how much")
+        typeAmount("5000")
+        tap("Pay 5,000 RWF")
+        waitFor("Did MTN refuse it?")
+        compose.onNodeWithText("Open MTN's menu").performScrollTo().performClick()
+        waitFor("Paste the meter number")
+        assertEquals(listOf("*720*1*12345678901*5000#", "*720*1#"), phone.codes)
+        assertEquals(listOf("12345678901"), phone.copied)
+        billPaid(5_000, "MTN Cash Power", "12345-67890-11111-22222")
+        waitFor("Type less next time?")
+        assertEquals(FilledIn.KIND, way(PayRoute.ELECTRICITY).filledIn)
+        compose.onNodeWithText("For meter 12345678901").assertExists()
+    }
+
+    @Test
+    fun `airtime for your own line, and for someone else`() {
+        knowsTheWay()
+        show("kind" to "AIRTIME")
+        waitFor("My own line")
+        waitFor("The line your MoMo is on")
+        typeAmount("1000")
+        tap("Pay 1,000 RWF")
+        waitFor("Check what MTN shows")
+        assertEquals("*182*2*1*1*1*1000#", phone.codes.single())
+        billPaid(1_000, "Airtime")
+        waitFor("Paid")
+        compose.onNodeWithText("Airtime for your own line").assertIsDisplayed()
+
+        show("kind" to "AIRTIME")
+        waitFor("My own line")
+        compose.onNodeWithContentDescription("Choose someone else").performClick()
+        waitFor("Number or name")
+        type("Number or name", "0780000001")
+        waitFor("New number")
+        goOn()
+        typeAmount("500")
+        tap("Pay 500 RWF")
+        waitForCodes(2)
+        assertEquals("*182*2*1*1*2*500*0780000001#", phone.codes.last())
+        waitFor("Airtime for 0780 000 001")
+    }
+
+    @Test
+    fun `a bill that only MTN knows the amount of is one page`() {
+        knowsTheWay()
+        show("kind" to "IREMBO")
+        waitFor("Type the bill number")
+        compose.onNodeWithText("None").assertExists()
+        type("Bill number", "880000000001")
+        tap("Pay this bill")
+        waitFor("Finish in MTN's window")
+        assertEquals("*182*3*7*880000000001#", phone.codes.single())
+        compose.onNodeWithText("Irembo").assertIsDisplayed()
+        compose.onNodeWithText("Bill 880000000001").assertIsDisplayed()
+        receive {
+            "*164*S*Y'ello, A transaction of 1500 RWF by IREMBO Ltd was completed at $it. Balance:900 RWF. Fee 0 RWF. FT Id: 29081636207. ET Id: 880000000001.*EN#"
+        }
+        waitFor("Paid")
+        compose.onNodeWithText("1,500 RWF").assertIsDisplayed()
+        assertTrue("nothing was filled in to compare with", compose.onAllNodesWithText("You filled in").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `a TV card is there to paste, and MTN's menu opens without one too`() {
+        knowsTheWay()
+        show("kind" to "TV")
+        tap("Open MTN's TV menu")
+        waitFor("Choose your TV company")
+        waitFor("Type your card number")
+        assertEquals("*182*3*1#", phone.codes.single())
+        assertEquals(emptyList<String>(), phone.copied)
+        assertEquals("nothing to remember", 0, runBlocking { app.payments.saved.first() }.size)
+        compose.onNodeWithText("I didn't pay").performClick()
+        waitFor("Card number")
+        type("Card number", "20000000001")
+        tap("Open MTN's TV menu")
+        waitFor("Paste your card number")
+        assertEquals(listOf("20000000001"), phone.copied)
+        assertEquals("20000000001", runBlocking { app.payments.saved.first() }.single().digits)
     }
 
     private companion object {

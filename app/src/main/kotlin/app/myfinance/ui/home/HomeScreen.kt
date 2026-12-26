@@ -3,8 +3,6 @@ package app.myfinance.ui.home
 import android.content.pm.PackageManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +20,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -41,13 +39,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -84,19 +79,18 @@ import app.myfinance.ui.components.SectionHeader
 import app.myfinance.ui.components.ShareBar
 import app.myfinance.ui.components.TransactionRow
 import app.myfinance.ui.components.TxItem
+import app.myfinance.ui.components.WalletMark
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.components.partOfCard
 import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.components.roughMoneyText
-import app.myfinance.ui.components.walletHue
 import app.myfinance.ui.components.walletIcon
 import app.myfinance.ui.icons.AppIcons
-import app.myfinance.ui.motion.Sinks
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.motion.lightsUp
-import app.myfinance.ui.motion.opensNext
+import app.myfinance.ui.pay.PayButtons
 import app.myfinance.ui.plan.MaybePaid
 import app.myfinance.ui.plan.MaybePaidCard
 import app.myfinance.ui.rememberTabListState
@@ -233,11 +227,13 @@ fun HomeContent(
                     }
                 })
             }
-            // What is about MoMo goes with its card and with the one for everything, and stays put between the two.
-            val aboutMomo = Under(this, "momo", deck) { page -> page == 0 || state.accounts.getOrNull(page - 1)?.card?.type == Wallet.MOMO }
-            if (state.momoShown && aboutMomo.shownFor(front)) {
-                aboutMomo.item("pay") { PayButtons(actions.onPay, it.padding(horizontal = ScreenPadding).padding(top = 4.dp, bottom = 4.dp)) }
+            val isMomo = { page: Int -> state.accounts.getOrNull(page - 1)?.card?.type == Wallet.MOMO }
+            val fromMomo = Under(this, "from momo", deck, isMomo)
+            if (fromMomo.shownFor(front)) {
+                fromMomo.item("pay") { PayButtons(state.payBank, actions.onPay, it.padding(horizontal = ScreenPadding).padding(top = 4.dp, bottom = 4.dp)) }
             }
+            // This goes with MoMo's card and with the one for everything, and stays put between the two.
+            val aboutMomo = Under(this, "momo", deck) { page -> page == 0 || isMomo(page) }
             if (momoAlertsOff && aboutMomo.shownFor(front)) {
                 aboutMomo.block("off") {
                     NoticeCard(
@@ -505,36 +501,6 @@ private fun rememberNewcomers(account: Wallet?, rows: List<TxItem>): Set<Long> {
     }
 }
 
-/** Paying from MoMo, one tap from the balance it comes out of. */
-@Composable
-private fun PayButtons(onPay: (PayRoute) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().arrives()) {
-        PayButton("To MTN", AppIcons.Send, Hue.YELLOW, Modifier.weight(1f)) { onPay(PayRoute.MOMO_NUMBER) }
-        PayButton("To Airtel", AppIcons.Send, Hue.RED, Modifier.weight(1f)) { onPay(PayRoute.EKASH_NUMBER) }
-        PayButton("To a shop", AppIcons.Storefront, Hue.GREEN, Modifier.weight(1f)) { onPay(PayRoute.MOMO_PAY) }
-        PayButton("To my bank", AppIcons.AccountBalance, Hue.BLUE, Modifier.weight(1f)) { onPay(PayRoute.EKASH_ACCOUNT) }
-    }
-}
-
-@Composable
-private fun PayButton(label: String, icon: ImageVector, hue: Hue, modifier: Modifier, onClick: () -> Unit) {
-    val press = remember { MutableInteractionSource() }
-    Column(
-        modifier.clickable(press, indication = null, role = Role.Button, onClick = onClick).indication(press, Sinks).padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        HueAvatar(icon, hue, Modifier.opensNext(28.dp), size = 56.dp)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            autoSize = TextAutoSize.StepBased(7.sp, MaterialTheme.typography.labelLarge.fontSize, 0.5.sp),
-            modifier = Modifier.padding(horizontal = 2.dp),
-        )
-    }
-}
-
 /** Every account in one card: a bar of each one's share of the total, then a row per account. */
 @Composable
 private fun MoneyCard(state: HomeUiState, onOpen: (WalletCardUi) -> Unit, modifier: Modifier = Modifier) {
@@ -556,7 +522,7 @@ private fun MoneyCard(state: HomeUiState, onOpen: (WalletCardUi) -> Unit, modifi
         }
         Spacer(Modifier.height(4.dp))
         state.wallets.forEach { card ->
-            WalletRow(card, onClick = { onOpen(card) })
+            WalletRow(card, slice = walletColor(card.type, AppTheme.colors).takeIf { inBar.size >= 2 && inBar.any { it.type == card.type } }, onClick = { onOpen(card) })
         }
     }
 }
@@ -577,14 +543,17 @@ private fun walletName(type: Wallet) = when (type) {
     Wallet.MOMO_ADVANCE -> "Overdraft"
 }
 
-/** One account: its icon in the bar's colour, how fresh its figure is, the amount and its share. A tap brings its card to the front. */
+/**
+ * One account: its logo, how fresh its figure is, the amount and its share, with the colour of its [slice] in the bar
+ * above. A tap brings its card to the front.
+ */
 @Composable
-private fun WalletRow(card: WalletCardUi, onClick: () -> Unit) {
+private fun WalletRow(card: WalletCardUi, slice: Color?, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        HueAvatar(walletIcon(card.type), walletHue(card.type), size = 40.dp)
+        WalletMark(card.type, size = 40.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(card.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -611,11 +580,17 @@ private fun WalletRow(card: WalletCardUi, onClick: () -> Unit) {
                 else -> Text("—", style = MaterialTheme.typography.titleSmall)
             }
             card.sharePercent?.let { percent ->
-                Text(
-                    shareText(percent),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (slice != null) {
+                        Box(Modifier.size(8.dp).background(slice, CircleShape))
+                        Spacer(Modifier.width(5.dp))
+                    }
+                    Text(
+                        shareText(percent),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

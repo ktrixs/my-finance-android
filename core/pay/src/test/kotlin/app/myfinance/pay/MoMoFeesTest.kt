@@ -1,7 +1,9 @@
 package app.myfinance.pay
 
+import app.myfinance.parser.Template
 import app.myfinance.pay.Payments.NOW
 import app.myfinance.pay.Payments.byEkash
+import app.myfinance.pay.Payments.payment
 import app.myfinance.pay.Payments.toPerson
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -17,6 +19,21 @@ class MoMoFeesTest {
         assertEquals(20, MoMoFees.estimate(PayRoute.EKASH_ACCOUNT, 500_000, emptyList(), today))
         assertEquals(20, MoMoFees.estimate(PayRoute.EKASH_NUMBER, 500, emptyList(), today))
         assertEquals(0, MoMoFees.estimate(PayRoute.MOMO_PAY, 500_000, emptyList(), today))
+    }
+
+    @Test
+    fun `knows what MTN charges for bills`() {
+        fun fee(route: PayRoute, amount: Long) = MoMoFees.estimate(route, amount, emptyList(), today)
+        for (route in listOf(PayRoute.AIRTIME, PayRoute.ELECTRICITY, PayRoute.IREMBO, PayRoute.BUNDLES)) assertEquals(0, fee(route, 20_000), "$route")
+        assertEquals(300, fee(PayRoute.WATER, AMOUNT_AT_MTN))
+        assertEquals(
+            listOf(30L, 100L, 100L, 600L, 600L, 1_500L, 1_500L, 5_000L),
+            listOf(999L, 1_000L, 5_000L, 5_001L, 40_000L, 40_001L, 300_000L, 300_001L).map { fee(PayRoute.TAXES, it) },
+        )
+        val water = payment(Template.MOMO_BILL_PAYMENT, "WASAC", 7_400, NOW.minusDays(20), fee = 250)
+        val power = payment(Template.MOMO_BILL_PAYMENT, "MTN Cash Power", 5_000, NOW.minusDays(2), fee = 10)
+        assertEquals(250, MoMoFees.estimate(PayRoute.WATER, AMOUNT_AT_MTN, listOf(water, power), today))
+        assertEquals(10, MoMoFees.estimate(PayRoute.ELECTRICITY, 2_000, listOf(water, power), today))
     }
 
     @Test

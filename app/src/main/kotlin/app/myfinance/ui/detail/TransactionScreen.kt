@@ -71,8 +71,9 @@ import app.myfinance.parser.Direction
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.Wallet
-import app.myfinance.pay.PayeeKind
+import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PaymentMatch
+import app.myfinance.pay.PaymentsRepository
 import app.myfinance.ui.Format
 import app.myfinance.ui.TxText
 import app.myfinance.ui.binance.BinanceUi
@@ -84,6 +85,7 @@ import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.CategoryPickerSheet
 import app.myfinance.ui.components.ChoicePill
 import app.myfinance.ui.components.CircleIconButton
+import app.myfinance.ui.components.Company
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.LabelValueRow
 import app.myfinance.ui.components.ScreenPadding
@@ -94,6 +96,9 @@ import app.myfinance.ui.components.toItem
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.motion.opensNext
+import app.myfinance.ui.pay.PayText
+import app.myfinance.ui.pay.TokenCard
+import app.myfinance.ui.pay.TokenUi
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -132,8 +137,10 @@ data class TransactionDetail(
     val syncedBuyUnpaired: Boolean = false,
     /** The USDT side of [buy] was read from Binance rather than typed in. */
     val buySynced: Boolean = false,
-    /** Paid from MoMo, to someone the app can open MTN's code for again. */
-    val payAgain: PayeeKind? = null,
+    /** The way to pay it again; null for one that comes only once, and for what wasn't paid from MoMo. */
+    val payAgain: PayRoute? = null,
+    /** The electricity it bought. */
+    val token: TokenUi? = null,
 )
 
 @HiltViewModel
@@ -142,11 +149,14 @@ class TransactionViewModel @Inject constructor(
     private val ledger: LedgerRepository,
     private val analytics: AnalyticsRepository,
     private val binance: BinanceRepository,
+    payments: PaymentsRepository,
 ) : ViewModel() {
     private val id: Long = checkNotNull(savedState.get<Long>("id"))
 
     val detail: StateFlow<TransactionDetail?> =
-        combine(ledger.transaction(id), ledger.wallets, analytics.ledger, analytics.rules, binance.state) { tx, wallets, book, rules, usdt ->
+        combine(
+            ledger.transaction(id), ledger.wallets, analytics.ledger, combine(analytics.rules, payments.saved, ::Pair), binance.state,
+        ) { tx, wallets, book, (rules, saved), usdt ->
             tx?.let {
                 val person = personName(it)
                 val wallet = wallets.firstOrNull { w -> w.id == it.walletId }
@@ -168,7 +178,8 @@ class TransactionViewModel @Inject constructor(
                     canRecordBuy = row != null && BinanceStateBuilder.couldPayForUsdt(it, wallet?.type, row.categorized.category),
                     syncedBuyUnpaired = buy == null && BinanceStateBuilder.mayBeBought(it) && (it.conversionId == null || it.conversionId == it.id),
                     buySynced = buy != null && book?.rows?.firstOrNull { r -> r.id == buy.usdtTxId }?.entity?.source == SourceChannel.API,
-                    payAgain = row?.categorized?.txn?.let(PaymentMatch::routesOf)?.firstOrNull()?.to,
+                    payAgain = row?.categorized?.txn?.let(PaymentMatch::routesOf)?.firstOrNull(),
+                    token = TokenUi.of(it, TokenUi.meters(saved)),
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -253,6 +264,9 @@ fun TransactionScreen(
     )
 }
 
+/** One line of what is known about a transaction. The one that names an [account] of yours has its logo. */
+private class Detail(val label: String, val value: String?, val account: Wallet? = null)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionContent(
@@ -336,15 +350,17 @@ fun TransactionContent(
                         modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 5.dp),
                     )
                 }
-                current.payAgain?.let { kind ->
+                current.payAgain?.let(PayText::again)?.let { again ->
                     Spacer(Modifier.height(12.dp))
                     FilledTonalButton(onClick = { onPayAgain(tx.id) }, modifier = Modifier.opensNext(20.dp)) {
                         Icon(AppIcons.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (kind == PayeeKind.BANK) "Move money again" else "Pay again")
+                        Text(again)
                     }
                 }
             }
+
+            current.token?.let { TokenCard(it) }
 
             if (row != null && category != null) {
                 AppCard(onClick = { picking = true }, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
@@ -419,27 +435,27 @@ fun TransactionContent(
             AppCard(contentPadding = PaddingValues(vertical = 8.dp)) {
                 SelectionContainer {
                     Column {
-                        val fields = buildList {
-                            add("Account" to current.wallet?.displayName)
-                            add("When" to Format.dateTime(tx.occurredAt, tx.utcOffsetSeconds))
-                            add("Kind" to (row?.let(TxText::kind) ?: TxText.kind(tx.kind)))
-                            row?.let(TxText::fee)?.let { (label, text) -> add(label to moneyWords(text)) }
-                            tx.balanceAfterMinor?.let { add("Balance after" to moneyText(it, tx.currency)) }
-                            tx.overdraftAvailableMinor?.let { add("Overdraft still available" to moneyText(it, tx.currency)) }
-                            add((if (moneyIn) "From" else "To") to tx.counterparty)
-                            add("Phone" to tx.counterpartyPhone)
-                            add("Bank" to tx.counterpartyBank)
-                            tx.counterpartyWallet?.let { add("Your other account" to TxText.wallet(it)) }
-                            add("Details" to tx.description?.let { moneyWords(it) })
-                            add("Reference" to tx.externalId)
-                            add("Matching reference" to tx.linkedExternalId?.takeIf { it != tx.externalId })
-                            tx.valueDate?.let { add("Value date" to (runCatching { Format.date(LocalDate.parse(it)) }.getOrDefault(it))) }
-                            add("Token" to tx.token)
-                            add("Read from" to TxText.source(tx.source, current.wallet?.type))
-                        }.filter { !it.second.isNullOrBlank() }
-                        fields.forEachIndexed { i, (label, value) ->
+                        val details = buildList {
+                            add(Detail("Account", current.wallet?.displayName, account = current.wallet?.type))
+                            add(Detail("When", Format.dateTime(tx.occurredAt, tx.utcOffsetSeconds)))
+                            add(Detail("Kind", row?.let(TxText::kind) ?: TxText.kind(tx.kind)))
+                            row?.let(TxText::fee)?.let { (label, text) -> add(Detail(label, moneyWords(text))) }
+                            tx.balanceAfterMinor?.let { add(Detail("Balance after", moneyText(it, tx.currency))) }
+                            tx.overdraftAvailableMinor?.let { add(Detail("Overdraft still available", moneyText(it, tx.currency))) }
+                            add(Detail(if (moneyIn) "From" else "To", tx.counterparty))
+                            add(Detail("Phone", tx.counterpartyPhone))
+                            add(Detail("Bank", tx.counterpartyBank))
+                            tx.counterpartyWallet?.let { add(Detail("Your other account", TxText.wallet(it), account = it)) }
+                            add(Detail("Details", tx.description?.let { moneyWords(it) }))
+                            add(Detail("Reference", tx.externalId))
+                            add(Detail("Matching reference", tx.linkedExternalId?.takeIf { it != tx.externalId }))
+                            tx.valueDate?.let { add(Detail("Value date", runCatching { Format.date(LocalDate.parse(it)) }.getOrDefault(it))) }
+                            if (current.token == null) add(Detail("Token", tx.token))
+                            add(Detail("Read from", TxText.source(tx.source, current.wallet?.type)))
+                        }.filter { !it.value.isNullOrBlank() }
+                        details.forEachIndexed { i, detail ->
                             if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = AppTheme.colors.grid)
-                            LabelValueRow(label, value!!)
+                            LabelValueRow(detail.label, detail.value!!, company = detail.account?.let(Company::of))
                         }
                     }
                 }

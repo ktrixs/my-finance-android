@@ -126,7 +126,7 @@ data class AppSettings(
     /** Whether the SMS inbox was read for everyone this version reads. */
     val smsUpToDate: Boolean get() = smsReading >= SMS_READING
 
-    fun codeWay(route: PayRoute): CodeWay = codeWays[route] ?: CodeWay.START
+    fun codeWay(route: PayRoute): CodeWay = codeWays[route] ?: CodeWay.start(route)
 
     /** What sorting transactions needs from your settings. */
     fun categorizerSettings() = CategorizerSettings(
@@ -473,7 +473,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     /** Changes how much the app fills in for payments by [route]. */
     suspend fun changeCodeWay(route: PayRoute, to: (CodeWay) -> CodeWay) = edit { prefs ->
         val ways = waysOf(prefs[Keys.CODE_WAYS])
-        val before = ways[route] ?: CodeWay.START
+        val before = ways[route] ?: CodeWay.start(route)
         val after = to(before)
         if (after != before) {
             prefs[Keys.CODE_WAYS] = (ways + (route to after)).entries.joinToString(";") { (r, way) -> "${r.name}=${way.format()}" }

@@ -8,6 +8,9 @@ import app.myfinance.data.LedgerRepository
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.KnownPayees
+import app.myfinance.pay.PayeeKind
+import app.myfinance.pay.PaymentsRepository
 import app.myfinance.sms.SmsFeature
 import app.myfinance.ui.plan.MaybePaid
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,6 +23,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -31,19 +35,22 @@ class HomeViewModel @Inject constructor(
     private val analytics: AnalyticsRepository,
     binance: BinanceRepository,
     reviewItems: ReviewItemDao,
+    payments: PaymentsRepository,
     private val settings: SettingsRepository,
     val sms: SmsFeature,
 ) : ViewModel() {
     val state: StateFlow<HomeUiState> = combine(
         ledger.walletSummaries,
         analytics.ledger.filterNotNull(),
-        combine(analytics.budgets, reviewItems.observeCount(), ::Pair),
+        combine(analytics.budgets, reviewItems.observeCount(), payments.saved.map { KnownPayees.yours(PayeeKind.BANK, it) }.distinctUntilChanged(), ::Triple),
         binance.state,
         combine(settings.settings, ledger.alertsMissingDetails) { s, missing ->
             Pair(BankLink(s.imapEmail, s.imapLastSyncMs, s.imapLastError, missing, s.alertsUpToDate), PlanSettings.of(s))
         }.distinctUntilChanged(),
-    ) { summaries, book, (budgets, reviewCount), binanceState, (bank, plan) ->
-        HomeStateBuilder.build(summaries, book, budgets, reviewCount, LocalDate.now(), bank = bank, binance = binanceState, plan = plan)
+    ) { summaries, book, (budgets, reviewCount, payAccounts), binanceState, (bank, plan) ->
+        HomeStateBuilder.build(
+            summaries, book, budgets, reviewCount, LocalDate.now(), bank = bank, binance = binanceState, plan = plan, payAccounts = payAccounts,
+        )
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())

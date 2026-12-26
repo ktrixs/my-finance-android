@@ -25,14 +25,15 @@ object DraftMessage {
             PayRoute.MOMO_NUMBER -> Template.MOMO_P2P_SENT
             PayRoute.EKASH_NUMBER, PayRoute.EKASH_ACCOUNT -> Template.MOMO_BANK_TRANSFER
             PayRoute.MOMO_PAY -> Template.MOMO_MERCHANT_PAYMENT
+            else -> Template.MOMO_BILL_PAYMENT
         },
         source = SourceChannel.SMS,
         amountMinor = amount,
         feeMinor = fee,
         currency = "RWF",
         at = at,
-        // Rules are kept under MoMo's name for someone, so that one comes first.
-        counterparty = payee.momoName ?: payee.given,
+        // Rules are kept under MoMo's name for someone, so that one comes first. A bill always goes by its company's.
+        counterparty = Billers.nameOf(route) ?: payee.momoName ?: payee.given,
         counterpartyPhone = payee.digits?.takeIf { payee.kind == PayeeKind.NUMBER }?.let(PhoneNumbers::abroad),
         counterpartyBank = when (route) {
             PayRoute.EKASH_NUMBER -> "AIRTEL"

@@ -61,14 +61,19 @@ import app.myfinance.ui.insights.InsightsContent
 import app.myfinance.ui.insights.InsightsStateBuilder
 import app.myfinance.ui.motion.LastTouched
 import app.myfinance.ui.motion.collectWhenSeen
+import app.myfinance.ui.pay.BoughtToken
 import app.myfinance.ui.pay.PayActions
 import app.myfinance.ui.pay.PayContent
 import app.myfinance.ui.pay.PayForm
 import app.myfinance.ui.pay.PayStep
+import app.myfinance.ui.pay.PayTab
+import app.myfinance.ui.pay.PayTabActions
+import app.myfinance.ui.pay.PayTabContent
 import app.myfinance.ui.pay.PayUi
 import app.myfinance.ui.pay.StartedActions
 import app.myfinance.ui.pay.StartedContent
 import app.myfinance.ui.pay.StartedUi
+import app.myfinance.ui.pay.TokenUi
 import app.myfinance.ui.pay.nextPage
 import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanContent
@@ -107,6 +112,7 @@ class MotionFilm {
 
     private val home = MutableStateFlow(HomeUiState(today = data.today))
     private var bring by mutableStateOf<Wallet?>(null)
+    private val payTab = MutableStateFlow(PayTab.build(data.payData(), data.payAt))
     private var form by mutableStateOf(PayForm())
     private var payment by mutableStateOf<StartedUi?>(null)
     private var month by mutableStateOf(december)
@@ -204,41 +210,56 @@ class MotionFilm {
             roll(if (it == 2) 700 else 250)
         }
 
-        scene("who")
-        tap(text("To MTN"))
-        roll(1_300)
-        tap(text("Aline"))
-        roll(1_100)
+        scene("pay")
+        tap(tab(Tab.PAY))
+        roll(1_600)
 
         scene("how much")
-        "12500".forEach {
+        tap(text("Electricity"))
+        roll(1_300)
+        "10000".forEach {
             tap(text("$it"))
             roll(230)
         }
         roll(900)
-        tap(text("Pay 12,500 RWF"))
+        tap(text("Pay 10,000 RWF"))
         roll(1_500)
 
         scene("paid")
+        val token = TokenUi("12345-67890-11111-22222", "39.1", "Home")
         payment = payment!!.copy(
             status = PaymentStatus.PAID,
-            paid = StartedUi.Paid(txId = PAID_ID, amountMinor = 12_500, feeMinor = 100, balanceMinor = 589_700, name = "ALINE UWASE", category = Categories.SENT_PEOPLE),
+            paid = StartedUi.Paid(PAID_ID, amountMinor = 10_000, feeMinor = 0, balanceMinor = 592_300, name = null, category = Categories.UTILITIES, token = token),
         )
         bring = Wallet.MOMO
+        val at = data.today.atTime(21, 58).toInstant(data.offset).toEpochMilli()
         home.value = paidHome(home.value)
-        roll(2_000)
+        val (meter, others) = payTab.value.again.partition { it.payee.digits == "12345678901" }
+        payTab.value = payTab.value.copy(
+            momoMinor = 592_300,
+            momoAt = at,
+            again = meter + others,
+            token = BoughtToken(PAID_ID, token, 10_000, at, data.offset.totalSeconds),
+            tokenIsNew = true,
+            tokens = payTab.value.tokens + 1,
+        )
+        roll(2_200)
         tap(text("Done"))
+        roll(2_200)
+
+        scene("home")
+        tap(tab(Tab.HOME))
         roll(3_400)
     }
 
-    /** Home once 12,500 went to someone from MoMo, with a fee of 100. */
+    /** Home once 10,000 went to electricity from MoMo. */
     private fun paidHome(before: HomeUiState): HomeUiState {
         val momo = before.accounts.first { it.card.type == Wallet.MOMO }
-        val row = momo.recent.first().copy(id = PAID_ID, title = "Aline", signedMinor = -12_500, time = "21:58", category = Categories.SENT_PEOPLE, subtitle = "Sent to people")
-        val card = momo.card.copy(amountMinor = momo.card.amountMinor!! - 12_600, note = "Today 21:58")
+        val row = momo.recent.first().copy(id = PAID_ID, title = "MTN Cash Power", signedMinor = -10_000, time = "21:58", category = Categories.UTILITIES, subtitle = Categories.UTILITIES.name)
+        val card = momo.card.copy(amountMinor = momo.card.amountMinor!! - 10_000, note = "Today 21:58")
         return before.copy(
-            totalMinor = before.totalMinor!! - 12_600,
-            recent = listOf(row.copy(subtitle = "Sent to people · MoMo")) + before.recent.dropLast(1),
+            totalMinor = before.totalMinor!! - 10_000,
+            recent = listOf(row.copy(subtitle = "${row.subtitle} · MoMo")) + before.recent.dropLast(1),
             accounts = before.accounts.map { if (it === momo) it.copy(card = card, recent = listOf(row) + it.recent.dropLast(1)) else it },
         )
     }
@@ -277,6 +298,16 @@ class MotionFilm {
                             )
                         }
                         Tab.ACTIVITY -> ActivityContent(activity, query = "", onOpenTransaction = { screens.open(Routes.transaction(it)) })
+                        Tab.PAY -> {
+                            val shown by payTab.collectWhenSeen { it.loading }
+                            val actions = PayTabActions(
+                                onPay = {
+                                    form = PayForm(it.to)
+                                    screens.open(PAY)
+                                },
+                            )
+                            PayTabContent(shown, actions, today = data.today, zone = data.offset)
+                        }
                         Tab.INSIGHTS -> InsightsContent(
                             remember(month) { InsightsStateBuilder.build(data.ledger, data.budgets, month, "RWF", data.today) },
                             InsightsActions(onMonth = { month = it }, onOpenCategory = { key, m, currency -> screens.open(Routes.category(key, m, currency)) }),
@@ -331,8 +362,8 @@ class MotionFilm {
     }
 
     private val waiting = StartedUi(
-        id = 1, status = PaymentStatus.WAITING, route = PayRoute.MOMO_NUMBER, name = "Aline", to = "0780 000 001", nameAtMtn = "Aline Uwase",
-        amountMinor = 12_500, digits = "0780000001", filledIn = FilledIn.ALL, startedAt = Long.MAX_VALUE / 2,
+        id = 1, status = PaymentStatus.WAITING, route = PayRoute.ELECTRICITY, name = "Electricity for Home", to = "Meter 12345678901", nameAtMtn = null,
+        amountMinor = 10_000, digits = "12345678901", filledIn = FilledIn.ALL, startedAt = Long.MAX_VALUE / 2,
     )
 
     private fun tab(tab: Tab): DpRect = compose.onAllNodesWithText(tab.label).onLast().getBoundsInRoot()

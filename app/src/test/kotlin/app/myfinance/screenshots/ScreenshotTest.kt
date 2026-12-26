@@ -36,8 +36,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +72,9 @@ import app.myfinance.ui.settings.RestoreConfirmDialog
 import app.myfinance.ui.settings.YourDataCard
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Wallet
+import app.myfinance.ui.Format
+import app.myfinance.ui.Shell
+import app.myfinance.ui.Tab
 import app.myfinance.ui.activity.ActivityContent
 import app.myfinance.ui.activity.ActivityStateBuilder
 import app.myfinance.ui.activity.FlowFilter
@@ -117,10 +123,14 @@ import app.myfinance.ui.insights.InsightsStateBuilder
 import app.myfinance.ui.loans.LoansContent
 import app.myfinance.ui.loans.LoansStateBuilder
 import app.myfinance.ui.loans.LoansUiState
+import app.myfinance.ui.motion.LastTouched
 import app.myfinance.ui.pay.PayContent
 import app.myfinance.ui.pay.PayData
 import app.myfinance.ui.pay.PayForm
 import app.myfinance.ui.pay.PayStep
+import app.myfinance.ui.pay.PayTab
+import app.myfinance.ui.pay.PayTabContent
+import app.myfinance.ui.pay.PayTabState
 import app.myfinance.ui.pay.PayUi
 import app.myfinance.ui.pay.ReadyContent
 import app.myfinance.ui.pay.ReadyUi
@@ -128,12 +138,15 @@ import app.myfinance.ui.pay.SimUsed
 import app.myfinance.ui.pay.SimsToPickFrom
 import app.myfinance.ui.pay.StartedContent
 import app.myfinance.ui.pay.StartedUi
+import app.myfinance.ui.pay.TokenUi
+import app.myfinance.ui.pay.TokensContent
 import app.myfinance.ui.pay.WHICH_SIM
 import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanContent
 import app.myfinance.ui.plan.PaymentDraft
 import app.myfinance.ui.plan.PaymentFields
 import app.myfinance.ui.plan.PlanStateBuilder
+import app.myfinance.ui.rememberScreens
 import app.myfinance.ui.rules.RulesContent
 import app.myfinance.ui.rules.RulesStateBuilder
 import app.myfinance.ui.sort.SortContent
@@ -819,6 +832,59 @@ class ScreenshotTest {
     private fun Paying(form: PayForm, payData: PayData = data.payData(), sim: Sim = Sim.FINE, momoSim: MomoSim = MomoSim()) =
         PayContent(form, PayUi.build(form, payData, payAt, momoSim), sim = sim, today = data.today, zone = data.offset)
 
+    /** The day after electricity was bought, its token still stands out. */
+    private val tokenAt = PayTab.tokens(data.payData()).first().at + 20 * 3_600_000L
+
+    @Composable
+    private fun PayPage(now: Long = data.payAt) =
+        PayTabContent(PayTab.build(data.payData(), now), today = Format.at(now, data.offset.totalSeconds).toLocalDate(), zone = data.offset)
+
+    @Test @Config(qualifiers = YOURS)
+    fun payTab() = shoot("20-pay-tab") { PayPage() }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payTabDark() = shoot("20-pay-tab-dark", dark = true) { PayPage() }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payTabWithNewToken() = shoot("20-pay-tab-new-token-dark", dark = true) { PayPage(tokenAt) }
+
+    /** Before anything was paid from MoMo. */
+    @Test @Config(qualifiers = YOURS)
+    fun payTabEmpty() = shoot("20-pay-tab-empty") { PayTabContent(PayTabState(loading = false), today = data.today, zone = data.offset) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun tokens() = shoot("20-tokens") { TokensContent(PayTab.tokens(data.payData()), today = data.today) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun tokensDark() = shoot("20-tokens-dark", dark = true) { TokensContent(PayTab.tokens(data.payData()), today = data.today) }
+
+    /** In the app's frame, with the bar over its end, and in the text size set on the phone. */
+    private fun payInApp(name: String, dark: Boolean = false, textSize: Float = 1f) = still(name, dark) {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) {
+            Shell(rememberScreens(), Tab.PAY, onTab = {}, made = emptyList(), touched = remember { LastTouched() }, page = { PayPage(tokenAt) }) {}
+        }
+    }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payTabInApp() = payInApp("20-pay-tab-in-app-dark", dark = true)
+
+    @Test @Config(qualifiers = "w360dp-h592dp-xhdpi")
+    fun payTabSmall() = payInApp("20-pay-tab-small")
+
+    @Test @Config(qualifiers = "w846dp-h387dp-420dpi")
+    fun payTabLow() = payInApp("20-pay-tab-low-dark", dark = true)
+
+    @Test @Config(qualifiers = YOURS)
+    fun payTabLargerText() = payInApp("20-pay-tab-text-1.3", textSize = 1.3f)
+
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi")
+    fun payTabLargestText() = payInApp("20-pay-tab-text-2.0-dark", dark = true, textSize = 2f)
+
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi")
+    fun tokensLargestText() = still("20-tokens-text-2.0") {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) { TokensContent(PayTab.tokens(data.payData()), today = data.today) }
+    }
+
     /** The first page: who gets it. */
     @Test fun pay() = shoot("16-pay") { Paying(PayForm()) }
 
@@ -999,9 +1065,65 @@ class ScreenshotTest {
 
     @Test fun payFailed() = still("16-pay-failed") { StartedContent(startedPayment(PaymentStatus.FAILED)) }
 
+    // Airtime and bills
+
+    @Test fun billAirtime() = shoot("19-bill-airtime") { Paying(PayForm(PayeeKind.LINE, amountText = "2000")) }
+
+    @Test fun billAirtimeDark() = shoot("19-bill-airtime-dark", dark = true) { Paying(PayForm(PayeeKind.LINE, amountText = "2000")) }
+
+    @Test fun billAirtimeForWhom() = shoot("19-bill-airtime-for-whom") { Paying(PayForm(PayeeKind.LINE, step = PayStep.WHO)) }
+
+    @Test fun billElectricityDark() = shoot("19-bill-electricity-dark", dark = true) { Paying(PayForm(PayeeKind.METER, amountText = "10000")) }
+
+    @Test fun billMeters() = shoot("19-bill-meters") { Paying(PayForm(PayeeKind.METER, step = PayStep.WHO)) }
+
+    @Test fun billFirstMeterDark() = shoot("19-bill-first-meter-dark", dark = true) {
+        Paying(PayForm(PayeeKind.METER, digits = "12345678901", label = "Home"), data.payData(saved = emptyList()))
+    }
+
+    @Test fun billWaterDark() = shoot("19-bill-water-dark", dark = true) { Paying(PayForm(PayeeKind.WATER)) }
+
+    @Test fun billIrembo() = shoot("19-bill-irembo") { Paying(PayForm(PayeeKind.IREMBO, digits = "880000000001"), momoSim = knownSim) }
+
+    @Test fun billTv() = shoot("19-bill-tv") { Paying(PayForm(PayeeKind.TV)) }
+
+    @Test fun billBundlesDark() = shoot("19-bill-bundles-dark", dark = true) { Paying(PayForm(PayeeKind.BUNDLES)) }
+
+    @Test fun billCanalBox() = shoot("19-bill-canalbox") { Paying(PayForm(PayeeKind.CANALBOX, digits = "GP00A1B2C3", label = "Home")) }
+
+    @Test fun billTaxesDark() = shoot("19-bill-taxes-dark", dark = true) { Paying(PayForm(PayeeKind.TAXES)) }
+
+    private fun startedBill(form: PayForm, filledIn: FilledIn? = null): StartedUi {
+        val state = PayUi.build(form, data.payData(), payAt)
+        return StartedUi.of(state.payment!!, filledIn ?: state.filledIn).copy(startedAt = System.currentTimeMillis())
+    }
+
+    @Test fun billElectricityWaiting() = still("19-bill-electricity-waiting") { StartedContent(startedBill(PayForm(PayeeKind.METER, amountText = "10000")), Opened.DIALLED) }
+
+    @Test fun billBundlesWaiting() = still("19-bill-bundles-waiting") { StartedContent(startedBill(PayForm(PayeeKind.BUNDLES)), Opened.DIALLED) }
+
+    @Test fun billTvReadyDark() = still("19-bill-tv-ready-dark", dark = true) {
+        ReadyContent(ReadyUi(startedBill(PayForm(PayeeKind.TV, digits = "20000000001")), asksForCalls = false))
+    }
+
+    private fun electricityPaid(): StartedUi {
+        val bought = StartedUi.Paid(1, 10_000, 0, 587_300, null, Categories.UTILITIES, TokenUi("12345-67890-11111-22222", "39.1", "Home"))
+        return startedBill(PayForm(PayeeKind.METER, amountText = "10000")).copy(status = PaymentStatus.PAID, paid = bought)
+    }
+
+    @Test fun billElectricityPaid() = shoot("19-bill-electricity-paid") { StartedContent(electricityPaid()) }
+
+    @Test fun billElectricityPaidDark() = shoot("19-bill-electricity-paid-dark", dark = true) { StartedContent(electricityPaid()) }
+
+    @Test fun transactionElectricityDark() = shoot("06-transaction-electricity-dark", dark = true) {
+        val row = data.ledger.rows.first { it.entity.counterparty == "MTN Cash Power" }
+        val token = TokenUi.of(row.entity, TokenUi.meters(data.payees))
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, payAgain = PayRoute.ELECTRICITY, token = token), today = data.today)
+    }
+
     @Test fun transactionPayAgain() = shoot("06-transaction-pay-again") {
         val row = data.ledger.rows.first { it.entity.counterparty == "ALINE UWASE" && it.entity.direction == Direction.DEBIT }
-        TransactionContent(TransactionDetail(row.entity, row.wallet, row, payAgain = PayeeKind.NUMBER), today = data.today)
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, payAgain = PayRoute.MOMO_NUMBER), today = data.today)
     }
 
     @Test fun rules() = shoot("08-rules") { RulesContent(RulesStateBuilder.build(data.rules, data.ledger)) }
@@ -1177,6 +1299,9 @@ class ScreenshotTest {
 }
 
 private const val PHONE = "w400dp-h880dp-xhdpi"
+
+/** A phone of 1080 by 2400, as many are. */
+private const val YOURS = "w411dp-h914dp-420dpi"
 private const val TALL = "w400dp-h1900dp-xhdpi"
 private const val TALLEST = "w400dp-h3400dp-xhdpi"
 

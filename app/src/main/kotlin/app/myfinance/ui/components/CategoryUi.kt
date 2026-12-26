@@ -11,7 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.myfinance.insights.Categories
@@ -62,23 +64,24 @@ fun CategoryAvatar(category: Category, modifier: Modifier = Modifier, size: Dp =
 }
 
 @Composable
-fun HueAvatar(icon: ImageVector, hue: Hue, modifier: Modifier = Modifier, size: Dp = 40.dp) {
+fun HueAvatar(icon: ImageVector, hue: Hue, modifier: Modifier = Modifier, size: Dp = 40.dp, shape: Shape = CircleShape) {
     val colors = AppTheme.colors.hue(hue)
     Box(
-        modifier.size(size).clip(CircleShape).background(colors.container),
+        modifier.size(size).clip(shape).background(colors.container),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = colors.content, modifier = Modifier.size(size * 0.5f))
     }
 }
 
-/** A person's initials on a soft circle. */
+/** A person's initials on a soft circle. Their name is written beside it, so these aren't read out. */
 @Composable
-fun Initials(name: String, hue: Hue, modifier: Modifier = Modifier) {
+fun Initials(name: String, hue: Hue, modifier: Modifier = Modifier, size: Dp = 40.dp) {
     val colors = AppTheme.colors.hue(hue)
     val letters = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
-    Box(modifier.size(40.dp).clip(CircleShape).background(colors.container), contentAlignment = Alignment.Center) {
-        Text(letters, style = MaterialTheme.typography.labelLarge, color = colors.content)
+    val style = MaterialTheme.typography.labelLarge
+    Box(modifier.size(size).clip(CircleShape).background(colors.container).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+        Text(letters, style = style, fontSize = style.fontSize * (size / 40.dp), color = colors.content)
     }
 }
 

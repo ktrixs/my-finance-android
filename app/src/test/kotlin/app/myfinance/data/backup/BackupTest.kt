@@ -212,11 +212,13 @@ class BackupTest {
     }
 
     @Test
-    fun `the people and shops you pay come back, and keep what this phone already knows`() = runBlocking {
+    fun `the people, shops and bills you pay come back, and keep what this phone already knows`() = runBlocking {
         val old = newDb()
         old.payees().insert(PayeeEntity(kind = PayeeKind.NUMBER, digits = "0780000001", name = "My sister", momoName = "ALINE UWASE", network = Network.AIRTEL, lastUsedAt = 50, createdAt = 1))
         old.payees().insert(PayeeEntity(kind = PayeeKind.SHOP, digits = "05234", momoName = "KAMALIZA TRADING 05234", lastUsedAt = 40, createdAt = 2))
         old.payees().insert(PayeeEntity(kind = PayeeKind.BANK, digits = "12345678002", name = "I&M Bank", createdAt = 3))
+        old.payees().insert(PayeeEntity(kind = PayeeKind.METER, digits = "12345678901", name = "Home", lastUsedAt = 30, createdAt = 4))
+        old.payees().insert(PayeeEntity(kind = PayeeKind.WATER, digits = "30001234", name = "Home", createdAt = 5))
         val momo = old.wallets().insert(WalletEntity(type = Wallet.MOMO, currency = "RWF", displayName = "MoMo"))
         old.transactions().insert(tx(momo, "momo:own", 50_000, template = Template.MOMO_BANK_TRANSFER).copy(kind = TxKind.INTERNAL_TRANSFER))
         val data = BackupRepository.collectFrom(old, BackupSettings(), nowMs = 0)
@@ -230,7 +232,9 @@ class BackupTest {
         repeat(2) { BackupRepository.restoreInto(phone, data) }
 
         val payees = phone.payees().all().associateBy { it.digits }
-        assertEquals(setOf("1", "0780000001", "05234", "12345678002"), payees.keys)
+        assertEquals(setOf("1", "0780000001", "05234", "12345678002", "12345678901", "30001234"), payees.keys)
+        val meter = payees.getValue("12345678901")
+        assertEquals(listOf(PayeeKind.METER, "Home", 30L), listOf(meter.kind, meter.name, meter.lastUsedAt))
         val aline = payees.getValue("0780000001")
         assertEquals(listOf("Aline", "ALINE UWASE", Network.AIRTEL, 90L), listOf(aline.name, aline.momoName, aline.network, aline.lastUsedAt))
         assertEquals("your own money moving", TxKind.INTERNAL_TRANSFER, phone.transactions().findByDedupKey("momo:own")!!.kind)

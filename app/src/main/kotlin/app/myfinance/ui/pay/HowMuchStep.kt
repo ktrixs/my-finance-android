@@ -139,7 +139,11 @@ private fun PayeeCard(payee: KnownPayee, state: PayUiState, actions: PayActions)
     AppCard(Modifier.fillMaxWidth(), onClick = actions.onWho, contentPadding = PaddingValues(vertical = 12.dp)) {
         Row(Modifier.padding(start = 20.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             PayeeName(payee, PayText.goesTo(state, payee), Modifier.weight(1f))
-            Icon(AppIcons.KeyboardArrowDown, contentDescription = "Choose someone else", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(
+                AppIcons.KeyboardArrowDown,
+                contentDescription = if (payee.kind.isYours) "Choose another" else "Choose someone else",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         if (state.startsLike != null) NetworkHint(state, actions.onRoute)
         PayText.check(state)?.let { Hint(it) }
@@ -205,7 +209,7 @@ private fun ColumnScope.CostLines(state: PayUiState, onChangeSim: () -> Unit) {
 
 /** Which of the phone's SIM cards it goes out on. */
 @Composable
-private fun SimLine(card: SimCard, onChange: () -> Unit) {
+internal fun SimLine(card: SimCard, onChange: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClickLabel = "Change the SIM", onClick = onChange).padding(horizontal = 20.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -326,7 +330,7 @@ private fun Keys(state: PayUiState, actions: PayActions, keyHeight: Dp, asks: Bo
         if (asks) {
             Spacer(Modifier.height(10.dp))
             Text(
-                PayText.asks(state.kind, state.filledIn),
+                PayText.next(state),
                 style = MaterialTheme.typography.bodySmall.copy(lineBreak = LineBreak.Heading),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

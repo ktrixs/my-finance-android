@@ -11,8 +11,9 @@ import java.time.LocalDateTime
 data class WaitingPayment(
     val id: Long,
     val route: PayRoute,
-    /** The number, shop's code or account it goes to. */
+    /** The number, shop's code, account or meter it goes to; [OWN_LINE] when it needs none. */
     val digits: String,
+    /** [AMOUNT_AT_MTN] when only MTN's window says how much. */
     val amountMinor: Long,
     val startedAt: LocalDateTime,
     /** The payee's name as MoMo wrote it last time; null for someone new. */
@@ -38,8 +39,10 @@ object PaymentMatch {
      * payee beyond doubt.
      */
     fun find(message: Txn, waiting: List<WaitingPayment>): WaitingPayment? {
-        val (same, other) = waiting.filter { fits(message, it) }.partition { it.amountMinor == message.amountMinor }
-        return best(message, same) ?: best(message, other.filter { !it.dropped && showsPayee(message, it) })
+        val about = waiting.filter { fits(message, it) }
+        return best(message, about.filter { it.amountMinor == message.amountMinor })
+            ?: best(message, about.filter { it.amountMinor == AMOUNT_AT_MTN && (!it.dropped || showsPayee(message, it)) })
+            ?: best(message, about.filter { !it.dropped && showsPayee(message, it) })
     }
 
     private fun best(message: Txn, payments: List<WaitingPayment>): WaitingPayment? = payments.minWithOrNull(
@@ -47,12 +50,21 @@ object PaymentMatch {
     )
 
     /**
-     * The payment a message that says "failed" is about. Those come in several wordings and name the payee in none
-     * of the reliable ones, so the amount and the time have to do.
+     * The payment a message that says "failed" is about. Those come in several wordings and name a person or a shop in
+     * none of the reliable ones, so the amount and the time have to do. A bill's company is named, and then the message
+     * is about that bill and nothing else.
      */
     fun findFailed(text: String, at: LocalDateTime, waiting: List<WaitingPayment>): WaitingPayment? {
         val amounts = AMOUNT.findAll(text).mapNotNull { it.groupValues[1].replace(",", "").toLongOrNull() }.toSet()
-        return waiting.filter { !it.dropped && it.amountMinor in amounts && isAround(at, it) }.minByOrNull { away(it, at) }
+        val company = COMPANY.find(text)?.groupValues?.get(1)
+        val bill = Billers.routeOf(company)
+        fun isAbout(payment: WaitingPayment) = when {
+            bill != null -> payment.route == bill
+            payment.amountMinor == AMOUNT_AT_MTN -> company != null && payment.route in Billers.UNSEEN
+            else -> payment.amountMinor in amounts
+        }
+        return waiting.filter { !it.dropped && isAround(at, it) && isAbout(it) }
+            .minWithOrNull(compareByDescending<WaitingPayment> { it.amountMinor in amounts }.thenBy { away(it, at) })
     }
 
     /** The ways a payment can have gone, by the message MoMo sent about it. None for anything but a payment by MoMo. */
@@ -60,15 +72,27 @@ object PaymentMatch {
         if (t.direction != Direction.DEBIT) return emptySet()
         return when (t.template) {
             Template.MOMO_P2P_SENT -> setOf(PayRoute.MOMO_NUMBER)
-            Template.MOMO_MERCHANT_PAYMENT, Template.MOMO_REQUEST_TO_PAY -> setOf(PayRoute.MOMO_PAY)
+            Template.MOMO_MERCHANT_PAYMENT -> setOf(PayRoute.MOMO_PAY)
+            // Irembo and MTN's own bundles take their money the way some shops do.
+            Template.MOMO_REQUEST_TO_PAY -> setOf(Billers.routeOf(t.counterparty) ?: PayRoute.MOMO_PAY)
             Template.MOMO_BANK_TRANSFER -> when {
                 t.counterpartyBank == null -> EITHER_EKASH
                 isAirtel(t.counterpartyBank) -> setOf(PayRoute.EKASH_NUMBER)
                 else -> setOf(PayRoute.EKASH_ACCOUNT)
             }
-            Template.MOMO_BILL_PAYMENT -> if (namesOnlyEkash(t.counterparty)) EITHER_EKASH else emptySet()
+            Template.MOMO_BILL_PAYMENT -> if (namesOnlyEkash(t.counterparty)) EITHER_EKASH else setOfNotNull(Billers.routeOf(t.counterparty))
             else -> emptySet()
         }
+    }
+
+    /**
+     * The payments from the app that [t] can be about: [routesOf] it, and for a company that no bill goes by, those
+     * whose company MoMo may well call something else.
+     */
+    fun couldBe(t: Txn): Set<PayRoute> {
+        val routes = routesOf(t)
+        val company = t.direction == Direction.DEBIT && (t.template == Template.MOMO_BILL_PAYMENT || t.template == Template.MOMO_REQUEST_TO_PAY)
+        return if (company && routes.none { it.to.isBill } && !namesOnlyEkash(t.counterparty)) routes + Billers.UNSEEN else routes
     }
 
     /** MoMo has also written eKash payments as a bill paid to "eKash", which doesn't say who got the money. */
@@ -77,7 +101,7 @@ object PaymentMatch {
     private fun isAirtel(bank: String?): Boolean = bank?.startsWith("AIRTEL") == true
 
     private fun fits(message: Txn, payment: WaitingPayment): Boolean =
-        message.currency == "RWF" && payment.route in routesOf(message) && isAround(message.at, payment) && evidence(message, payment) >= 0
+        message.currency == "RWF" && payment.route in couldBe(message) && isAround(message.at, payment) && evidence(message, payment) >= 0
 
     private fun isAround(at: LocalDateTime, payment: WaitingPayment): Boolean =
         !at.isBefore(payment.startedAt.minus(EARLY)) && !at.isAfter(payment.startedAt.plus(LATE))
@@ -92,8 +116,9 @@ object PaymentMatch {
         val number = when (payment.route) {
             // The digits after a shop's name are most likely its code; other digits there prove nothing.
             PayRoute.MOMO_PAY -> message.counterparty?.let(ShopNames::codeIn)?.let { it == payment.digits }?.takeIf { it }
-            PayRoute.EKASH_ACCOUNT -> null
             PayRoute.MOMO_NUMBER, PayRoute.EKASH_NUMBER -> PhoneNumbers.matches(message.counterpartyPhone, payment.digits)
+            // No message says which account, meter or line it was.
+            else -> null
         }
         if (number != null) return if (number) 2 else -1
         return when (sameName(message.counterparty, payment.momoName)) {
@@ -103,11 +128,14 @@ object PaymentMatch {
         }
     }
 
-    /** By their number or code, or their whole name the way MoMo wrote it before. */
-    private fun showsPayee(message: Txn, payment: WaitingPayment): Boolean = when (evidence(message, payment)) {
-        2 -> true
-        1 -> MatchKeys.normalize(message.counterparty.orEmpty()) == MatchKeys.normalize(payment.momoName.orEmpty())
-        else -> false
+    /** By their number or code, or their whole name the way MoMo wrote it before. A bill is shown by its company's name. */
+    private fun showsPayee(message: Txn, payment: WaitingPayment): Boolean {
+        if (payment.route.to.isBill) return payment.route in routesOf(message)
+        return when (evidence(message, payment)) {
+            2 -> true
+            1 -> MatchKeys.normalize(message.counterparty.orEmpty()) == MatchKeys.normalize(payment.momoName.orEmpty())
+            else -> false
+        }
     }
 
     /**
@@ -124,4 +152,7 @@ object PaymentMatch {
 
     private val EITHER_EKASH = setOf(PayRoute.EKASH_NUMBER, PayRoute.EKASH_ACCOUNT)
     private val AMOUNT = Regex("""(\d[\d,]*)(?:\.0+)?\s*RWF""", RegexOption.IGNORE_CASE)
+
+    /** "to Airtime with token has failed", "for IREMBO Ltd with message: ... failed". */
+    private val COMPANY = Regex("""RWF (?:to|for) (.+?) with (?:token|message)""", RegexOption.IGNORE_CASE)
 }

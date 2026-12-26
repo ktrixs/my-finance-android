@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -40,6 +41,9 @@ import app.myfinance.ui.insights.InsightsScreen
 import app.myfinance.ui.loans.LoansScreen
 import app.myfinance.ui.motion.LastTouched
 import app.myfinance.ui.pay.PayScreen
+import app.myfinance.ui.pay.PayTabActions
+import app.myfinance.ui.pay.PayTabScreen
+import app.myfinance.ui.pay.TokensScreen
 import app.myfinance.ui.plan.PlanScreen
 import app.myfinance.ui.review.ReviewScreen
 import app.myfinance.ui.rules.RulesScreen
@@ -51,6 +55,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -70,7 +75,8 @@ object Routes {
     const val LOANS = "loans"
     const val PLAN = "plan"
     const val INDEPENDENCE = "independence?share={share}"
-    const val PAY = "pay/{kind}?tx={tx}&loan={loan}"
+    const val PAY = "pay/{kind}?tx={tx}&loan={loan}&to={to}"
+    const val TOKENS = "tokens"
 
     fun transaction(id: Long) = "tx/$id"
 
@@ -84,8 +90,8 @@ object Routes {
     /** Living off your savings, at the share you keep now or at [sharePercent]. */
     fun independence(sharePercent: Int? = null) = if (sharePercent == null) "independence" else "independence?share=$sharePercent"
 
-    /** Paying from MoMo, by [route]: to a number on MTN or Airtel, a shop or your bank. */
-    fun pay(route: PayRoute) = "pay/${route.name}"
+    /** Paying from MoMo, by [route]: to a number on MTN or Airtel, a shop, your bank or a bill. [to] is one the app knows, by number. */
+    fun pay(route: PayRoute, to: String? = null) = "pay/${route.name}" + if (to == null) "" else "?to=${Uri.encode(to)}"
 
     /** Paying whoever got the payment [txId], again. */
     fun payAgain(txId: Long) = "${pay(PayRoute.MOMO_NUMBER)}?tx=$txId"
@@ -119,7 +125,11 @@ fun MainNavigation(
     val screens = rememberScreens()
     // Hidden until it is known: an amount that should be hidden must not show for even one frame.
     val hide = viewModel.hideAmounts.collectAsStateWithLifecycle().value ?: true
-    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    // What is paid is paid from MoMo: without it there is no Pay.
+    val pays by remember(home) { home.state.map { it.loading || it.momoShown }.distinctUntilChanged() }.collectAsStateWithLifecycle(true)
+    val tabs = remember(pays) { if (pays) Tab.entries else Tab.entries - Tab.PAY }
+    var chosen by rememberSaveable { mutableStateOf(Tab.HOME) }
+    val tab = if (chosen in tabs) chosen else Tab.HOME
     val touched = remember { LastTouched() }
 
     // A tapped reminder can ask for a tab (the month in review opens Insights), and a shortcut for paying.
@@ -128,7 +138,7 @@ fun MainNavigation(
         val asked = opens ?: return@LaunchedEffect
         if (asked == Opens.INSIGHTS) {
             screens.closeAll()
-            tab = Tab.INSIGHTS
+            chosen = Tab.INSIGHTS
         }
         asked.pays?.let { route ->
             screens.closeAll()
@@ -138,7 +148,7 @@ fun MainNavigation(
     }
 
     CompositionLocalProvider(LocalHideAmounts provides hide) {
-        Shell(screens, tab, onTab = { tab = it }, madeTabs(tab, touched, home), touched, page = { page ->
+        Shell(screens, tab, onTab = { chosen = it }, madeTabs(tabs, tab, touched, home), touched, tabs, page = { page ->
             when (page) {
                 Tab.HOME -> HomeScreen(
                     HomeActions(
@@ -147,12 +157,12 @@ fun MainNavigation(
                         onOpenSettings = { screens.open(Routes.SETTINGS) },
                         onOpenTransaction = { screens.open(Routes.transaction(it)) },
                         onOpenCategory = { screens.open(Routes.category(it)) },
-                        onOpenInsights = { tab = Tab.INSIGHTS },
+                        onOpenInsights = { chosen = Tab.INSIGHTS },
                         onOpenActivity = { account ->
                             activity.showAllOf(account)
-                            tab = Tab.ACTIVITY
+                            chosen = Tab.ACTIVITY
                         },
-                        onOpenBudgets = { tab = Tab.BUDGETS },
+                        onOpenBudgets = { chosen = Tab.BUDGETS },
                         onOpenSort = { screens.open(Routes.SORT) },
                         onOpenLoans = { screens.open(Routes.LOANS) },
                         onOpenBinance = { screens.open(Routes.BINANCE) },
@@ -163,10 +173,17 @@ fun MainNavigation(
                     onOpenTransaction = { screens.open(Routes.transaction(it)) },
                     onAddBinance = { screens.open(Routes.BINANCE) },
                 )
+                Tab.PAY -> PayTabScreen(
+                    PayTabActions(
+                        onPay = { screens.open(Routes.pay(it)) },
+                        onPayAgain = { screens.open(Routes.pay(it.route, to = it.payee.digits)) },
+                        onOpenTokens = { screens.open(Routes.TOKENS) },
+                    ),
+                )
                 Tab.INSIGHTS -> InsightsScreen(
                     onOpenCategory = { key, month, currency -> screens.open(Routes.category(key, month, currency)) },
                     onOpenSort = { screens.open(Routes.SORT) },
-                    onOpenBudgets = { tab = Tab.BUDGETS },
+                    onOpenBudgets = { chosen = Tab.BUDGETS },
                     onOpenLoans = { screens.open(Routes.LOANS) },
                     onOpenIndependence = { screens.open(Routes.independence()) },
                 )
@@ -181,14 +198,15 @@ fun MainNavigation(
  * others are made one by one, so opening them later is only a matter of showing them.
  */
 @Composable
-private fun madeTabs(current: Tab, touched: LastTouched, home: HomeViewModel): Collection<Tab> {
+private fun madeTabs(tabs: List<Tab>, current: Tab, touched: LastTouched, home: HomeViewModel): Collection<Tab> {
     val made = remember { mutableStateListOf<Tab>() }
+    val there by rememberUpdatedState(tabs)
     LaunchedEffect(current) { if (current !in made) made += current }
     LaunchedEffect(Unit) {
         home.state.first { !it.loading }
         delay(HOME_FIRST_MS)
         Tab.entries.forEach { tab ->
-            if (tab in made) return@forEach
+            if (tab in made || tab !in there) return@forEach
             touched.quietFor(QUIET_MS)
             made += tab
             delay(BETWEEN_TABS_MS)
@@ -226,6 +244,11 @@ private fun OverTabs.mainScreens(screens: Screens, onPaid: () -> Unit) {
                 nullable = true
                 defaultValue = null
             },
+            navArgument("to") {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            },
         ),
     ) { onBack ->
         PayScreen(
@@ -235,6 +258,7 @@ private fun OverTabs.mainScreens(screens: Screens, onPaid: () -> Unit) {
             onPaid = onPaid,
         )
     }
+    screen(Routes.TOKENS) { onBack -> TokensScreen(onBack, onOpenTransaction = { screens.open(Routes.transaction(it)) }) }
     screen(
         Routes.CATEGORY,
         listOf(

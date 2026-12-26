@@ -91,7 +91,7 @@ private class TabsShowing {
 }
 
 /**
- * The app's frame: the tabs with their bar, and the screens that open over them. It knows how these move, not
+ * The app's frame: the [tabs] with their bar, and the screens that open over them. It knows how these move, not
  * what is on them. [made] are the tabs already put together.
  */
 @Composable
@@ -101,12 +101,13 @@ internal fun Shell(
     onTab: (Tab) -> Unit,
     made: Collection<Tab>,
     touched: LastTouched,
+    tabs: List<Tab> = Tab.entries,
     page: @Composable (Tab) -> Unit,
     over: OverTabs.() -> Unit,
 ) {
     val openings = remember(touched) { Openings(touched) }
-    val tabs = remember { TabsShowing() }
-    val covered = remember(tabs) { derivedStateOf { tabs.covered > 0f } }
+    val showing = remember { TabsShowing() }
+    val covered = remember(showing) { derivedStateOf { showing.covered > 0f } }
     val again = remember { MutableSharedFlow<Tab>(extraBufferCapacity = 1) }
     val focus = LocalFocusManager.current
     CompositionLocalProvider(LocalLastTouched provides touched, LocalTabAgain provides again) {
@@ -114,8 +115,8 @@ internal fun Shell(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .placedWhile { tabs.open != null }
-                    .stepsBack { tabs.covered }
+                    .placedWhile { showing.open != null }
+                    .stepsBack { showing.covered }
                     .background(MaterialTheme.colorScheme.background),
             ) {
                 CompositionLocalProvider(
@@ -133,6 +134,7 @@ internal fun Shell(
                         if (it == tab) again.tryEmit(it) else onTab(it)
                     },
                     modifier = Modifier.align(Alignment.BottomCenter),
+                    tabs = tabs,
                 )
             }
             // Back from another tab goes Home first. A screen over the tabs has its own back, which comes before this.
@@ -156,8 +158,8 @@ internal fun Shell(
                 composable(Screens.TABS) {
                     val open = howOpen(openings)
                     DisposableEffect(open) {
-                        tabs.open = open
-                        onDispose { if (tabs.open === open) tabs.open = null }
+                        showing.open = open
+                        onDispose { if (showing.open === open) showing.open = null }
                     }
                 }
                 OverTabs(this, screens, openings).over()

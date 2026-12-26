@@ -9,6 +9,7 @@ import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ingest.MessageIngestor
 import app.myfinance.parser.ParserEngine
 import app.myfinance.pay.PaymentsRepository
+import app.myfinance.ui.pay.PayBook
 import app.myfinance.widget.WidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,7 @@ class TestLedger(folder: File, context: Application = RuntimeEnvironment.getAppl
     ) { widgets }
     val ledger = LedgerRepository(db.wallets(), db.transactions(), ingestor, budgets)
     val binance = BinanceRepository(analytics, db.balanceChecks(), db.transactions(), ledger, settings, scope)
+    val payBook = PayBook(analytics, ledger, binance, payments, settings, scope)
     val widgets: WidgetUpdater by lazy { WidgetUpdater(context, ledger, analytics, binance, settings, scope) }
 
     /** What still reads or saves something ends first: nothing may ask for more once the database is closed. */

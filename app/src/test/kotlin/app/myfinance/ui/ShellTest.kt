@@ -11,13 +11,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -32,7 +37,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.myfinance.ui.motion.LastTouched
 import app.myfinance.ui.motion.Picture
@@ -66,52 +74,60 @@ class ShellTest {
     private val news = MutableStateFlow(100)
     private var tab by mutableStateOf(Tab.HOME)
     private var made by mutableStateOf(setOf(Tab.HOME))
+    private var tabs by mutableStateOf<List<Tab>>(Tab.entries)
+    private var textSize by mutableFloatStateOf(1f)
 
     @Before
     fun show() = compose.setContent {
         MyFinanceTheme {
             screens = rememberScreens()
-            Shell(
-                screens,
-                tab,
-                onTab = { tab = it },
-                made = made,
-                touched = touched,
-                page = { page ->
-                    val has by news.collectWhenSeen { it == 0 }
-                    LazyColumn(Modifier.fillMaxSize(), rememberTabListState(page)) {
-                        item { Text("${page.label} has $has") }
-                        item {
-                            Text(
-                                "${page.label} card",
-                                Modifier.fillMaxWidth().padding(20.dp).opensNext(24.dp).height(200.dp).clickable {
-                                    tapped += page
-                                    screens.open("first")
-                                },
-                            )
-                        }
-                        items(60) {
-                            Text("${page.label} line $it", Modifier.height(40.dp))
-                            DisposableEffect(Unit) {
-                                lines += page
-                                onDispose {}
-                            }
-                        }
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) { Frame() }
+        }
+    }
+
+    @Composable
+    private fun Frame() {
+        Shell(
+            screens,
+            tab,
+            onTab = { tab = it },
+            made = made,
+            touched = touched,
+            tabs = tabs,
+            page = { page ->
+                val has by news.collectWhenSeen { it == 0 }
+                LazyColumn(Modifier.fillMaxSize(), rememberTabListState(page)) {
+                    item { Text("${page.label} has $has") }
+                    item {
+                        Text(
+                            "${page.label} card",
+                            Modifier.fillMaxWidth().padding(20.dp).opensNext(24.dp).height(200.dp).clickable {
+                                tapped += page
+                                screens.open("first")
+                            },
+                        )
                     }
-                },
-            ) {
-                screen("first") { onBack ->
-                    Column(Modifier.fillMaxSize()) {
-                        Text("First screen")
-                        TextButton(onBack) { Text("Close the first") }
-                        TextButton({ screens.open("second") }) { Text("Open the second") }
+                    items(60) {
+                        Text("${page.label} line $it", Modifier.height(40.dp))
+                        DisposableEffect(Unit) {
+                            lines += page
+                            onDispose {}
+                        }
                     }
                 }
-                screen("second") { onBack ->
-                    Column(Modifier.fillMaxSize()) {
-                        Text("Second screen", Modifier.height(200.dp))
-                        TextButton(onBack) { Text("Close the second") }
-                    }
+            },
+        ) {
+            screen("first") { onBack ->
+                Column(Modifier.fillMaxSize()) {
+                    Text("First screen")
+                    TextButton(onBack) { Text("Close the first") }
+                    TextButton({ screens.open("second") }) { Text("Open the second") }
+                }
+            }
+            screen("second") { onBack ->
+                Column(Modifier.fillMaxSize()) {
+                    Text("Second screen", Modifier.height(200.dp))
+                    TextButton(onBack) { Text("Close the second") }
                 }
             }
         }
@@ -143,7 +159,7 @@ class ShellTest {
         compose.onNodeWithText("Insights card").assertIsDisplayed()
         compose.onNodeWithText("Home card").assertIsNotDisplayed()
         compose.onNode(hasText("Insights") and isTab).assertIsSelected()
-        // All four cards are in this very place; only the one you see takes the tap.
+        // Every tab's card is in this very place; only the one you see takes the tap.
         compose.onRoot().performTouchInput { down(Offset(centerX, 200f)); up() }
         compose.waitForIdle()
         assertEquals(listOf(Tab.INSIGHTS), tapped)
@@ -174,6 +190,34 @@ class ShellTest {
         repeat(2) { compose.mainClock.advanceTimeByFrame() }
         compose.waitForIdle()
         assertEquals(lines.count { it == Tab.HOME }, lines.count { it == Tab.INSIGHTS })
+    }
+
+    @Test
+    fun `every tab's name fits in the bar, in large text too`() {
+        for (size in listOf(1f, 1.3f, 2f)) {
+            textSize = size
+            compose.waitForIdle()
+            val names = Tab.entries.map { tab ->
+                val laidOut = mutableListOf<TextLayoutResult>()
+                compose.onNodeWithText(tab.label, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laidOut) }
+                laidOut.single()
+            }
+            for ((tab, name) in Tab.entries.zip(names)) {
+                assertTrue("${tab.label} at $size", name.multiParagraph.intrinsics.maxIntrinsicWidth <= name.size.width + 1)
+            }
+            assertEquals("all of one size", 1, names.map { it.layoutInput.style.fontSize }.toSet().size)
+        }
+    }
+
+    @Test
+    fun `a tab that isn't there leaves its room to the others`() {
+        fun wide() = compose.onNode(hasText("Budgets") and isTab).getBoundsInRoot().let { it.right - it.left }
+        val withPay = wide()
+        tabs = Tab.entries - Tab.PAY
+        compose.onNodeWithText("Pay").assertDoesNotExist()
+        assertEquals(5f / 4, wide() / withPay, 0.01f)
+        choose(Tab.BUDGETS)
+        compose.onNodeWithText("Budgets card").assertIsDisplayed()
     }
 
     @Test

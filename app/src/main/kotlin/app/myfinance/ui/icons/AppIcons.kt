@@ -2505,4 +2505,67 @@ object AppIcons {
             }
         }
     }
+
+    val ContentCopy: ImageVector by lazy {
+        materialIcon(name = "Rounded.ContentCopy") {
+            materialPath(pathFillType = EvenOdd) {
+                moveTo(15.0f, 20.0f)
+                horizontalLineTo(5.0f)
+                verticalLineTo(7.0f)
+                curveToRelative(0.0f, -0.55f, -0.45f, -1.0f, -1.0f, -1.0f)
+                curveTo(3.45f, 6.0f, 3.0f, 6.45f, 3.0f, 7.0f)
+                verticalLineToRelative(13.0f)
+                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                horizontalLineToRelative(10.0f)
+                curveToRelative(0.55f, 0.0f, 1.0f, -0.45f, 1.0f, -1.0f)
+                curveTo(16.0f, 20.45f, 15.55f, 20.0f, 15.0f, 20.0f)
+                close()
+                moveTo(20.0f, 16.0f)
+                verticalLineTo(4.0f)
+                curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                horizontalLineTo(9.0f)
+                curveTo(7.9f, 2.0f, 7.0f, 2.9f, 7.0f, 4.0f)
+                verticalLineToRelative(12.0f)
+                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                horizontalLineToRelative(9.0f)
+                curveTo(19.1f, 18.0f, 20.0f, 17.1f, 20.0f, 16.0f)
+                close()
+                moveTo(18.0f, 16.0f)
+                horizontalLineTo(9.0f)
+                verticalLineTo(4.0f)
+                horizontalLineToRelative(9.0f)
+                verticalLineTo(16.0f)
+                close()
+            }
+        }
+    }
+
+    val Share: ImageVector by lazy {
+        materialIcon(name = "Rounded.Share") {
+            materialPath(pathFillType = EvenOdd) {
+                moveTo(18.0f, 16.08f)
+                curveToRelative(-0.76f, 0.0f, -1.44f, 0.3f, -1.96f, 0.77f)
+                lineTo(8.91f, 12.7f)
+                curveToRelative(0.05f, -0.23f, 0.09f, -0.46f, 0.09f, -0.7f)
+                reflectiveCurveToRelative(-0.04f, -0.47f, -0.09f, -0.7f)
+                lineToRelative(7.05f, -4.11f)
+                curveToRelative(0.54f, 0.5f, 1.25f, 0.81f, 2.04f, 0.81f)
+                curveToRelative(1.66f, 0.0f, 3.0f, -1.34f, 3.0f, -3.0f)
+                reflectiveCurveToRelative(-1.34f, -3.0f, -3.0f, -3.0f)
+                reflectiveCurveToRelative(-3.0f, 1.34f, -3.0f, 3.0f)
+                curveToRelative(0.0f, 0.24f, 0.04f, 0.47f, 0.09f, 0.7f)
+                lineTo(8.04f, 9.81f)
+                curveTo(7.5f, 9.31f, 6.79f, 9.0f, 6.0f, 9.0f)
+                curveToRelative(-1.66f, 0.0f, -3.0f, 1.34f, -3.0f, 3.0f)
+                reflectiveCurveToRelative(1.34f, 3.0f, 3.0f, 3.0f)
+                curveToRelative(0.79f, 0.0f, 1.5f, -0.31f, 2.04f, -0.81f)
+                lineToRelative(7.12f, 4.16f)
+                curveToRelative(-0.05f, 0.21f, -0.08f, 0.43f, -0.08f, 0.65f)
+                curveToRelative(0.0f, 1.61f, 1.31f, 2.92f, 2.92f, 2.92f)
+                reflectiveCurveToRelative(2.92f, -1.31f, 2.92f, -2.92f)
+                reflectiveCurveToRelative(-1.31f, -2.92f, -2.92f, -2.92f)
+                close()
+            }
+        }
+    }
 }

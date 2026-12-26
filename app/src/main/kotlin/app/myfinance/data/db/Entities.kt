@@ -117,12 +117,12 @@ data class BalanceCheckEntity(
     @ColumnInfo(name = "created_at") val createdAt: Long,
 )
 
-/** Someone you paid from the app, or your own account at a bank: where the money goes, and what you call it. */
+/** Someone you paid from the app, your own account at a bank, or your number for a bill: where the money goes, and what you call it. */
 @Entity(tableName = "payees", indices = [Index(value = ["kind", "digits"], unique = true)])
 data class PayeeEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val kind: PayeeKind,
-    /** The phone number, shop's code or account number. */
+    /** The phone number, shop's code, account number or meter. */
     val digits: String,
     /** The name you gave it; null leaves it to MoMo's. */
     val name: String? = null,

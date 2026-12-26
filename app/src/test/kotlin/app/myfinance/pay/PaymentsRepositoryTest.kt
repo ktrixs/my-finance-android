@@ -28,6 +28,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -135,6 +136,70 @@ class PaymentsRepositoryTest {
         assertEquals(listOf("Sandrine Uwera", "0730000001", Network.AIRTEL), listOf(offered.name, offered.digits, offered.network))
     }
 
+    private fun bill(amount: Long, company: String, token: String = "", message: String = "- -. ") =
+        "*162*TxId:29081636205*S*Your payment of $amount RWF to $company with token $token and ET Id: 8813 was completed at 2026-12-21 18:31:02. " +
+            "Fee 0 RWF. Balance: 900 RWF . Message: $message*EN#"
+
+    @Test
+    fun `a meter is remembered from the start, and its electricity says whose it is`() = runBlocking {
+        val home = KnownPayee(PayeeKind.METER, "12345678901", given = "Home")
+        val id = payments.start(NewPayment(PayRoute.ELECTRICITY, home, 5_000), started)
+        val saved = payments.saved.first().single()
+        assertEquals("before anything is paid", listOf(PayeeKind.METER, "12345678901", "Home", null), listOf(saved.kind, saved.digits, saved.name, saved.lastUsedAt))
+
+        receive(bill(5_000, "MTN Cash Power", "12345-67890-11111-22222", "- Electricity units: 27.9kwH."))
+        assertEquals(PaymentStatus.PAID, status(id))
+        val row = row()
+        assertEquals(Categories.UTILITIES, row.categorized.category)
+        assertEquals("Electricity units: 27.9kwH, meter 12345678901", row.entity.description)
+        assertEquals("12345678901", PowerToken.of(row.entity.token, row.entity.description)?.meter)
+
+        val used = KnownPayees.yours(PayeeKind.METER, payments.saved.first()).single()
+        assertEquals("the company's name is no name for a meter", listOf("Home", null), listOf(used.name, used.momoName))
+        assertNotNull(used.lastAt)
+        payments.start(NewPayment(PayRoute.ELECTRICITY, KnownPayee(PayeeKind.METER, "12345678901", given = "My house"), 5_000), started.plusHours(3))
+        assertEquals("called something else since", "My house", payments.saved.first().single().name)
+    }
+
+    @Test
+    fun `airtime for someone else has their number, your own keeps nothing`() = runBlocking {
+        payments.start(NewPayment(PayRoute.AIRTIME, KnownPayee(PayeeKind.LINE, "0780000001", given = "My sister"), 1_000), started)
+        receive(bill(1_000, "Airtime"))
+        val row = row()
+        assertEquals("250780000001" to Categories.AIRTIME_DATA, row.entity.counterpartyPhone to row.categorized.category)
+        assertEquals(listOf(PayeeKind.LINE, "0780000001", "My sister", null), payments.saved.first().single().let { listOf(it.kind, it.digits, it.name, it.momoName) })
+        assertEquals("nobody you sent money to", emptyList<KnownPayee>(), KnownPayees.people(analytics.snapshot().categorized, payments.saved.first()))
+
+        val own = payments.start(NewPayment(PayRoute.AIRTIME, KnownPayee(PayeeKind.LINE, OWN_LINE), 500), started.plusMinutes(20))
+        receive(bill(500, "Airtime").replace("29081636205", "29081636206").replace("18:31:02", "18:51:02"), started.plusMinutes(21))
+        assertEquals(PaymentStatus.PAID, status(own))
+        assertEquals("still only my sister's", 1, payments.saved.first().size)
+    }
+
+    @Test
+    fun `a bill that MTN says the amount of is known by its company`() = runBlocking {
+        val id = payments.start(NewPayment(PayRoute.IREMBO, KnownPayee(PayeeKind.IREMBO, "880000000001"), AMOUNT_AT_MTN), started)
+        receive(
+            "*164*S*Y'ello, A transaction of 1500 RWF by IREMBO Ltd was completed at 2026-12-21 18:31:02. " +
+                "Balance:900 RWF. Fee 0 RWF. FT Id: 29081636207. ET Id: 880000000001.*EN#",
+        )
+        assertEquals(PaymentStatus.PAID, status(id))
+        val row = row()
+        assertEquals(1_500L to Categories.TAXES_GOV, row.entity.amountMinor to row.categorized.category)
+        assertEquals("Bill 880000000001", row.entity.description)
+        assertEquals("another bill the next time", emptyList<SavedPayee>(), payments.saved.first())
+    }
+
+    @Test
+    fun `a company the app has never read about is still the bill just paid`() = runBlocking {
+        val card = KnownPayee(PayeeKind.TV, "20000000001")
+        val id = payments.start(NewPayment(PayRoute.TV, card, AMOUNT_AT_MTN), started)
+        receive(bill(12_000, "LAKESIDE DECODERS Ltd"))
+        assertEquals(PaymentStatus.PAID, status(id))
+        assertEquals("Card 20000000001", row().entity.description)
+        assertEquals("the card is there the next time", "20000000001", KnownPayees.yours(PayeeKind.TV, payments.saved.first()).single().digits)
+    }
+
     @Test
     fun `an eKash payment MoMo calls a bill gets the name it lacks`() = runBlocking {
         val sandrine = KnownPayee(PayeeKind.NUMBER, "0780000002", momoName = "SANDRINE UWERA", network = Network.AIRTEL)
@@ -151,8 +216,8 @@ class PaymentsRepositoryTest {
 
     @Test
     fun `money to your own bank account is a transfer, even when the app doesn't know your name`() = runBlocking {
-        payments.saveAccount("12345678002", "I&M Bank")
-        val mine = KnownPayees.accounts(payments.saved.first()).single()
+        payments.saveYours(PayeeKind.BANK, "12345678002", "I&M Bank")
+        val mine = KnownPayees.yours(PayeeKind.BANK, payments.saved.first()).single()
         val id = payments.start(NewPayment(PayRoute.EKASH_ACCOUNT, mine, 50_000), started)
         receive(eKash(50_000, "JEAN MUGISHA", "IMBANK"))
         assertEquals(PaymentStatus.PAID, status(id))
@@ -168,8 +233,8 @@ class PaymentsRepositoryTest {
 
     @Test
     fun `your own account at another bank reads as yours too`() = runBlocking {
-        payments.saveAccount("99990000111122", "Savings account")
-        val mine = KnownPayees.accounts(payments.saved.first()).single()
+        payments.saveYours(PayeeKind.BANK, "99990000111122", "Savings account")
+        val mine = KnownPayees.yours(PayeeKind.BANK, payments.saved.first()).single()
         payments.start(NewPayment(PayRoute.EKASH_ACCOUNT, mine, 50_000), started)
         receive(eKash(50_000, "JEAN MUGISHA", "BANK OF KIGALI"))
         val row = row()
