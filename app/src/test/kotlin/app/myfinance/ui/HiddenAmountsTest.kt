@@ -54,6 +54,9 @@ import app.myfinance.ui.insights.InsightsContent
 import app.myfinance.ui.insights.InsightsStateBuilder
 import app.myfinance.ui.loans.LoansContent
 import app.myfinance.ui.loans.LoansStateBuilder
+import app.myfinance.ui.pay.PayTab
+import app.myfinance.ui.pay.PayTabContent
+import app.myfinance.ui.pay.TokensContent
 import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanContent
 import app.myfinance.ui.plan.PlanStateBuilder
@@ -177,6 +180,12 @@ class HiddenAmountsTest {
 
     @Test
     fun independence() = check { IndependenceContent(IndependenceStateBuilder.build(inputs(), null, null, data.today)) }
+
+    @Test
+    fun payTab() = check { PayTabContent(PayTab.build(data.payData(), data.payAt), today = data.today, zone = data.offset) }
+
+    @Test
+    fun tokens() = check { TokensContent(PayTab.tokens(data.payData()), today = data.today) }
 
     private fun inputs() = IndependenceInputs.from(
         data.binanceLedger, data.summaries, data.binanceState, IndependenceSettings(salaryMinor = 865_000, planPercent = 20), data.today,

@@ -603,6 +603,9 @@ object SampleData {
         SavedPayee(8, PayeeKind.LINE, "0780000001", name = "Aline", lastUsedAt = today.minusDays(6).atTime(10, 30)),
     )
 
+    /** The moment the pages for paying are looked at. */
+    val payAt: Long = today.atTime(18, 30).toInstant(offset).toEpochMilli()
+
     /** What the Pay screen works with. */
     fun payData(saved: List<SavedPayee> = payees, waiting: List<StartedPaymentEntity> = emptyList(), ledger: Ledger = binanceLedger) =
         PayData(summaries, ledger, rules, settings, saved, waiting, PlanSettings(salaryMinor = 865_000, savePercent = 20))

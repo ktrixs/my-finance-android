@@ -3,8 +3,6 @@ package app.myfinance.ui.home
 import android.content.pm.PackageManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -42,13 +39,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -93,11 +87,10 @@ import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.components.roughMoneyText
 import app.myfinance.ui.components.walletIcon
 import app.myfinance.ui.icons.AppIcons
-import app.myfinance.ui.motion.Sinks
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.motion.lightsUp
-import app.myfinance.ui.motion.opensNext
+import app.myfinance.ui.pay.PayButtons
 import app.myfinance.ui.plan.MaybePaid
 import app.myfinance.ui.plan.MaybePaidCard
 import app.myfinance.ui.rememberTabListState
@@ -234,11 +227,13 @@ fun HomeContent(
                     }
                 })
             }
-            // What is about MoMo goes with its card and with the one for everything, and stays put between the two.
-            val aboutMomo = Under(this, "momo", deck) { page -> page == 0 || state.accounts.getOrNull(page - 1)?.card?.type == Wallet.MOMO }
-            if (state.momoShown && aboutMomo.shownFor(front)) {
-                aboutMomo.item("pay") { PayButtons(actions.onPay, it.padding(horizontal = ScreenPadding).padding(top = 4.dp, bottom = 4.dp)) }
+            val isMomo = { page: Int -> state.accounts.getOrNull(page - 1)?.card?.type == Wallet.MOMO }
+            val fromMomo = Under(this, "from momo", deck, isMomo)
+            if (fromMomo.shownFor(front)) {
+                fromMomo.item("pay") { PayButtons(state.payBank, actions.onPay, it.padding(horizontal = ScreenPadding).padding(top = 4.dp, bottom = 4.dp)) }
             }
+            // This goes with MoMo's card and with the one for everything, and stays put between the two.
+            val aboutMomo = Under(this, "momo", deck) { page -> page == 0 || isMomo(page) }
             if (momoAlertsOff && aboutMomo.shownFor(front)) {
                 aboutMomo.block("off") {
                     NoticeCard(
@@ -503,36 +498,6 @@ private fun rememberNewcomers(account: Wallet?, rows: List<TxItem>): Set<Long> {
         val now = rows.mapTo(HashSet()) { it.id }
         val before = known.put(account, now)
         if (before.isNullOrEmpty()) emptySet() else now - before
-    }
-}
-
-/** Paying from MoMo, one tap from the balance it comes out of. */
-@Composable
-private fun PayButtons(onPay: (PayRoute) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().arrives()) {
-        PayButton("To MTN", AppIcons.Send, Hue.YELLOW, Modifier.weight(1f)) { onPay(PayRoute.MOMO_NUMBER) }
-        PayButton("To Airtel", AppIcons.Send, Hue.RED, Modifier.weight(1f)) { onPay(PayRoute.EKASH_NUMBER) }
-        PayButton("To a shop", AppIcons.Storefront, Hue.GREEN, Modifier.weight(1f)) { onPay(PayRoute.MOMO_PAY) }
-        PayButton("To my bank", AppIcons.AccountBalance, Hue.BLUE, Modifier.weight(1f)) { onPay(PayRoute.EKASH_ACCOUNT) }
-    }
-}
-
-@Composable
-private fun PayButton(label: String, icon: ImageVector, hue: Hue, modifier: Modifier, onClick: () -> Unit) {
-    val press = remember { MutableInteractionSource() }
-    Column(
-        modifier.clickable(press, indication = null, role = Role.Button, onClick = onClick).indication(press, Sinks).padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        HueAvatar(icon, hue, Modifier.opensNext(28.dp), size = 56.dp)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            autoSize = TextAutoSize.StepBased(7.sp, MaterialTheme.typography.labelLarge.fontSize, 0.5.sp),
-            modifier = Modifier.padding(horizontal = 2.dp),
-        )
     }
 }
 

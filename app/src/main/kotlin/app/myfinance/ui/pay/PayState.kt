@@ -379,9 +379,12 @@ object PayUi {
         return form.copy(picked = payee, categoryKey = t.categoryOverride, loanWith = t.loanWith)
     }
 
-    /** Filled in to pay the one the app knows by [digits], by [route]. How much is yours to say. */
-    fun to(digits: String, route: PayRoute, data: PayData): PayForm =
-        PayForm(route.to, network = route.network).withPayee(data.known(route.to).firstOrNull { it.digits == digits } ?: KnownPayee(route.to, digits))
+    /**
+     * Filled in to pay the one the app knows by [digits], by [route]. How much is yours to say. Null for a number that
+     * is new to it: no one but you may fill in a stranger's.
+     */
+    fun to(digits: String, route: PayRoute, data: PayData): PayForm? =
+        data.known(route.to).firstOrNull { it.digits == digits }?.let { PayForm(route.to, network = route.network).withPayee(it) }
 
     /** Filled in to pay back all that is owed to [account]'s person. */
     fun payBack(account: LoanAccount, data: PayData): PayForm {

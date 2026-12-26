@@ -1,6 +1,7 @@
 package app.myfinance.ui.pay
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -36,6 +37,7 @@ import app.myfinance.pay.PowerToken
 import app.myfinance.pay.SavedPayee
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.HueAvatar
+import app.myfinance.ui.components.rememberFitting
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.Sharing
 import app.myfinance.ui.theme.TabularNumbers
@@ -70,15 +72,23 @@ data class TokenUi(
 
 /** An electricity token, large enough to read at the meter, to copy, and to send to whoever stands there. */
 @Composable
-fun TokenCard(token: TokenUi, modifier: Modifier = Modifier) {
-    AppCard(modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 14.dp)) {
+fun TokenCard(
+    token: TokenUi,
+    modifier: Modifier = Modifier,
+    title: String = "Electricity token",
+    about: String? = token.about,
+    onClick: (() -> Unit)? = null,
+    trailing: @Composable () -> Unit = {},
+) {
+    AppCard(modifier.fillMaxWidth(), onClick, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             HueAvatar(AppIcons.Bolt, Hue.YELLOW)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text("Electricity token", style = MaterialTheme.typography.titleSmall)
-                token.about?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                about?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
+            trailing()
         }
         Spacer(Modifier.height(12.dp))
         TokenDigits(token)
@@ -87,9 +97,15 @@ fun TokenCard(token: TokenUi, modifier: Modifier = Modifier) {
     }
 }
 
+/** The digits as large as they fit, on one line. With large text that would make them small: then they take two, broken between two groups. */
 @Composable
-internal fun TokenDigits(token: TokenUi, modifier: Modifier = Modifier) = SelectionContainer(modifier) {
-    Text(token.digits, style = MaterialTheme.typography.titleLarge.merge(TabularNumbers))
+internal fun TokenDigits(token: TokenUi, modifier: Modifier = Modifier) = BoxWithConstraints(modifier) {
+    val style = MaterialTheme.typography.titleLarge.merge(TabularNumbers)
+    val onOne = rememberFitting(listOf(token.digits), style, maxWidth)
+    val halves = remember(token.digits) { PowerToken.halves(token.digits) }
+    val onTwo = rememberFitting(halves, style, maxWidth)
+    val whole = onOne.fontSize.value >= style.fontSize.value * HARDLY_SMALLER
+    SelectionContainer { Text(if (whole) token.digits else halves.joinToString("\n"), style = if (whole) onOne else onTwo) }
 }
 
 /** The two ways to take a token along. */
@@ -123,6 +139,9 @@ private fun ActionButton(text: String, icon: ImageVector, onClick: () -> Unit) {
         Text(text)
     }
 }
+
+/** Digits this much smaller than they could be are still as good to read. */
+private const val HARDLY_SMALLER = 0.85f
 
 /** How long the button says that it copied. */
 private const val COPIED_MS = 2_000L

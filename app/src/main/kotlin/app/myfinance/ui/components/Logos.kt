@@ -52,14 +52,20 @@ enum class Company(@param:DrawableRes internal val logo: Int, internal val groun
     }
 }
 
-/** A company's logo on its own colour, with corners like an app's icon. What it stands for is written beside it, so it isn't read out. */
+/** How round the corners of a logo's tile are, in percent of its size, like an app's icon. */
+private const val CORNER = 28
+val LogoShape = RoundedCornerShape(percent = CORNER)
+
+/** The same, for a tile of [size]. */
+fun logoCorner(size: Dp): Dp = size * (CORNER / 100f)
+
+/** A company's logo on its own colour. What it stands for is written beside it, so it isn't read out. */
 @Composable
 fun LogoTile(company: Company, modifier: Modifier = Modifier, size: Dp = 40.dp) {
-    val shape = RoundedCornerShape(percent = 28)
-    Box(modifier.size(size).clip(shape).background(company.ground), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).clip(LogoShape).background(company.ground), contentAlignment = Alignment.Center) {
         Image(painterResource(company.logo), contentDescription = null, modifier = Modifier.size(size * company.share))
         // Over the logo, so that a tile of the card's own colour still has an edge.
-        Box(Modifier.fillMaxSize().border(1.dp, company.rim, shape))
+        Box(Modifier.fillMaxSize().border(1.dp, company.rim, LogoShape))
     }
 }
 

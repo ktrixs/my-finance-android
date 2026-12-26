@@ -99,6 +99,9 @@ data class KnownPayee(
     /** Tells payees apart in a list. */
     val key: String get() = "$kind:" + (digits ?: momoName)
 
+    /** Paid from the app, or often: more than, say, one moto ride. */
+    val isRegular: Boolean get() = savedId != null || times >= REGULAR
+
     private fun display(momoName: String): String = Names.display(if (kind == PayeeKind.SHOP) ShopNames.withoutCode(momoName) else momoName)
 
     private fun unnamed(): String = when {
@@ -108,6 +111,10 @@ data class KnownPayee(
         kind == PayeeKind.SHOP -> "Shop $digits"
         kind == PayeeKind.BANK -> "Account ${BankAccounts.masked(digits)}"
         else -> digits
+    }
+
+    private companion object {
+        const val REGULAR = 2
     }
 }
 
@@ -123,8 +130,6 @@ object ShopNames {
 
 /** The people and shops to offer when paying: those you paid before, the regular ones first. */
 object KnownPayees {
-    /** Paying someone this often makes them a regular rather than, say, one moto ride. */
-    private const val REGULAR = 2
     private const val AMOUNTS = 2
 
     /** People you sent money to by MoMo, or to an Airtel number by eKash. */
@@ -216,7 +221,7 @@ object KnownPayees {
         }
         return (byDigits.values + unnumbered.values).map { payee(kind, it, digitsIn) }.sortedWith(
             // Of the regular ones, those with nothing left to type first.
-            compareByDescending<KnownPayee> { it.savedId != null || it.times >= REGULAR }.thenByDescending { it.digits != null }.thenByDescending { it.lastAt },
+            compareByDescending<KnownPayee> { it.isRegular }.thenByDescending { it.digits != null }.thenByDescending { it.lastAt },
         )
     }
 

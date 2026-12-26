@@ -27,9 +27,12 @@ import app.myfinance.insights.SafeToSpend
 import app.myfinance.insights.SetAside
 import app.myfinance.insights.wholePercents
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.KnownPayee
 import app.myfinance.ui.Format
+import app.myfinance.ui.components.Company
 import app.myfinance.ui.components.TxItem
 import app.myfinance.ui.components.toItem
+import app.myfinance.ui.pay.PayTab
 import app.myfinance.ui.plan.MaybePaid
 import java.time.Instant
 import java.time.LocalDate
@@ -172,6 +175,8 @@ data class HomeUiState(
     val loans: LoansCardUi? = null,
     val reviewCount: Int = 0,
     val momoShown: Boolean = false,
+    /** Whose logo stands for your own bank where you pay; null when the app has none for it. */
+    val payBank: Company? = null,
     val binanceShown: Boolean = false,
     val hasTransactions: Boolean = false,
     /** This month in RWF. */
@@ -208,6 +213,8 @@ object HomeStateBuilder {
         bank: BankLink,
         binance: BinanceState? = null,
         plan: PlanSettings = PlanSettings(),
+        /** Your own accounts that you pay to from MoMo, the one you used last first. */
+        payAccounts: List<KnownPayee> = emptyList(),
     ): HomeUiState {
         val overdraft = ledger.overdraft
         val loans = ledger.loans
@@ -265,6 +272,7 @@ object HomeStateBuilder {
             loans = loansCard,
             reviewCount = reviewCount,
             momoShown = summaries.any { it.wallet.type == Wallet.MOMO },
+            payBank = PayTab.bank(payAccounts, summaries),
             binanceShown = summaries.any { it.wallet.type == Wallet.BINANCE },
             hasTransactions = ledger.rows.isNotEmpty(),
             summary = summary,

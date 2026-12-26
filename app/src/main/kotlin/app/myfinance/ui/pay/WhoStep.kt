@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.myfinance.insights.Hue
 import app.myfinance.pay.BankAccounts
@@ -60,6 +61,7 @@ import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.CardGap
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.Initials
+import app.myfinance.ui.components.LogoTile
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SectionHeader
 import app.myfinance.ui.components.SlidingChoice
@@ -328,16 +330,18 @@ internal fun PayeeName(payee: KnownPayee, about: String, modifier: Modifier = Mo
 
 /** Always the same colour for the same payee, to find them faster. It says nothing else. */
 @Composable
-internal fun PayeeAvatar(payee: KnownPayee, modifier: Modifier = Modifier) {
+internal fun PayeeAvatar(payee: KnownPayee, modifier: Modifier = Modifier, size: Dp = 40.dp) {
     val hue = AVATAR_HUES[(payee.key.hashCode() % AVATAR_HUES.size).absoluteValue]
     // Someone else's line is a person; everything else a bill is for looks like that bill.
     val bill = Bills.of(payee.kind)?.takeIf { payee.kind != PayeeKind.LINE || payee.digits == OWN_LINE }
+    val bank = logoOf(payee)
     when {
-        bill != null -> HueAvatar(bill.icon, bill.hue, modifier)
-        payee.kind == PayeeKind.BANK -> HueAvatar(AppIcons.AccountBalance, Hue.BLUE, modifier)
-        payee.kind == PayeeKind.SHOP -> HueAvatar(AppIcons.Storefront, hue, modifier)
-        payee.given == null && payee.momoName == null -> HueAvatar(AppIcons.Person, Hue.GRAY, modifier)
-        else -> Initials(payee.name, hue, modifier)
+        bill != null -> HueAvatar(bill.icon, bill.hue, modifier, size)
+        bank != null -> LogoTile(bank, modifier, size)
+        payee.kind == PayeeKind.BANK -> HueAvatar(AppIcons.AccountBalance, Hue.BLUE, modifier, size)
+        payee.kind == PayeeKind.SHOP -> HueAvatar(AppIcons.Storefront, hue, modifier, size)
+        payee.given == null && payee.momoName == null -> HueAvatar(AppIcons.Person, Hue.GRAY, modifier, size)
+        else -> Initials(payee.name, hue, modifier, size)
     }
 }
 

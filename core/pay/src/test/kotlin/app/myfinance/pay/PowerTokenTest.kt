@@ -24,4 +24,11 @@ class PowerTokenTest {
     fun `is there only when the message brought digits`() {
         for (token in listOf(null, "", "-", "and", "1234")) assertNull(PowerToken.of(token, "Electricity units: 27.9kwH"), "$token")
     }
+
+    @Test
+    fun `breaks between two groups where it needs two lines`() {
+        assertEquals(listOf("12345-67890-", "11111-22222"), PowerToken.halves(digits))
+        assertEquals(listOf("1234 5678 ", "9012 3456 7890"), PowerToken.halves("1234 5678 9012 3456 7890"))
+        assertEquals(listOf("1234567890", "1111122222"), PowerToken.halves("12345678901111122222"))
+    }
 }

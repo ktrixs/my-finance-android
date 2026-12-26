@@ -278,11 +278,11 @@ class BillsTest {
     @Test
     fun `opens for the one you tapped, by number`() {
         val data = data(saved = listOf(home, shop, aline))
-        fun to(digits: String, route: PayRoute) = build(PayUi.to(digits, route, data), data).let { it.step to it.payee?.name }
-        assertEquals(PayStep.HOW_MUCH to "Shop 052341", to("052341", PayRoute.MOMO_PAY))
-        assertEquals(PayStep.HOW_MUCH to "My sister", to("0780000001", PayRoute.MOMO_NUMBER))
+        fun to(digits: String, route: PayRoute) = PayUi.to(digits, route, data)?.let { build(it, data) }?.let { it.step to it.payee?.name }
         assertEquals(PayStep.HOW_MUCH to "12345678902", to("12345678902", PayRoute.ELECTRICITY))
         assertEquals(PayStep.HOW_MUCH to "My sister", to("0780000001", PayRoute.AIRTIME))
+        assertNull("a number that is new to the app is yours to type", to("0730000009", PayRoute.EKASH_NUMBER))
+        assertNull(to("052341", PayRoute.MOMO_PAY))
     }
 
     @Test

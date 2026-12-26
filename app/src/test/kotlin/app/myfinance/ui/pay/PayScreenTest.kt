@@ -140,7 +140,7 @@ class PayScreenTest {
     private fun show(vararg arguments: Pair<String, Any?>) {
         val first = viewModel == null
         viewModel = PayViewModel(
-            SavedStateHandle(mapOf(*arguments)), analytics, app.ledger, app.binance, app.payments, settings, phone, sms,
+            SavedStateHandle(mapOf(*arguments)), app.payBook, analytics, app.payments, settings, phone, sms,
         ).also { reading += it.viewModelScope.coroutineContext.job }
         if (first) {
             compose.setContent {
@@ -675,6 +675,27 @@ class PayScreenTest {
         tap("Pay 7,500 RWF")
         waitFor("Finish in MTN's window")
         assertEquals("*182*1*1*0780000001*7500#", phone.codes.single())
+    }
+
+    @Test
+    fun `opens for someone tapped on the Pay tab with only the amount left to type`() {
+        knowsTheWay()
+        receive { "*165*S*7500 RWF transferred to ALINE UWASE (250780000001) at $it .Fee: 100RWF. Balance: 90000RWF.Dial *182*1*3# and send money abroad *EN#" }
+        show("kind" to "MOMO_NUMBER", "to" to "0780000001")
+        waitFor("How much?")
+        compose.onNodeWithText("Aline Uwase").assertIsDisplayed()
+        typeAmount("5000")
+        tap("Pay 5,000 RWF")
+        waitFor("Finish in MTN's window")
+        assertEquals("*182*1*1*0780000001*5000#", phone.codes.single())
+    }
+
+    @Test
+    fun `fills in no number that is new to the app, whoever asks for it`() {
+        receive { "*165*S*7500 RWF transferred to ALINE UWASE (250780000001) at $it .Fee: 100RWF. Balance: 90000RWF.Dial *182*1*3# and send money abroad *EN#" }
+        show("kind" to "MOMO_NUMBER", "to" to "0790000009")
+        waitFor("Aline Uwase")
+        assertEquals("nowhere on the page", emptyList<Any>(), compose.onAllNodes(hasText("0790 000 009", substring = true) or hasText("0790000009", substring = true)).fetchSemanticsNodes())
     }
 
     private fun billPaid(amount: Int, company: String, token: String = "", message: String = "- -. ") = receive {

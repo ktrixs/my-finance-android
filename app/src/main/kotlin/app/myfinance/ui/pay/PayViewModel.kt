@@ -8,8 +8,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
-import app.myfinance.data.BinanceRepository
-import app.myfinance.data.LedgerRepository
 import app.myfinance.data.db.PaymentStatus
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.pay.BankAccounts
@@ -27,7 +25,6 @@ import app.myfinance.pay.PhoneNumbers
 import app.myfinance.pay.Sim
 import app.myfinance.pay.SimCard
 import app.myfinance.sms.SmsFeature
-import app.myfinance.ui.home.PlanSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -43,6 +40,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,9 +53,8 @@ import javax.inject.Inject
 @HiltViewModel
 class PayViewModel @Inject constructor(
     private val savedState: SavedStateHandle,
-    private val analytics: AnalyticsRepository,
-    ledger: LedgerRepository,
-    binance: BinanceRepository,
+    book: PayBook,
+    analytics: AnalyticsRepository,
     private val payments: PaymentsRepository,
     private val settings: SettingsRepository,
     private val opener: CodeOpener,
@@ -82,17 +79,7 @@ class PayViewModel @Inject constructor(
     /** On its way to MTN's window: a second tap must not start a second payment. */
     private var opening = false
 
-    private val data: StateFlow<PayData?> = combine(
-        combine(analytics.ledger.filterNotNull(), ledger.walletSummaries, ::Pair),
-        analytics.rules,
-        combine(payments.saved, payments.waiting, ::Pair),
-        settings.settings,
-        binance.state,
-    ) { (book, summaries), rules, (saved, waiting), s, onBinance ->
-        PayData(summaries, book, rules, s.categorizerSettings(), saved, waiting, PlanSettings.of(s), onBinance, s::codeWay)
-    }
-        .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    private val data: StateFlow<PayData?> = book.data
 
     /** Which SIM card your MoMo is on, as far as the app can tell; null until it has looked. */
     private val sims = MutableStateFlow<MomoSim?>(null)
@@ -135,14 +122,15 @@ class PayViewModel @Inject constructor(
         if (again != null || loan != null || to != null) {
             val empty = form
             viewModelScope.launch {
-                val known = data.filterNotNull().first()
-                val filled = when {
-                    again != null -> known.ledger.rows.firstOrNull { it.id == again }?.let { PayUi.again(it, known) }
-                    loan != null -> known.ledger.loans.accounts.firstOrNull { it.key == loan && it.currency == "RWF" }?.let { PayUi.payBack(it, known) }
-                    to != null -> PayUi.to(to, routeAsked(), known)
-                    else -> null
-                }
-                if (filled != null && form == empty) form = filled
+                // The first that is there can be from before what this page was opened for.
+                val filled = data.filterNotNull().mapNotNull { known ->
+                    when {
+                        again != null -> known.ledger.rows.firstOrNull { it.id == again }?.let { PayUi.again(it, known) }
+                        loan != null -> known.ledger.loans.accounts.firstOrNull { it.key == loan && it.currency == "RWF" }?.let { PayUi.payBack(it, known) }
+                        else -> PayUi.to(to!!, routeAsked(), known)
+                    }
+                }.first()
+                if (form == empty) form = filled
             }
         }
     }

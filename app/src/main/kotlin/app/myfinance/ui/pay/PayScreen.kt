@@ -256,6 +256,13 @@ fun PayScreen(
     }
 }
 
+/** What there is to pay from, as MoMo's last message had it: "MoMo had 602,300 RWF, today 14:20". */
+@Composable
+internal fun momoHad(minor: Long?, at: Long?, today: LocalDate, zone: ZoneId): String {
+    if (minor == null || at == null) return "From your MoMo"
+    return "MoMo had ${moneyText(minor, "RWF")}, ${HomeStateBuilder.asOfLocal(Instant.ofEpochMilli(at).atZone(zone).toLocalDateTime(), today)}"
+}
+
 /** How one page of a payment makes way for the next. */
 internal fun nextPage(): ContentTransform =
     (fadeIn(tween(240, delayMillis = 60)) + slideInVertically(tween(300)) { it / 20 }) togetherWith fadeOut(tween(90))
@@ -285,10 +292,9 @@ fun PayContent(
     var changingSim by rememberSaveable { mutableStateOf(false) }
     Scaffold(
         topBar = {
-            val at = state.momoAt?.let { HomeStateBuilder.asOfLocal(Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime(), today) }
             AppTopBar(
                 Bills.of(state.kind)?.title ?: if (state.step == PayStep.WHO) "Pay" else "How much?",
-                subtitle = if (state.momoMinor != null && at != null) "MoMo had ${moneyText(state.momoMinor, "RWF")}, $at" else "From your MoMo",
+                subtitle = momoHad(state.momoMinor, state.momoAt, today, zone),
                 onBack = actions.onBack,
             )
         },

@@ -65,6 +65,9 @@ import app.myfinance.ui.pay.PayActions
 import app.myfinance.ui.pay.PayContent
 import app.myfinance.ui.pay.PayForm
 import app.myfinance.ui.pay.PayStep
+import app.myfinance.ui.pay.PayTab
+import app.myfinance.ui.pay.PayTabActions
+import app.myfinance.ui.pay.PayTabContent
 import app.myfinance.ui.pay.PayUi
 import app.myfinance.ui.pay.StartedActions
 import app.myfinance.ui.pay.StartedContent
@@ -255,6 +258,7 @@ class MotionFilm {
         val touched = remember { LastTouched() }
         var tab by remember { mutableStateOf(Tab.HOME) }
         val activity = remember { ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today) }
+        val pay = remember { PayTab.build(data.payData(), data.payAt) }
         val budgets = remember { BudgetsStateBuilder.build(data.ledger, data.budgets, true, data.today).copy(salaryMinor = 865_000, savePercent = 20) }
         CompositionLocalProvider(LocalHideAmounts provides hidden) {
             Shell(
@@ -277,6 +281,7 @@ class MotionFilm {
                             )
                         }
                         Tab.ACTIVITY -> ActivityContent(activity, query = "", onOpenTransaction = { screens.open(Routes.transaction(it)) })
+                        Tab.PAY -> PayTabContent(pay, PayTabActions(onPay = { screens.open(PAY) }, onPayAgain = { screens.open(PAY) }), today = data.today, zone = data.offset)
                         Tab.INSIGHTS -> InsightsContent(
                             remember(month) { InsightsStateBuilder.build(data.ledger, data.budgets, month, "RWF", data.today) },
                             InsightsActions(onMonth = { month = it }, onOpenCategory = { key, m, currency -> screens.open(Routes.category(key, m, currency)) }),
