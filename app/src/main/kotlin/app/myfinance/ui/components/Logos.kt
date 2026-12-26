@@ -27,11 +27,11 @@ import app.myfinance.pay.Network
  * -PnoLogos has none of them (see the README), and shows the app's own icons in their place.
  */
 enum class Company(@param:DrawableRes internal val logo: Int, internal val ground: Color, internal val rim: Color, internal val share: Float) {
-    MOMO(R.drawable.logo_momo, Color(0xFF004F71), ON_DARK, 1f),
-    IM_BANK(R.drawable.logo_im, Color.White, ON_WHITE, 0.8f),
-    MOKASH(R.drawable.logo_mokash, Color.White, ON_WHITE, 0.8f),
-    BINANCE(R.drawable.logo_binance, Color(0xFF181A20), ON_DARK, 0.6f),
-    AIRTEL(R.drawable.logo_airtel, Color(0xFFE40000), ON_DARK, 0.64f),
+    MOMO(unlessLeftOut { R.drawable.logo_momo }, Color(0xFF004F71), ON_DARK, 1f),
+    IM_BANK(unlessLeftOut { R.drawable.logo_im }, Color.White, ON_WHITE, 0.8f),
+    MOKASH(unlessLeftOut { R.drawable.logo_mokash }, Color.White, ON_WHITE, 0.8f),
+    BINANCE(unlessLeftOut { R.drawable.logo_binance }, Color(0xFF181A20), ON_DARK, 0.6f),
+    AIRTEL(unlessLeftOut { R.drawable.logo_airtel }, Color(0xFFE40000), ON_DARK, 0.64f),
     ;
 
     companion object {
@@ -51,6 +51,9 @@ enum class Company(@param:DrawableRes internal val logo: Int, internal val groun
         }
     }
 }
+
+/** Nothing refers to the logos in a build without them, so that R8 leaves them out of it altogether. */
+private inline fun unlessLeftOut(logo: () -> Int): Int = if (BuildConfig.COMPANY_LOGOS) logo() else 0
 
 /** How round the corners of a logo's tile are, in percent of its size, like an app's icon. */
 private const val CORNER = 28

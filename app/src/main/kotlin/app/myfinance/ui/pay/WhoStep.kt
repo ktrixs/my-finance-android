@@ -388,7 +388,7 @@ private fun YoursCard(form: PayForm, state: PayUiState, bill: Bill?, actions: Pa
 private fun BillFields(form: PayForm, bill: Bill, number: BillNumber, actions: PayActions) {
     Column(Modifier.padding(horizontal = 20.dp)) {
         NumberField(form, bill, number, actions, last = false)
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             value = form.label,
             onValueChange = actions.onLabel,

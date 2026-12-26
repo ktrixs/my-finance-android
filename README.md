@@ -63,6 +63,8 @@ A few rules hold on every page, so that new ones fit in (`ui/motion`, `ui/compon
 - **One large button says what comes next** (`MainButton`): grey while something is missing, in words that name it.
 - **Figures follow the hand.** The app has its own number keys (`KeyPad`), typed digits come into their places
   (`TypedNumber`), and a percentage is dragged on a ruler (`PercentRuler`) while everything that depends on it moves along.
+- **A logo says whose account or number it is** (`Company`), always next to its name and never for the app itself. See
+  [Companies' logos](#companies-logos) before a release on Google Play.
 
 All of it stands still where Android's animations are off, a screen reader hears figures as words, and pages must hold at
 the largest text size and on a phone on its side.
@@ -78,15 +80,25 @@ MTN shows the name and asks for the PIN, in a window the app can't see into.
 | An Airtel number, by eKash | `*182*1*2*NUMBER*AMOUNT#` | `*182*1*2#` |
 | Your own bank account, by eKash | `*182*1*2*ACCOUNT*AMOUNT#` | `*182*1*2#` |
 | A shop, by MoMoPay | `*182*8*1*CODE*AMOUNT#` | `*182*8*1*CODE#` |
+| Airtime, for your own line or someone else's on MTN | `*182*2*1*1*1*AMOUNT#`, `*182*2*1*1*2*AMOUNT*NUMBER#` | `*182*2*1#` |
+| Electricity (Cash Power) | `*720*1*METER*AMOUNT#` | `*720*1#` |
+| Water (WASAC) | `*182*3*5*CUSTOMER#` | `*182*3*5#` |
+| Irembo | `*182*3*7*BILL#` | `*182*3*7#` |
+| Taxes (RRA) | `*182*3*6*DECLARATION#` | `*182*3*6#` |
+| TV, CanalBox, bundles | `*182*3*1#`, `*182*2*4#`, `*345#` | |
 
-Paying is two pages: who gets it, then how much, with the fee and what is left next to the amount as it is typed. Home, the
-first of those pages and the app's icon have a button for each of these four. A number typed under the wrong network moves
-to its own by how it starts (078 and 079 are MTN's, 072 and 073 Airtel's), unless an earlier payment to it, or the person
-paying, says otherwise (`PayUi`).
+The Pay tab leads to all of them (`PayTab`), and to whoever and whatever was paid before with only the amount left to say.
+MoMo's card on Home, the pages themselves and the app's icon have a button for each of the first four. Without MoMo among
+the accounts there is no Pay tab.
+
+Paying is two pages: who gets it, then how much, with the fee and what is left next to the amount as it is typed. A number
+typed under the wrong network moves to its own by how it starts (078 and 079 are MTN's, 072 and 073 Airtel's), unless an
+earlier payment to it, or the person paying, says otherwise (`PayUi`).
 
 The codes on the left are what people pass on and what other apps in Rwanda open (December 2026). Those on the right
 are the ones MTN and Airtel tell people to dial, and if they fail too there is MTN's whole menu, `*182#`. All codes are
-in `MtnCodes`, so that a changed menu is one place to follow.
+in `MtnCodes`, so that a changed menu is one place to follow. Three of those on the left are only what the order of MTN's
+own questions suggests, and still have to be seen to work: electricity, water and taxes with a number in them.
 
 With two SIM cards, the right one matters (`MomoSim`). MTN's codes open on any of its lines, but on a line without MoMo
 MTN refuses every payment at once, with an error that names no reason. So the app never just takes the first card. It
@@ -113,10 +125,29 @@ What happens with a payment:
 3. The transaction gets the category and note chosen beforehand, and the payee is remembered (`payees`), with the
    number that MoMo's messages mask.
 
+What is particular about bills (`Bills` has what each one says, `Billers` the companies as MoMo names them):
+
+- Meters, customer numbers, cards and routers are kept under a name of your own. MoMo's messages never say which one a
+  payment was for, so the app writes that with the transaction itself.
+- Water, Irembo and taxes come to what the bill says, and TV, CanalBox and bundles are picked in MTN's menu. So MTN's
+  window has the amount, the waiting payment has none (`AMOUNT_AT_MTN`), and the transaction gets it from MoMo's message.
+- The token for the electricity meter comes in that same message. It is on the Pay tab for three days, on the page of
+  the payment, and in a list of all of them (`PowerToken`), to copy or send.
+- MTN's own charge is known for water (300 RWF) and taxes (by amount); for the others it is nothing (`MoMoFees`).
+
 ## Build flavours
 
 - `notif`: reads MoMo from notifications. No SMS permission, so it can ship on Google Play first.
 - `sms`: adds the SMS permissions, for when Play accepts the SMS-permission declaration.
+
+### Companies' logos
+
+The app shows the logos of MoMo, I&M Bank, MoKash, Binance and Airtel (`res/drawable/logo_*.xml`) for the accounts and
+numbers that are theirs. They belong to those companies, and Google Play's policies on
+[intellectual property](https://support.google.com/googleplay/android-developer/answer/9888072) and
+[impersonation](https://support.google.com/googleplay/android-developer/answer/9888374) want their permission for it.
+Until each of them has given it, build what goes to Google Play with `-PnoLogos`: a release build made that way has no
+logo in it (R8 leaves out what nothing refers to), and shows the app's own icons instead.
 
 ## Build and test
 
