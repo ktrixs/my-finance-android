@@ -8,6 +8,7 @@ import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.WalletEntity
 import app.myfinance.data.settings.AppSettings
+import app.myfinance.data.settings.Appearance
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ingest.binance.BinanceConnection
 import app.myfinance.ingest.imap.GmailConnection
@@ -155,6 +156,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setHideAmounts(on: Boolean) {
         viewModelScope.launch { settingsRepository.setHideAmounts(on) }
+    }
+
+    fun setAppearance(appearance: Appearance) {
+        viewModelScope.launch { settingsRepository.setAppearance(appearance) }
     }
 
     fun setBiometric(on: Boolean) {

@@ -65,6 +65,10 @@ A few rules hold on every page, so that new ones fit in (`ui/motion`, `ui/compon
   (`TypedNumber`), and a percentage is dragged on a ruler (`PercentRuler`) while everything that depends on it moves along.
 - **A logo says whose account or number it is** (`Company`), always next to its name and never for the app itself. See
   [Companies' logos](#companies-logos) before a release on Google Play.
+- **Light, dark, or as the phone is** (`Appearance`), chosen at the top of Settings. The app changes over while it is open
+  (`ColourChange`) and isn't put together again for it, so nothing may keep a colour it was first drawn in: `ScreenshotTest`
+  changes every page over and compares. Android 12 and later are told too (`tellAndroid`), so that the screen Android shows
+  while the app starts has the same colours. The widget goes by the phone, like the rest of the home screen.
 
 All of it stands still where Android's animations are off, a screen reader hears figures as words, and pages must hold at
 the largest text size and on a phone on its side.

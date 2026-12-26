@@ -23,7 +23,8 @@ fun rememberFitting(texts: List<String>, style: TextStyle, room: Dp): TextStyle 
         val part = with(density) { room.toPx() } / widest
         // By its size on screen: Android makes large text grow less than small text.
         fun smaller(size: TextUnit) = if (size.isSp) with(density) { (size.toPx() * part * 0.98f).toSp() } else size
-        if (part >= 1f) style else style.copy(fontSize = smaller(style.fontSize), letterSpacing = smaller(style.letterSpacing))
+        if (part >= 1f) return@remember style
+        style.copy(fontSize = smaller(style.fontSize), letterSpacing = smaller(style.letterSpacing), lineHeight = smaller(style.lineHeight))
     }
 }
 

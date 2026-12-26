@@ -6,7 +6,9 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,7 +30,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.dp
 import app.myfinance.data.db.PaymentStatus
+import app.myfinance.data.settings.Appearance
 import app.myfinance.insights.Categories
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.FilledIn
@@ -47,7 +51,10 @@ import app.myfinance.ui.budgets.BudgetsContent
 import app.myfinance.ui.budgets.BudgetsStateBuilder
 import app.myfinance.ui.category.CategoryContent
 import app.myfinance.ui.category.CategoryStateBuilder
+import app.myfinance.ui.components.AppTopBar
+import app.myfinance.ui.components.ArrivingColumn
 import app.myfinance.ui.components.LocalHideAmounts
+import app.myfinance.ui.components.SectionCard
 import app.myfinance.ui.detail.TransactionContent
 import app.myfinance.ui.detail.TransactionDetail
 import app.myfinance.ui.home.BankLink
@@ -59,8 +66,10 @@ import app.myfinance.ui.home.PlanSettings
 import app.myfinance.ui.insights.InsightsActions
 import app.myfinance.ui.insights.InsightsContent
 import app.myfinance.ui.insights.InsightsStateBuilder
+import app.myfinance.ui.motion.ColourChange
 import app.myfinance.ui.motion.LastTouched
 import app.myfinance.ui.motion.collectWhenSeen
+import app.myfinance.ui.onboarding.SwitchRow
 import app.myfinance.ui.pay.BoughtToken
 import app.myfinance.ui.pay.PayActions
 import app.myfinance.ui.pay.PayContent
@@ -79,7 +88,11 @@ import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanContent
 import app.myfinance.ui.plan.PlanStateBuilder
 import app.myfinance.ui.rememberScreens
+import app.myfinance.ui.settings.AppearanceCard
+import app.myfinance.ui.settings.DataStatus
+import app.myfinance.ui.settings.YourDataCard
 import app.myfinance.ui.theme.MyFinanceTheme
+import app.myfinance.ui.theme.isDark
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -94,8 +107,8 @@ import java.time.YearMonth
 
 /**
  * Films a walk through the app with made-up data, every frame of it, so movement can be looked at without a phone.
- * Runs only with -Pfilm, which writes the frames (60 a second) to app/build/film: the tabs in light and dark, and a
- * payment, from Home's cards back to Home.
+ * Runs only with -Pfilm, which writes the frames (60 a second) to app/build/film: the tabs in light and dark, a
+ * payment, from Home's cards back to Home, and the app going from light to dark in Settings.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -118,6 +131,7 @@ class MotionFilm {
     private var month by mutableStateOf(december)
     private var made by mutableStateOf(setOf(Tab.HOME))
     private var hidden by mutableStateOf(false)
+    private var appearance by mutableStateOf(Appearance.LIGHT)
 
     @Test
     fun light() = film("light", dark = false) { tabs() }
@@ -128,15 +142,21 @@ class MotionFilm {
     @Test
     fun paying() = film("paying", dark = true) { paying() }
 
+    @Test
+    fun colours() = film("colours", dark = false) { colours() }
+
     private fun film(name: String, dark: Boolean, scenes: Camera.() -> Unit) {
         assumeTrue("only with -Pfilm", System.getProperty("film.dir") != null)
         val dir = File(out, name)
         dir.deleteRecursively()
         dir.mkdirs()
         compose.mainClock.autoAdvance = false
+        appearance = if (dark) Appearance.DARK else Appearance.LIGHT
         compose.setContent {
-            MyFinanceTheme(dark = dark) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { App() }
+            ColourChange(appearance.isDark()) {
+                MyFinanceTheme(it) {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { App() }
+                }
             }
         }
         with(Camera(dir)) {
@@ -252,6 +272,23 @@ class MotionFilm {
         roll(3_400)
     }
 
+    private fun Camera.colours() {
+        scene("settings")
+        tap(compose.onNodeWithContentDescription("Settings").getBoundsInRoot())
+        roll(1_300)
+        scene("dark")
+        tap(text("Dark"))
+        roll(1_600)
+        scene("light")
+        tap(text("Light"))
+        roll(1_300)
+        scene("dark home")
+        tap(text("Dark"))
+        roll(1_100)
+        tap(back())
+        roll(1_300)
+    }
+
     /** Home once 10,000 went to electricity from MoMo. */
     private fun paidHome(before: HomeUiState): HomeUiState {
         val momo = before.accounts.first { it.card.type == Wallet.MOMO }
@@ -291,7 +328,7 @@ class MotionFilm {
                             HomeContent(
                                 shown,
                                 momoAlertsOff = false,
-                                HomeActions(onToggleHide = { hidden = !hidden }, onPay = { screens.open(PAY) }),
+                                HomeActions(onToggleHide = { hidden = !hidden }, onPay = { screens.open(PAY) }, onOpenSettings = { screens.open(Routes.SETTINGS) }),
                                 now = LocalTime.of(21, 57),
                                 bring = bring,
                                 onBrought = { bring = null },
@@ -333,6 +370,19 @@ class MotionFilm {
             PlanContent(remember(saved) { PlanStateBuilder.build(basis, "865000", saved, true) }, onSavePercent = { saved = it }, onBack = onBack)
         }
         screen(PAY) { onBack -> Payment(onBack) }
+        screen(Routes.SETTINGS) { onBack -> Settings(onBack) }
+    }
+
+    /** The upper part of Settings. */
+    @Composable
+    private fun Settings(onBack: () -> Unit) {
+        Scaffold(topBar = { AppTopBar("Settings", onBack = onBack) }, containerColor = MaterialTheme.colorScheme.background) { padding ->
+            ArrivingColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp), gap = 16.dp) {
+                AppearanceCard(appearance) { appearance = it }
+                SectionCard("Privacy") { SwitchRow("Hide amounts", "Dots instead of figures, until you tap the eye on Home", hidden) { hidden = it } }
+                YourDataCard(lastBackupMs = null, status = DataStatus.Idle, onBackUp = {}, onRestore = {}, onExport = {})
+            }
+        }
     }
 
     @Composable

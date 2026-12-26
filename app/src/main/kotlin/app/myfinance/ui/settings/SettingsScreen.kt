@@ -115,6 +115,8 @@ fun SettingsScreen(
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         ArrivingColumn(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), gap = 16.dp) {
+            AppearanceCard(current.appearance, viewModel::setAppearance)
+
             SectionCard("Your name") {
                 Text(
                     "As your bank writes it. Used to recognise money moved between your own accounts.",
