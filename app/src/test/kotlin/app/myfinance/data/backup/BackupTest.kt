@@ -376,7 +376,7 @@ class BackupTest {
         settlements = listOf(LoanSettlementEntity(id = 3, personKey = "n:SAMPLE FRIEND", personName = "Sample Friend", currency = "RWF", amountMinor = 5_000, settledAt = 4, utcOffsetSeconds = 7_200, createdAt = 4)),
         reviewItems = listOf(ReviewItemEntity(id = 5, rawText = "Some new layout", channel = SourceChannel.NOTIFICATION, sender = null, receivedAt = 6, reason = "unknown", fingerprint = "f")),
         settings = BackupSettings(
-            ownerName = "Sample Owner", learnedNames = setOf("OWNER SAMPLE"), hideAmounts = true, fareGuess = false,
+            ownerName = "Sample Owner", learnedNames = setOf("OWNER SAMPLE"), hideAmounts = true, appearance = "DARK", fareGuess = false,
             fareMinMinor = 600, fareMaxMinor = 2_500, salaryMinor = 850_000, savePercent = 15, growthPercent = 3,
             usdtRate = "1459.85", usdtRateAtMs = 1_766_350_000_000,
         ),
@@ -398,8 +398,8 @@ class BackupTest {
         val settings = json.getJSONObject("settings")
         assertEquals(
             setOf(
-                "owner_name", "learned_names", "budget_alerts", "hide_amounts", "fare_guess", "fare_min_minor", "fare_max_minor",
-                "salary_minor", "save_percent", "growth_percent", "usdt_rate", "usdt_rate_at_ms",
+                "owner_name", "learned_names", "budget_alerts", "hide_amounts", "appearance", "fare_guess", "fare_min_minor",
+                "fare_max_minor", "salary_minor", "save_percent", "growth_percent", "usdt_rate", "usdt_rate_at_ms",
             ),
             settings.keys().asSequence().toSet(),
         )

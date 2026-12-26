@@ -9,7 +9,10 @@ import android.view.ViewTreeObserver
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import app.myfinance.data.AnalyticsRepository
 import app.myfinance.reminders.Opens
@@ -17,15 +20,23 @@ import app.myfinance.ui.AppRoot
 import app.myfinance.ui.OpenRequests
 import app.myfinance.ui.RootState
 import app.myfinance.ui.RootViewModel
+import app.myfinance.ui.motion.ColourChange
+import app.myfinance.ui.system.paintAround
+import app.myfinance.ui.system.tellAndroid
 import app.myfinance.ui.theme.MyFinanceTheme
+import app.myfinance.ui.theme.isDark
 import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** A FragmentActivity because the fingerprint prompt needs one. */
+/**
+ * A FragmentActivity because the fingerprint prompt needs one. The manifest has it stay when the phone goes dark or
+ * light, so that [ColourChange] can take what is open over into the other colours.
+ */
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
     @Inject lateinit var analytics: Lazy<AnalyticsRepository>
@@ -39,9 +50,18 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) requests.ask(opensFrom(intent))
         // The database is opened and read while the first screen is being put together, not after it.
         lifecycleScope.launch(Dispatchers.Default) { analytics.get().ledger.first { it != null } }
+        lifecycleScope.launch(Dispatchers.Default) { root.appearance.filterNotNull().collect { it.tellAndroid(this@MainActivity) } }
         holdOpeningScreen()
         setContent {
-            MyFinanceTheme { AppRoot(root) }
+            // Nothing shows before this is known, or the app would open in one of the two and change to the other.
+            val appearance = root.appearance.collectAsStateWithLifecycle().value ?: return@setContent
+            ColourChange(appearance.isDark()) { dark ->
+                MyFinanceTheme(dark) {
+                    val background = MaterialTheme.colorScheme.background
+                    LaunchedEffect(dark) { paintAround(dark, background) }
+                    AppRoot(root)
+                }
+            }
         }
     }
 

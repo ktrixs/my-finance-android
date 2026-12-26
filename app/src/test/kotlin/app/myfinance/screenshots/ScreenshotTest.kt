@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -55,8 +56,10 @@ import app.myfinance.insights.Category
 import app.myfinance.insights.PlannedPayment
 import app.myfinance.insights.PlannedStatus
 import java.time.LocalDateTime
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsDisplayed
@@ -65,7 +68,11 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import app.myfinance.ui.components.AppTopBar
+import app.myfinance.ui.components.ArrivingColumn
 import app.myfinance.ui.components.CategoryPickerContent
+import app.myfinance.data.settings.Appearance
+import app.myfinance.ui.settings.AppearanceCard
 import app.myfinance.ui.settings.BackupPreview
 import app.myfinance.ui.settings.DataStatus
 import app.myfinance.ui.settings.RestoreConfirmDialog
@@ -180,11 +187,25 @@ class ScreenshotTest {
     private val data = SampleData
     private val december = YearMonth.of(2026, 12)
 
-    /** Takes [content] as a still picture, then lets it come in the way it does on a phone: both must end up the same. */
+    /**
+     * Takes [content] as a still picture. Then it is put together in the other colours and changed over, as from
+     * Settings, and lastly it comes in the way it does on a phone: all three must end up the same.
+     */
     private fun shoot(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
         var moving by mutableStateOf(false)
-        still(name, dark) { key(moving) { CompositionLocalProvider(LocalInspectionMode provides !moving, content) } }
+        var again by mutableStateOf(false)
+        still(name, dark) { key(moving, again) { CompositionLocalProvider(LocalInspectionMode provides !moving, content) } }
         val picture = picture()
+        inDark = !dark
+        again = true
+        compose.waitForIdle()
+        inDark = dark
+        compose.waitForIdle()
+        val changedOver = picture()
+        if (!changedOver.sameAs(picture)) {
+            save("$name-changed-over", changedOver)
+            fail("$name keeps some of its ${if (dark) "light" else "dark"} colours when it changes over")
+        }
         compose.mainClock.autoAdvance = false
         moving = true
         compose.waitForIdle()
@@ -198,11 +219,14 @@ class ScreenshotTest {
         fail("$name doesn't come to rest as in its still picture")
     }
 
+    private var inDark by mutableStateOf(false)
+
     /** Takes a picture of something that doesn't come in by itself. */
     private fun still(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
+        inDark = dark
         compose.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
-                MyFinanceTheme(dark = dark) {
+                MyFinanceTheme(dark = inDark) {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
                 }
             }
@@ -1146,6 +1170,39 @@ class ScreenshotTest {
             YourDataCard(lastBackupMs = backupAt, status = DataStatus.Working("Locking and saving your backup…"), onBackUp = {}, onRestore = {}, onExport = {}, enabled = false)
         }
     }
+
+    /** The top of Settings, with [chosen] as the app's colours and the text size set on the phone. */
+    @Composable
+    private fun LightAndDark(chosen: Appearance, textSize: Float = 1f) {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) {
+            Scaffold(topBar = { AppTopBar("Settings", onBack = {}) }, containerColor = MaterialTheme.colorScheme.background) { padding ->
+                ArrivingColumn(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), gap = 16.dp) {
+                    AppearanceCard(chosen, onChoose = {})
+                }
+            }
+        }
+    }
+
+    @Test @Config(qualifiers = YOURS)
+    fun lightChosen() = shoot("21-light-and-dark") { LightAndDark(Appearance.LIGHT) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun darkChosen() = shoot("21-light-and-dark-dark", dark = true) { LightAndDark(Appearance.DARK) }
+
+    @Test @Config(qualifiers = "w411dp-h914dp-night-420dpi")
+    fun sameAsPhoneChosen() = shoot("21-light-and-dark-as-phone-dark", dark = true) { LightAndDark(Appearance.PHONE) }
+
+    @Test @Config(qualifiers = "w360dp-h592dp-xhdpi")
+    fun lightAndDarkSmall() = still("21-light-and-dark-small") { LightAndDark(Appearance.PHONE) }
+
+    @Test @Config(qualifiers = "w846dp-h387dp-420dpi")
+    fun lightAndDarkLow() = still("21-light-and-dark-low-dark", dark = true) { LightAndDark(Appearance.DARK) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun lightAndDarkLargerText() = still("21-light-and-dark-text-1.3") { LightAndDark(Appearance.PHONE, textSize = 1.3f) }
+
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi")
+    fun lightAndDarkLargestText() = still("21-light-and-dark-text-2.0-dark", dark = true) { LightAndDark(Appearance.DARK, textSize = 2f) }
 
     /** Dialogs open in their own window, which these screenshots can't capture: the text is checked instead. */
     @Test fun restoreConfirm() {

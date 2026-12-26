@@ -64,6 +64,8 @@ data class AppSettings(
     val monthReview: Boolean = true,
     /** Hide balances on the home screen, for when someone is looking over your shoulder. */
     val hideAmounts: Boolean = false,
+    /** Whether the app is light, dark, or as the phone is. */
+    val appearance: Appearance = Appearance.PHONE,
     /** The names I&M's alerts greet you by, so your own transfers are known even if you didn't type your name. */
     val learnedNames: Set<String> = emptySet(),
     /** Guess that small payments to people are transport fares. */
@@ -189,6 +191,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val MONTH_REVIEW = booleanPreferencesKey("month_review")
         val REMINDERS_SENT = stringSetPreferencesKey("reminders_sent")
         val HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts")
+        val APPEARANCE = stringPreferencesKey("appearance")
         val LEARNED_NAMES = stringSetPreferencesKey("learned_names")
         val FARE_GUESS = booleanPreferencesKey("fare_guess")
         val FARE_MIN = longPreferencesKey("fare_min_minor")
@@ -280,6 +283,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         if (backup.learnedNames.isNotEmpty()) prefs[Keys.LEARNED_NAMES] = prefs[Keys.LEARNED_NAMES].orEmpty() + backup.learnedNames
         prefs[Keys.BUDGET_ALERTS] = backup.budgetAlerts
         prefs[Keys.HIDE_AMOUNTS] = backup.hideAmounts
+        if (backup.appearance != null && prefs[Keys.APPEARANCE] == null) prefs[Keys.APPEARANCE] = Appearance.of(backup.appearance).name
         prefs[Keys.FARE_GUESS] = backup.fareGuess
         val min = backup.fareMinMinor
         val max = backup.fareMaxMinor
@@ -456,6 +460,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
 
     suspend fun setHideAmounts(hidden: Boolean) = edit { it[Keys.HIDE_AMOUNTS] = hidden }
 
+    suspend fun setAppearance(appearance: Appearance) = edit { it[Keys.APPEARANCE] = appearance.name }
+
     suspend fun setPhoneExplained() = edit { it[Keys.PHONE_EXPLAINED] = true }
 
     suspend fun setMenuExplained() = edit { it[Keys.MENU_EXPLAINED] = true }
@@ -512,6 +518,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         billReminders = this[Keys.BILL_REMINDERS] ?: true,
         monthReview = this[Keys.MONTH_REVIEW] ?: true,
         hideAmounts = this[Keys.HIDE_AMOUNTS] ?: false,
+        appearance = Appearance.of(this[Keys.APPEARANCE]),
         learnedNames = this[Keys.LEARNED_NAMES].orEmpty(),
         fareGuess = this[Keys.FARE_GUESS] ?: true,
         fareMinMinor = this[Keys.FARE_MIN] ?: CategorizerSettings.DEFAULT_FARES.first,

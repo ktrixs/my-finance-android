@@ -26,6 +26,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.myfinance.data.settings.Appearance
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.lock.AppLock
 import app.myfinance.ui.lock.LockScreen
@@ -36,6 +37,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
@@ -43,7 +46,11 @@ enum class RootState { LOADING, ONBOARDING, LOCKED, UNLOCKED }
 
 @HiltViewModel
 class RootViewModel @Inject constructor(settings: SettingsRepository, appLock: AppLock) : ViewModel() {
-    val state: StateFlow<RootState> = combine(settings.settings, appLock.locked) { s, locked ->
+    /** Light, dark or as the phone is; null until the settings have been read. */
+    val appearance: StateFlow<Appearance?> = settings.settings.map { it.appearance }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** Leaves [RootState.LOADING] once the [appearance] is known too, so that nothing shows in the wrong colours first. */
+    val state: StateFlow<RootState> = combine(settings.settings, appLock.locked, appearance.filterNotNull()) { s, locked, _ ->
         when {
             !s.onboarded -> RootState.ONBOARDING
             s.pinHash != null && locked -> RootState.LOCKED
