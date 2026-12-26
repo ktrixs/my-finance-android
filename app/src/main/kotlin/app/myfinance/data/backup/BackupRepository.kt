@@ -9,6 +9,7 @@ import app.myfinance.data.db.AlertKeys
 import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.db.TxStatus
 import app.myfinance.insights.PlannedPayments
+import app.myfinance.data.settings.Appearance
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.parser.TxKind
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -49,6 +50,7 @@ class BackupRepository @Inject constructor(
                 learnedNames = s.learnedNames,
                 budgetAlerts = s.budgetAlerts,
                 hideAmounts = s.hideAmounts,
+                appearance = s.appearance.takeIf { it != Appearance.PHONE }?.name,
                 fareGuess = s.fareGuess,
                 fareMinMinor = s.fareMinMinor,
                 fareMaxMinor = s.fareMaxMinor,

@@ -31,6 +31,8 @@ data class BackupSettings(
     val learnedNames: Set<String> = emptySet(),
     val budgetAlerts: Boolean = true,
     val hideAmounts: Boolean = false,
+    /** Light or dark, by its name, when one of them was chosen; null when the app goes by the phone. */
+    val appearance: String? = null,
     val fareGuess: Boolean = true,
     val fareMinMinor: Long? = null,
     val fareMaxMinor: Long? = null,
@@ -370,6 +372,7 @@ object BackupJson {
         .put("learned_names", JSONArray(s.learnedNames.sorted()))
         .put("budget_alerts", s.budgetAlerts)
         .put("hide_amounts", s.hideAmounts)
+        .putNullable("appearance", s.appearance)
         .put("fare_guess", s.fareGuess)
         .putNullable("fare_min_minor", s.fareMinMinor)
         .putNullable("fare_max_minor", s.fareMaxMinor)
@@ -384,6 +387,7 @@ object BackupJson {
         learnedNames = o.optJSONArray("learned_names")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
         budgetAlerts = o.optBoolean("budget_alerts", true),
         hideAmounts = o.optBoolean("hide_amounts", false),
+        appearance = o.str("appearance"),
         fareGuess = o.optBoolean("fare_guess", true),
         fareMinMinor = o.long("fare_min_minor"),
         fareMaxMinor = o.long("fare_max_minor"),
