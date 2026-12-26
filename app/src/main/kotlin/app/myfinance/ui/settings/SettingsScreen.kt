@@ -57,6 +57,7 @@ import app.myfinance.ui.components.SectionCard
 import app.myfinance.ui.components.StatusLine
 import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.onboarding.SwitchRow
+import app.myfinance.ui.onboarding.WalletSwitchRow
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.SystemSettings
 import java.time.ZoneId
@@ -208,13 +209,13 @@ fun SettingsScreen(
 
             SectionCard("Accounts shown") {
                 val shown = { type: Wallet -> wallets.any { it.type == type && it.enabled } }
-                SwitchRow("MTN MoMo", null, shown(Wallet.MOMO)) { viewModel.setWalletShown(Wallet.MOMO, it) }
-                SwitchRow("I&M Bank", null, shown(Wallet.IM_BANK)) { viewModel.setWalletShown(Wallet.IM_BANK, it) }
+                WalletSwitchRow(Wallet.MOMO, "MTN MoMo", null, shown(Wallet.MOMO)) { viewModel.setWalletShown(Wallet.MOMO, it) }
+                WalletSwitchRow(Wallet.IM_BANK, "I&M Bank", null, shown(Wallet.IM_BANK)) { viewModel.setWalletShown(Wallet.IM_BANK, it) }
                 // Not everyone with MoMo saves on MoKash: it comes with its first message.
                 if (wallets.any { it.type == Wallet.MOKASH }) {
-                    SwitchRow("MoKash", "Your savings inside MoMo", shown(Wallet.MOKASH)) { viewModel.setWalletShown(Wallet.MOKASH, it) }
+                    WalletSwitchRow(Wallet.MOKASH, "MoKash", "Your savings inside MoMo", shown(Wallet.MOKASH)) { viewModel.setWalletShown(Wallet.MOKASH, it) }
                 }
-                SwitchRow("Binance", null, shown(Wallet.BINANCE)) { viewModel.setWalletShown(Wallet.BINANCE, it) }
+                WalletSwitchRow(Wallet.BINANCE, "Binance", null, shown(Wallet.BINANCE)) { viewModel.setWalletShown(Wallet.BINANCE, it) }
             }
 
             MomoSections(viewModel.sms, form.smsImport, viewModel::importSms)
@@ -289,6 +290,13 @@ fun SettingsScreen(
                         "the accounts you connect (Gmail for I&M's alerts and, if you turn that on, Binance's about card " +
                         "payments; Binance with a read-only key) and sends them nothing.",
                     style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "MTN MoMo, MoKash, Airtel, I&M Bank and Binance are names of the companies that own them, and so are " +
+                        "their logos. They only say which account or number is meant: none of these companies made this " +
+                        "app, and it isn't connected with them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                     "Text is set in Inter, by The Inter Project Authors, under the SIL Open Font License 1.1. " +

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- I&amp;M Bank's logo, drawn from the one on the bank's own site. It belongs to I&amp;M Bank. Only shown to name an account or a network (see ui/components/Logos.kt). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="10.44dp"
+    android:viewportWidth="1234.2"
+    android:viewportHeight="537">
+    <group
+        android:translateX="-10"
+        android:translateY="-60">
+        <path
+            android:fillColor="#1099AB"
+            android:pathData="M224.2,597 A49.2,49.2 0 0 0 270.2,565.2 L391,245.8 A49.2,49.2 0 0 1 437,214 L500,214 L523,353 L462.5,515 L424,467.5 C450,449 468,432 468,407.5 C468,382 445,366.8 411,366.8 C376,366.8 353,388 353,416.5 C353,434 363,450 378.8,471.5 C350,489 334.2,508 334.2,535 C334.2,572 358,593 398,597 Z" />
+        <path
+            android:fillColor="#1099AB"
+            android:pathData="M411,448 C425,434 433,424 433,409 C433,395 424,386.8 411,386.8 C398,386.8 389.2,396 389.2,409 C389.2,423 397,434 411,448 Z" />
+        <path
+            android:fillColor="#1099AB"
+            android:pathData="M393.8,489 L447.2,555.8 C438,564 428,568 418,568 C392,568 374,550 374,525 C374,510 381,498 393.8,489 Z" />
+        <path
+            android:fillColor="#1099AB"
+            android:pathData="M813.4,245.8 A49.2,49.2 0 0 1 859.4,214 L922,214 L946,353 L867.8,565.2 A49.2,49.2 0 0 1 821.8,597 L760,597 L735,457 Z" />
+        <path
+            android:fillColor="#233D94"
+            android:pathData="M10,112 L117.8,64 A41.1,41.1 0 0 1 173,87 L221,214 L48,214 Z" />
+        <path
+            android:fillColor="#233D94"
+            android:pathData="M77,291 L250,291 L293,405 L232.6,565.2 A49.2,49.2 0 0 1 206,592 A49.2,49.2 0 0 1 180.5,565.2 Z" />
+        <path
+            android:fillColor="#233D94"
+            android:pathData="M437,214 L609,214 A49.2,49.2 0 0 1 655,245.8 L775.8,565.2 A49.2,49.2 0 0 0 821.8,597 L649.8,597 A49.2,49.2 0 0 1 603.8,565.2 L483,245.8 A49.2,49.2 0 0 0 437,214 Z" />
+        <path
+            android:fillColor="#233D94"
+            android:pathData="M859.4,214 L1031.4,214 A49.2,49.2 0 0 1 1077.4,245.8 L1198.2,565.2 A49.2,49.2 0 0 0 1244.2,597 L1072.2,597 A49.2,49.2 0 0 1 1026.2,565.2 L905.4,245.8 A49.2,49.2 0 0 0 859.4,214 Z" />
+    </group>
+</vector>

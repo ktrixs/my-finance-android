@@ -84,6 +84,7 @@ import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.CategoryPickerSheet
 import app.myfinance.ui.components.ChoicePill
 import app.myfinance.ui.components.CircleIconButton
+import app.myfinance.ui.components.Company
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.LabelValueRow
 import app.myfinance.ui.components.ScreenPadding
@@ -253,6 +254,9 @@ fun TransactionScreen(
     )
 }
 
+/** One line of what is known about a transaction. The one that names an [account] of yours has its logo. */
+private class Detail(val label: String, val value: String?, val account: Wallet? = null)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionContent(
@@ -419,27 +423,27 @@ fun TransactionContent(
             AppCard(contentPadding = PaddingValues(vertical = 8.dp)) {
                 SelectionContainer {
                     Column {
-                        val fields = buildList {
-                            add("Account" to current.wallet?.displayName)
-                            add("When" to Format.dateTime(tx.occurredAt, tx.utcOffsetSeconds))
-                            add("Kind" to (row?.let(TxText::kind) ?: TxText.kind(tx.kind)))
-                            row?.let(TxText::fee)?.let { (label, text) -> add(label to moneyWords(text)) }
-                            tx.balanceAfterMinor?.let { add("Balance after" to moneyText(it, tx.currency)) }
-                            tx.overdraftAvailableMinor?.let { add("Overdraft still available" to moneyText(it, tx.currency)) }
-                            add((if (moneyIn) "From" else "To") to tx.counterparty)
-                            add("Phone" to tx.counterpartyPhone)
-                            add("Bank" to tx.counterpartyBank)
-                            tx.counterpartyWallet?.let { add("Your other account" to TxText.wallet(it)) }
-                            add("Details" to tx.description?.let { moneyWords(it) })
-                            add("Reference" to tx.externalId)
-                            add("Matching reference" to tx.linkedExternalId?.takeIf { it != tx.externalId })
-                            tx.valueDate?.let { add("Value date" to (runCatching { Format.date(LocalDate.parse(it)) }.getOrDefault(it))) }
-                            add("Token" to tx.token)
-                            add("Read from" to TxText.source(tx.source, current.wallet?.type))
-                        }.filter { !it.second.isNullOrBlank() }
-                        fields.forEachIndexed { i, (label, value) ->
+                        val details = buildList {
+                            add(Detail("Account", current.wallet?.displayName, account = current.wallet?.type))
+                            add(Detail("When", Format.dateTime(tx.occurredAt, tx.utcOffsetSeconds)))
+                            add(Detail("Kind", row?.let(TxText::kind) ?: TxText.kind(tx.kind)))
+                            row?.let(TxText::fee)?.let { (label, text) -> add(Detail(label, moneyWords(text))) }
+                            tx.balanceAfterMinor?.let { add(Detail("Balance after", moneyText(it, tx.currency))) }
+                            tx.overdraftAvailableMinor?.let { add(Detail("Overdraft still available", moneyText(it, tx.currency))) }
+                            add(Detail(if (moneyIn) "From" else "To", tx.counterparty))
+                            add(Detail("Phone", tx.counterpartyPhone))
+                            add(Detail("Bank", tx.counterpartyBank))
+                            tx.counterpartyWallet?.let { add(Detail("Your other account", TxText.wallet(it), account = it)) }
+                            add(Detail("Details", tx.description?.let { moneyWords(it) }))
+                            add(Detail("Reference", tx.externalId))
+                            add(Detail("Matching reference", tx.linkedExternalId?.takeIf { it != tx.externalId }))
+                            tx.valueDate?.let { add(Detail("Value date", runCatching { Format.date(LocalDate.parse(it)) }.getOrDefault(it))) }
+                            add(Detail("Token", tx.token))
+                            add(Detail("Read from", TxText.source(tx.source, current.wallet?.type)))
+                        }.filter { !it.value.isNullOrBlank() }
+                        details.forEachIndexed { i, detail ->
                             if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = AppTheme.colors.grid)
-                            LabelValueRow(label, value!!)
+                            LabelValueRow(detail.label, detail.value!!, company = detail.account?.let(Company::of))
                         }
                     }
                 }

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MoKash's mark, drawn from the one on MTN's own site. It belongs to MTN and NCBA. Only shown to name an account or a network (see ui/components/Logos.kt). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="19.5dp"
+    android:height="24dp"
+    android:viewportWidth="733"
+    android:viewportHeight="902">
+    <group
+        android:translateX="-50"
+        android:translateY="-50">
+        <path
+            android:fillColor="#EC252A"
+            android:fillType="evenOdd"
+            android:pathData="M82,597 a347,347 0 1 0 694,0 a347,347 0 1 0 -694,0 Z M273,597 a156,156 0 1 0 312,0 a156,156 0 1 0 -312,0 Z" />
+        <path
+            android:fillColor="#C42329"
+            android:fillAlpha="0.6"
+            android:pathData="M560,275 A347,347 0 0 1 700,812 C770,640 740,430 600,390 Z" />
+        <path
+            android:fillColor="#117199"
+            android:pathData="M360,58 C573,165 606,439 581,650 L540,560 L290,115 Z"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="13"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#117199"
+            android:pathData="M195,103 C446,157 587,407 581,650 L562,692 C436,533 239,465 58,392 Z"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="13"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M154,319 a152,152 0 1 0 304,0 a152,152 0 1 0 -304,0 Z" />
+        <path
+            android:pathData="M169,319 a137,137 0 1 0 274,0 a137,137 0 1 0 -274,0 Z"
+            android:strokeColor="#117199"
+            android:strokeWidth="7"
+            android:strokeLineJoin="round" />
+        <path
+            android:fillColor="#117199"
+            android:fillType="evenOdd"
+            android:pathData="M229,366 L242,341 C249,327 258,328 270,338 C280,346 282,355 281,364 L320,374 L312,389 L276,377 L273,382 L303,406 L295,420 Z M248,361 L263,374 L267,365 C270,360 268,357 263,352 C257,348 255,348 252,353 Z M255,317 L262,304 L306,332 L269,290 L275,278 L321,304 L282,265 L290,252 L350,317 L343,331 L300,307 L334,347 L327,360 Z M291,249 L311,212 L322,221 L310,244 L326,257 L336,237 L348,246 L337,266 L365,289 L357,303 Z" />
+    </group>
+</vector>

@@ -403,9 +403,9 @@ fun AmountLine(label: String, minor: Long, currency: String, modifier: Modifier 
     }
 }
 
-/** A label and a value on one line, for detail lists. */
+/** A label and a value on one line, for detail lists. A value that names an account has the logo of its [company] in front. */
 @Composable
-fun LabelValueRow(label: String, value: String, modifier: Modifier = Modifier) {
+fun LabelValueRow(label: String, value: String, modifier: Modifier = Modifier, company: Company? = null) {
     Row(
         modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -413,6 +413,12 @@ fun LabelValueRow(label: String, value: String, modifier: Modifier = Modifier) {
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.42f))
         Spacer(Modifier.width(12.dp))
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(0.58f))
+        Row(Modifier.weight(0.58f)) {
+            if (company != null) {
+                LogoTile(company, size = 20.dp)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        }
     }
 }

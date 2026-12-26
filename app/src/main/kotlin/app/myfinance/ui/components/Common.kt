@@ -385,14 +385,14 @@ fun EmptyState(icon: ImageVector, title: String, text: String, modifier: Modifie
     }
 }
 
-/** A rounded filter choice: filled in the accent colour when chosen. */
+/** A rounded filter choice: filled in the accent colour when chosen. It can have the logo of a [company] in front. */
 @Composable
-fun ChoicePill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ChoicePill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, company: Company? = null) {
     val scheme = MaterialTheme.colorScheme
     val fill by animateColorAsState(if (selected) scheme.primary else AppTheme.colors.card, tween(180), label = "fill")
     val edge by animateColorAsState(if (selected) scheme.primary else scheme.outlineVariant, tween(180), label = "edge")
     val ink by animateColorAsState(if (selected) scheme.onPrimary else scheme.onSurface, tween(180), label = "ink")
-    Box(
+    Row(
         modifier
             .clip(CircleShape)
             .drawBehind {
@@ -403,9 +403,12 @@ fun ChoicePill(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
                 drawRoundRect(edge, Offset(line / 2, line / 2), inside, CornerRadius(inside.height / 2), style = Stroke(line))
             }
             .clickable(role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
+            .padding(start = if (company == null) 16.dp else 9.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        // No taller than the words, so that every pill in a row is as high.
+        company?.let { LogoTile(it, size = 20.dp) }
         BasicText(text, style = MaterialTheme.typography.labelLarge, color = { ink }, maxLines = 1)
     }
 }

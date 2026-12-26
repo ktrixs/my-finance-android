@@ -40,6 +40,7 @@ import app.myfinance.ui.Tab
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.ChoicePill
+import app.myfinance.ui.components.Company
 import app.myfinance.ui.components.EmptyState
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.moneyText
@@ -201,7 +202,7 @@ fun ActivityContent(
                         contentPadding = PaddingValues(start = ScreenPadding, end = ScreenPadding, bottom = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(state.walletFilters) { w -> ChoicePill(w.label, w == state.wallet, onClick = { onWallet(w) }) }
+                        items(state.walletFilters) { w -> ChoicePill(w.label, w == state.wallet, onClick = { onWallet(w) }, company = w.types?.first()?.let(Company::of)) }
                     }
                 }
             }

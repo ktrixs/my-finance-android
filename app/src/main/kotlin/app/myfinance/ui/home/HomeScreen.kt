@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -84,12 +85,12 @@ import app.myfinance.ui.components.SectionHeader
 import app.myfinance.ui.components.ShareBar
 import app.myfinance.ui.components.TransactionRow
 import app.myfinance.ui.components.TxItem
+import app.myfinance.ui.components.WalletMark
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.components.partOfCard
 import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.components.roughMoneyText
-import app.myfinance.ui.components.walletHue
 import app.myfinance.ui.components.walletIcon
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.Sinks
@@ -556,7 +557,7 @@ private fun MoneyCard(state: HomeUiState, onOpen: (WalletCardUi) -> Unit, modifi
         }
         Spacer(Modifier.height(4.dp))
         state.wallets.forEach { card ->
-            WalletRow(card, onClick = { onOpen(card) })
+            WalletRow(card, slice = walletColor(card.type, AppTheme.colors).takeIf { inBar.size >= 2 && inBar.any { it.type == card.type } }, onClick = { onOpen(card) })
         }
     }
 }
@@ -577,14 +578,17 @@ private fun walletName(type: Wallet) = when (type) {
     Wallet.MOMO_ADVANCE -> "Overdraft"
 }
 
-/** One account: its icon in the bar's colour, how fresh its figure is, the amount and its share. A tap brings its card to the front. */
+/**
+ * One account: its logo, how fresh its figure is, the amount and its share, with the colour of its [slice] in the bar
+ * above. A tap brings its card to the front.
+ */
 @Composable
-private fun WalletRow(card: WalletCardUi, onClick: () -> Unit) {
+private fun WalletRow(card: WalletCardUi, slice: Color?, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        HueAvatar(walletIcon(card.type), walletHue(card.type), size = 40.dp)
+        WalletMark(card.type, size = 40.dp)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(card.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -611,11 +615,17 @@ private fun WalletRow(card: WalletCardUi, onClick: () -> Unit) {
                 else -> Text("—", style = MaterialTheme.typography.titleSmall)
             }
             card.sharePercent?.let { percent ->
-                Text(
-                    shareText(percent),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (slice != null) {
+                        Box(Modifier.size(8.dp).background(slice, CircleShape))
+                        Spacer(Modifier.width(5.dp))
+                    }
+                    Text(
+                        shareText(percent),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import app.myfinance.parser.Wallet
+import app.myfinance.ui.components.Company
+import app.myfinance.ui.components.LogoTile
 import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.Sparkline
@@ -178,7 +180,7 @@ private fun Face(
 /** Everything you have, with its last 30 days, and what came in and went out this month. */
 @Composable
 private fun ColumnScope.TotalFace(state: HomeUiState) {
-    FaceTop("Total balance", AppIcons.AccountBalanceWallet)
+    FaceTop("Total balance") { FaceIcon(AppIcons.AccountBalanceWallet) }
     FaceAmount(state.totalMinor, "RWF", waiting = state.loading)
     FaceNote(state.totalNote)
     // While the figures are being read the card already has its size, so nothing below it jumps.
@@ -194,7 +196,10 @@ private fun ColumnScope.TotalFace(state: HomeUiState) {
 @Composable
 private fun ColumnScope.AccountFace(account: AccountUi) {
     val card = account.card
-    FaceTop(card.name, walletIcon(card.type), card.sharePercent?.let { "${shareText(it)} of your money" })
+    FaceTop(card.name, card.sharePercent?.let { "${shareText(it)} of your money" }) {
+        val company = Company.of(card.type)
+        if (company != null) LogoTile(company, size = TOP) else FaceIcon(walletIcon(card.type))
+    }
     if (card.headline != null) FaceWords(card.headline) else FaceAmount(card.amountMinor, card.currency, counts = false)
     FaceNote(card.freshness ?: card.note)
     FaceTrend(account.trend)
@@ -211,13 +216,12 @@ private fun ColumnScope.AccountFace(account: AccountUi) {
 private fun overdraftText(card: WalletCardUi): String =
     card.headline ?: card.amountMinor?.let { moneyText(abs(it), card.currency) + " owed" } ?: ""
 
+/** What the card is about, with its [mark] in front: the account's logo, or an icon. */
 @Composable
-private fun FaceTop(title: String, icon: ImageVector, share: String? = null) {
+private fun FaceTop(title: String, share: String? = null, mark: @Composable () -> Unit) {
     val colors = AppTheme.colors
     Row(Modifier.heightIn(min = TOP), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(TOP).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = colors.onHero, modifier = Modifier.size(18.dp))
-        }
+        mark()
         Spacer(Modifier.width(10.dp))
         Text(title, style = MaterialTheme.typography.titleSmall, color = colors.onHero, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (share != null) {
@@ -231,6 +235,13 @@ private fun FaceTop(title: String, icon: ImageVector, share: String? = null) {
                 modifier = Modifier.weight(1f).padding(start = 10.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun FaceIcon(icon: ImageVector) {
+    Box(Modifier.size(TOP).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = AppTheme.colors.onHero, modifier = Modifier.size(18.dp))
     }
 }
 

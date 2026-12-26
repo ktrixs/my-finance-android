@@ -19,8 +19,12 @@ android {
         applicationId = "app.myfinance"
         minSdk = 26
         targetSdk = 36
-        versionCode = 22
-        versionName = "0.6.0"
+        versionCode = 23
+        versionName = "0.7.0"
+
+        // The logos of MoMo, I&M, MoKash, Binance and Airtel on their accounts and numbers. They belong to those
+        // companies, and Google Play wants their permission first: -PnoLogos builds without them (see the README).
+        buildConfigField("boolean", "COMPANY_LOGOS", (!providers.gradleProperty("noLogos").isPresent).toString())
     }
 
     // "notif" reads MoMo alerts from notifications only and is the first Play release.
