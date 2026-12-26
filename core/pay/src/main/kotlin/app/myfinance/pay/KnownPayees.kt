@@ -9,7 +9,15 @@ import app.myfinance.parser.Direction
 import app.myfinance.parser.Template
 import java.time.LocalDateTime
 
-enum class PayeeKind {
+/** Who or what a payment goes to, which says what its digits are. */
+enum class PayeeKind(
+    /** Airtime or a bill: it goes to a company, by MTN's own menu for that. */
+    val isBill: Boolean = false,
+    /** The number is your own, as that of your account or your meter, so it goes by the name you give it. */
+    val isYours: Boolean = false,
+    /** The number is another one every time, or there is none, so there is nothing to remember. */
+    val isNew: Boolean = false,
+) {
     /** A person's mobile number. */
     NUMBER,
 
@@ -17,16 +25,43 @@ enum class PayeeKind {
     SHOP,
 
     /** Your own account at a bank. */
-    BANK,
+    BANK(isYours = true),
+
+    /** An MTN line to put airtime on. Your own is the one without digits ([OWN_LINE]). */
+    LINE(isBill = true),
+
+    /** An electricity meter (Cash Power). */
+    METER(isBill = true, isYours = true),
+
+    /** Your customer number for water, at WASAC. */
+    WATER(isBill = true, isYours = true),
+
+    /** A bill that Irembo made out, for a service of the government. */
+    IREMBO(isBill = true, isNew = true),
+
+    /** A TV card or decoder. */
+    TV(isBill = true, isYours = true),
+
+    /** Data, calls and SMS for your own line, which needs no digits. */
+    BUNDLES(isBill = true, isNew = true),
+
+    /** Your internet at home, from CanalBox. */
+    CANALBOX(isBill = true, isYours = true),
+
+    /** A tax declaration, by the number Rwanda Revenue Authority gave it. */
+    TAXES(isBill = true, isNew = true),
 }
+
+/** The digits of a payment that has none: it is for the line it is paid from, or MTN's window asks for them. */
+const val OWN_LINE = ""
 
 /** Someone you paid from the app, as it remembers them. */
 data class SavedPayee(
     val id: Long,
     val kind: PayeeKind,
-    /** The phone number, shop's code or account number. */
+    /** The phone number, shop's code, account number or meter. */
     val digits: String,
-    /** What you call them: the name in your contacts, say. */
+    /** What you call them: the name in your contacts, say, or "Home" for a meter. */
     val name: String? = null,
     /** Their name as MoMo writes it, learned from the message about a payment. */
     val momoName: String? = null,
@@ -68,9 +103,11 @@ data class KnownPayee(
 
     private fun unnamed(): String = when {
         digits == null -> "Someone"
-        kind == PayeeKind.NUMBER -> PhoneNumbers.spaced(digits)
+        digits == OWN_LINE -> "My own line"
+        kind == PayeeKind.NUMBER || kind == PayeeKind.LINE -> PhoneNumbers.spaced(digits)
         kind == PayeeKind.SHOP -> "Shop $digits"
-        else -> "Account ${BankAccounts.masked(digits)}"
+        kind == PayeeKind.BANK -> "Account ${BankAccounts.masked(digits)}"
+        else -> digits
     }
 }
 
@@ -112,16 +149,25 @@ object KnownPayees {
         )
     }
 
-    /** Your own accounts at banks, as you typed them, the one you used last first. */
-    fun accounts(saved: List<SavedPayee>): List<KnownPayee> =
-        saved.filter { it.kind == PayeeKind.BANK }.map { payee(PayeeKind.BANK, Group(it.digits, it)) { null } }.sortedByDescending { it.lastAt }
+    /** Your own accounts at banks, or your meters and other numbers for bills, as you typed them. The one you used last comes first. */
+    fun yours(kind: PayeeKind, saved: List<SavedPayee>): List<KnownPayee> =
+        saved.filter { it.kind == kind }.map { payee(kind, Group(it.digits, it)) { null } }.sortedByDescending { it.lastAt }
+
+    /** The lines to offer for airtime: those you put some on before, then the [people] whose number is on MTN. Your own isn't among them. */
+    fun lines(people: List<KnownPayee>, saved: List<SavedPayee>): List<KnownPayee> {
+        val onMtn = people.filter { who -> who.digits != null && (who.network ?: PhoneNumbers.network(who.digits)) != Network.AIRTEL }
+        val before = yours(PayeeKind.LINE, saved).map { line -> line.copy(given = line.given ?: onMtn.firstOrNull { it.digits == line.digits }?.called()) }
+        return before + onMtn.filter { who -> before.none { it.digits == who.digits } }.map { KnownPayee(PayeeKind.LINE, it.digits, given = it.called()) }
+    }
+
+    private fun KnownPayee.called(): String? = name.takeIf { given != null || momoName != null }
 
     /**
      * Who of [known] got [t], to pay them again. By the number or code the message shows, and otherwise by the name
      * when only one of them has it.
      */
     fun whoGot(t: Txn, known: List<KnownPayee>): KnownPayee? {
-        val kind = PaymentMatch.routesOf(t).firstOrNull()?.to ?: return null
+        val kind = PaymentMatch.routesOf(t).firstOrNull()?.to?.takeUnless { it.isBill } ?: return null
         val alike = known.filter { it.kind == kind }
         val digits = if (kind == PayeeKind.NUMBER) PhoneNumbers.local(t.counterpartyPhone) else t.counterparty?.let(ShopNames::codeIn)
         alike.firstOrNull { digits != null && it.digits == digits }?.let { return it }

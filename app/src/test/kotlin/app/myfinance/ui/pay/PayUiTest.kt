@@ -484,7 +484,7 @@ class PayUiTest {
         assertNull(build(PayForm(PayeeKind.BANK), masked).accountOffered)
         assertEquals("123", build(PayForm(PayeeKind.BANK, digits = "20000000124"), masked).shouldEndWith)
         assertNull(build(PayForm(PayeeKind.BANK, digits = "20000000123"), masked).shouldEndWith)
-        assertNull("another bank's", build(PayForm(PayeeKind.BANK, digits = "20000000124", bank = "Savings"), masked).shouldEndWith)
+        assertNull("another bank's", build(PayForm(PayeeKind.BANK, digits = "20000000124", label = "Savings"), masked).shouldEndWith)
     }
 
     @Test

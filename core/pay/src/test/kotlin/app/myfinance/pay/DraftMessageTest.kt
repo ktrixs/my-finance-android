@@ -20,7 +20,7 @@ class DraftMessageTest {
     @Test
     fun `is the message the payment would then be tied to`() {
         for (route in PayRoute.entries) {
-            val waiting = WaitingPayment(1, route, "0780000001", 5_000, NOW, momoName = "ALINE UWASE")
+            val waiting = WaitingPayment(1, route, "0780000001", 5_000, NOW, momoName = "ALINE UWASE".takeUnless { route.to.isBill })
             assertEquals(waiting, PaymentMatch.find(draft(route), listOf(waiting)), "$route")
         }
     }
@@ -42,5 +42,14 @@ class DraftMessageTest {
         val account = KnownPayee(PayeeKind.BANK, "20000000123", given = "I&M Bank")
         assertEquals(TxKind.INTERNAL_TRANSFER, draft(PayRoute.EKASH_ACCOUNT, account).kind)
         assertEquals(Categories.TRANSFERS, filed.categorize(draft(PayRoute.EKASH_ACCOUNT, account)).category)
+    }
+
+    @Test
+    fun `files a bill by its company, whatever you call the meter`() {
+        fun filed(route: PayRoute) = Categorizer().categorize(draft(route, KnownPayee(route.to, "12345678901", given = "My sister's café"))).category
+        for (route in listOf(PayRoute.ELECTRICITY, PayRoute.WATER)) assertEquals(Categories.UTILITIES, filed(route), "$route")
+        for (route in listOf(PayRoute.AIRTIME, PayRoute.BUNDLES, PayRoute.CANALBOX)) assertEquals(Categories.AIRTIME_DATA, filed(route), "$route")
+        assertEquals(Categories.TV_SUBSCRIPTIONS, filed(PayRoute.TV))
+        for (route in listOf(PayRoute.IREMBO, PayRoute.TAXES)) assertEquals(Categories.TAXES_GOV, filed(route), "$route")
     }
 }

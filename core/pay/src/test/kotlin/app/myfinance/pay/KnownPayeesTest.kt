@@ -1,10 +1,12 @@
 package app.myfinance.pay
 
 import app.myfinance.insights.Txn
+import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import app.myfinance.pay.Payments.NOW
 import app.myfinance.pay.Payments.byEkash
 import app.myfinance.pay.Payments.categorized
+import app.myfinance.pay.Payments.payment
 import app.myfinance.pay.Payments.toPerson
 import app.myfinance.pay.Payments.toShop
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -179,7 +181,8 @@ class KnownPayeesTest {
 
     @Test
     fun `lists your own accounts by what you call them`() {
-        val accounts = KnownPayees.accounts(
+        val accounts = KnownPayees.yours(
+            PayeeKind.BANK,
             listOf(
                 SavedPayee(1, PayeeKind.BANK, "12345678002", "I&M Bank", lastUsedAt = NOW.minusDays(3)),
                 SavedPayee(2, PayeeKind.BANK, "99990000111122", lastUsedAt = NOW),
@@ -187,6 +190,57 @@ class KnownPayeesTest {
             ),
         )
         assertEquals(listOf("Account •••• 122", "I&M Bank"), accounts.map { it.name })
+    }
+
+    @Test
+    fun `keeps your meters apart from everyone else, and names them by what you call them`() {
+        val saved = listOf(
+            SavedPayee(1, PayeeKind.METER, "12345678901", "Home", lastUsedAt = NOW.minusDays(9)),
+            SavedPayee(2, PayeeKind.METER, "12345678902", lastUsedAt = NOW.minusDays(1)),
+            SavedPayee(3, PayeeKind.WATER, "30001234"),
+            SavedPayee(4, PayeeKind.BANK, "12345678002", "I&M Bank"),
+        )
+        assertEquals(listOf("12345678902", "Home"), KnownPayees.yours(PayeeKind.METER, saved).map { it.name })
+        assertEquals(listOf("30001234"), KnownPayees.yours(PayeeKind.WATER, saved).map { it.name })
+        assertEquals(emptyList<KnownPayee>(), KnownPayees.people(emptyList(), saved))
+    }
+
+    @Test
+    fun `offers airtime for lines that had some before, then for people on MTN`() {
+        val history = categorized(
+            toPerson("ALINE UWASE", 5_000, NOW.minusDays(1), phone = "250780000001"),
+            toPerson("PATRICK NSHUTI", 3_000, NOW.minusDays(2), phone = "*********002"),
+            byEkash("SANDRINE UWERA", "AIRTEL", 2_000, NOW.minusDays(3)),
+        )
+        val saved = listOf(
+            SavedPayee(1, PayeeKind.LINE, "0790000009", "My other line", lastUsedAt = NOW.minusDays(8)),
+            SavedPayee(2, PayeeKind.LINE, "0780000001", lastUsedAt = NOW.minusDays(9)),
+            SavedPayee(3, PayeeKind.NUMBER, "0730000001", "Sandrine", momoName = "SANDRINE UWERA"),
+            SavedPayee(4, PayeeKind.NUMBER, "0780000005", "Eric"),
+            SavedPayee(5, PayeeKind.NUMBER, "0780000006"),
+        )
+        val lines = KnownPayees.lines(KnownPayees.people(history, saved), saved)
+        assertEquals(
+            listOf("My other line" to "0790000009", "Aline Uwase" to "0780000001", "Eric" to "0780000005", "0780 000 006" to "0780000006"),
+            lines.map { it.name to it.digits },
+            "an Airtel number and one MoMo hides can't get any",
+        )
+        assertEquals(setOf(PayeeKind.LINE), lines.map { it.kind }.toSet())
+    }
+
+    @Test
+    fun `calls a line and a meter by your name for them, or by the number`() {
+        fun name(kind: PayeeKind, digits: String, given: String? = null) = KnownPayee(kind, digits, given).name
+        assertEquals("My own line", name(PayeeKind.LINE, OWN_LINE))
+        assertEquals("0790 000 009", name(PayeeKind.LINE, "0790000009"))
+        assertEquals("880000000001", name(PayeeKind.IREMBO, "880000000001"))
+        assertEquals("Home", name(PayeeKind.METER, "12345678901", given = "Home"))
+    }
+
+    @Test
+    fun `never says who got a bill, which only names the company`() {
+        val meter = KnownPayee(PayeeKind.METER, "12345678901")
+        assertNull(KnownPayees.whoGot(payment(Template.MOMO_BILL_PAYMENT, "MTN Cash Power", 5_000), listOf(meter)))
     }
 
     @Test

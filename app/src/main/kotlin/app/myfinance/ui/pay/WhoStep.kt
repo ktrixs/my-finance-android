@@ -50,6 +50,7 @@ import app.myfinance.pay.BankAccounts
 import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.MomoSim
 import app.myfinance.pay.Network
+import app.myfinance.pay.OWN_LINE
 import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.PhoneNumbers
@@ -66,27 +67,42 @@ import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
 import kotlin.math.absoluteValue
 
-/** Who gets it: a number on MTN or Airtel, a shop or your own bank. */
+/** Who gets it: a number on MTN or Airtel, a shop or your own bank. Or whose bill it is, which has a page to itself. */
 @Composable
-internal fun WhoStep(form: PayForm, state: PayUiState, actions: PayActions, sim: Sim, contactProblem: String?, onForget: (KnownPayee) -> Unit) {
+internal fun WhoStep(
+    form: PayForm,
+    state: PayUiState,
+    actions: PayActions,
+    sim: Sim,
+    contactProblem: String?,
+    onForget: (KnownPayee) -> Unit,
+    onChangeSim: () -> Unit,
+) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding).padding(top = 4.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(CardGap),
     ) {
         // The number itself can move the choice, which the state knows. For a moment after a tap it is still about the kind before.
         val route = PayRoute.of(form.kind, state.network.takeIf { state.kind == form.kind } ?: form.network ?: Network.MTN)
-        SlidingChoice(
-            PayText.ROUTES.map(PayText::route),
-            PayText.ROUTES.indexOf(route),
-            onChoose = { actions.onRoute(PayText.ROUTES[it]) },
-            Modifier.fillMaxWidth().arrives(),
-        )
-        SimNotices(sim, state.sim, actions.onSim)
-        if (form.kind == PayeeKind.BANK) {
-            AccountsCard(form, state, actions, onForget)
-        } else {
-            PayeeCard(form, state, route, actions, contactProblem, onForget)
+        val bill = Bills.of(form.kind)
+        if (bill == null) {
+            SlidingChoice(
+                PayText.ROUTES.map(PayText::route),
+                PayText.ROUTES.indexOf(route),
+                onChoose = { actions.onRoute(PayText.ROUTES[it]) },
+                Modifier.fillMaxWidth().arrives(),
+            )
         }
+        SimNotices(sim, state.sim, actions.onSim)
+        when {
+            form.kind.isYours -> YoursCard(form, state, bill, actions, onForget)
+            bill?.number != null -> AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)) {
+                NumberField(form, bill, bill.number, actions)
+            }
+            form.kind == PayeeKind.BUNDLES -> AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 6.dp)) { PayeeRow(OWN_BUNDLES) }
+            else -> PayeeCard(form, state, route, actions, contactProblem, onForget)
+        }
+        if (bill != null && !route.asksHowMuch) AtMtnCard(state, onChangeSim)
     }
 }
 
@@ -282,7 +298,7 @@ private fun PayeeRow(
 ) {
     Row(
         Modifier.fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClickLabel = "Pay ${payee.name}", onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = "Choose ${payee.name}", onClick = onClick) else Modifier)
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -314,7 +330,10 @@ internal fun PayeeName(payee: KnownPayee, about: String, modifier: Modifier = Mo
 @Composable
 internal fun PayeeAvatar(payee: KnownPayee, modifier: Modifier = Modifier) {
     val hue = AVATAR_HUES[(payee.key.hashCode() % AVATAR_HUES.size).absoluteValue]
+    // Someone else's line is a person; everything else a bill is for looks like that bill.
+    val bill = Bills.of(payee.kind)?.takeIf { payee.kind != PayeeKind.LINE || payee.digits == OWN_LINE }
     when {
+        bill != null -> HueAvatar(bill.icon, bill.hue, modifier)
         payee.kind == PayeeKind.BANK -> HueAvatar(AppIcons.AccountBalance, Hue.BLUE, modifier)
         payee.kind == PayeeKind.SHOP -> HueAvatar(AppIcons.Storefront, hue, modifier)
         payee.given == null && payee.momoName == null -> HueAvatar(AppIcons.Person, Hue.GRAY, modifier)
@@ -322,35 +341,101 @@ internal fun PayeeAvatar(payee: KnownPayee, modifier: Modifier = Modifier) {
     }
 }
 
-/** Your own accounts at banks, and a place to add one. */
+/** What is your own, your accounts at banks or the numbers of a [bill], and a place to add one. */
 @Composable
-private fun AccountsCard(form: PayForm, state: PayUiState, actions: PayActions, onForget: (KnownPayee) -> Unit) {
+private fun YoursCard(form: PayForm, state: PayUiState, bill: Bill?, actions: PayActions, onForget: (KnownPayee) -> Unit) {
+    val number = bill?.number
     AppCard(Modifier.fillMaxWidth().animateContentSize(), contentPadding = PaddingValues(vertical = 14.dp)) {
-        SectionHeader(
-            "To your own account",
-            Modifier.padding(horizontal = 20.dp),
-            subtitle = "By eKash. It's your own money moving, so it won't count as spending.",
-        )
-        Spacer(Modifier.height(6.dp))
-        state.choices.forEach { account ->
-            PayeeRow(account, onClick = { actions.onPick(account) }) {
-                if (state.payee?.digits == account.digits) {
+        if (number == null) {
+            SectionHeader(
+                "To your own account",
+                Modifier.padding(horizontal = 20.dp),
+                subtitle = "By eKash. It's your own money moving, so it won't count as spending.",
+            )
+            Spacer(Modifier.height(6.dp))
+        } else if (number.saved != null && state.choices.isNotEmpty()) {
+            SectionHeader(number.saved, Modifier.padding(horizontal = 20.dp))
+            Spacer(Modifier.height(6.dp))
+        }
+        state.choices.forEach { mine ->
+            PayeeRow(mine, onClick = { actions.onPick(mine) }) {
+                if (state.payee?.digits == mine.digits) {
                     Icon(AppIcons.CheckCircle, contentDescription = "Chosen", tint = MaterialTheme.colorScheme.primary)
                 }
-                IconButton(onClick = { onForget(account) }) {
-                    Icon(AppIcons.Delete, contentDescription = "Forget ${account.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                IconButton(onClick = { onForget(mine) }) {
+                    Icon(AppIcons.Delete, contentDescription = "Forget ${mine.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                 }
             }
         }
-        if (addsAccount(form, state)) {
-            AccountFields(form, state, actions)
+        if (addsYours(form, state)) {
+            if (number == null) AccountFields(form, state, actions) else BillFields(form, bill, number, actions)
         } else if (!state.loading) {
-            TextButton(onClick = { actions.onAddAccount(true) }, modifier = Modifier.padding(horizontal = 8.dp)) {
+            TextButton(onClick = { actions.onAddYours(true) }, modifier = Modifier.padding(horizontal = 8.dp)) {
                 Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Add another account")
+                Text(number?.addAnother ?: "Add another account")
             }
         }
+    }
+}
+
+/** A meter or the like of yours to add: its number, and what you call it. It is kept once you pay for it. */
+@Composable
+private fun BillFields(form: PayForm, bill: Bill, number: BillNumber, actions: PayActions) {
+    Column(Modifier.padding(horizontal = 20.dp)) {
+        NumberField(form, bill, number, actions, last = false)
+        Spacer(Modifier.height(4.dp))
+        OutlinedTextField(
+            value = form.label,
+            onValueChange = actions.onLabel,
+            label = { Text("What you call it, if you like") },
+            placeholder = { Text("Home") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (form.adding) TextButton(onClick = { actions.onAddYours(false) }, modifier = Modifier.align(Alignment.End)) { Text("Cancel") }
+    }
+}
+
+/** The number a [bill] goes by, and where to find it. */
+@Composable
+private fun NumberField(form: PayForm, bill: Bill, number: BillNumber, actions: PayActions, last: Boolean = true) {
+    OutlinedTextField(
+        value = form.digits,
+        onValueChange = actions.onDigits,
+        label = { Text(number.name) },
+        supportingText = { Text(if (bill.needsNumber) number.where else "${number.where} Type it here, and you can paste it in MTN's window.") },
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Characters,
+            autoCorrectEnabled = false,
+            keyboardType = if (bill.kind == PayeeKind.CANALBOX) KeyboardType.Text else KeyboardType.Number,
+            imeAction = if (last) ImeAction.Done else ImeAction.Next,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** Where only MTN can say what there is to pay: what its window does next, what MoMo charges, and the SIM card it goes out on. */
+@Composable
+private fun AtMtnCard(state: PayUiState, onChangeSim: () -> Unit) {
+    AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 14.dp)) {
+        SectionHeader("In MTN's window", Modifier.padding(horizontal = 20.dp))
+        Spacer(Modifier.height(4.dp))
+        Text(
+            PayText.next(state),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+        val fee = PayText.billFee(state)
+        val card = state.sim.card?.takeIf { state.sim.cards.size > 1 }
+        if (fee != null || card != null) Spacer(Modifier.height(10.dp))
+        card?.let { SimLine(it, onChangeSim) }
+        fee?.let { CostLine("MoMo's fee", it) }
     }
 }
 
@@ -389,20 +474,23 @@ private fun AccountFields(form: PayForm, state: PayUiState, actions: PayActions)
         )
         Spacer(Modifier.height(4.dp))
         OutlinedTextField(
-            value = form.bank,
-            onValueChange = actions.onBank,
+            value = form.label,
+            onValueChange = actions.onLabel,
             label = { Text("Bank") },
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
             modifier = Modifier.fillMaxWidth(),
         )
-        if (form.adding) TextButton(onClick = { actions.onAddAccount(false) }, modifier = Modifier.align(Alignment.End)) { Text("Cancel") }
+        if (form.adding) TextButton(onClick = { actions.onAddYours(false) }, modifier = Modifier.align(Alignment.End)) { Text("Cancel") }
     }
 }
 
 @Composable
 internal fun Hint(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
     Text(text, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp))
+
+/** Bundles go to the line they are paid from. */
+private val OWN_BUNDLES = KnownPayee(PayeeKind.BUNDLES, OWN_LINE)
 
 private val AVATAR_HUES = listOf(Hue.AQUA, Hue.ORANGE, Hue.VIOLET, Hue.GREEN, Hue.MAGENTA, Hue.YELLOW)

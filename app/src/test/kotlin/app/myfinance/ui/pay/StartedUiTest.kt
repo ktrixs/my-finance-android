@@ -25,7 +25,7 @@ class StartedUiTest {
         id = 1, route = route, digits = digits, name = name, momoName = momoName, amountMinor = 5_000, startedAt = 0, utcOffsetSeconds = 7_200,
     )
 
-    private fun ui(payment: StartedPaymentEntity, filledIn: FilledIn = FilledIn.ALL, way: CodeWay = CodeWay.START) =
+    private fun ui(payment: StartedPaymentEntity, filledIn: FilledIn = FilledIn.ALL, way: CodeWay = CodeWay.start(payment.route)) =
         StartedUi.of(payment, null, filledIn, way)
 
     private fun words(payment: StartedPaymentEntity) = ui(payment).let { listOf(it.name, it.to, it.nameAtMtn) }
@@ -69,7 +69,7 @@ class StartedUiTest {
         )
         val ledger = AnalyticsRepository.build(listOf(message), SampleData.wallets, emptyList())
         val paid = opened(PayRoute.MOMO_NUMBER, "0780000001", "My sister").copy(status = PaymentStatus.PAID, transactionId = 7)
-        fun said(payment: StartedPaymentEntity, ledger: Ledger?) = StartedUi.of(payment, ledger, FilledIn.ALL, CodeWay.START).paid
+        fun said(payment: StartedPaymentEntity, ledger: Ledger?) = StartedUi.of(payment, ledger, FilledIn.ALL, CodeWay.start(payment.route)).paid
         assertEquals(StartedUi.Paid(7, 5_000, 100, 41_300, "Aline Uwase", Categories.SENT_PEOPLE), said(paid, ledger))
         assertEquals("another amount was typed in MTN's window", 5_000L, said(paid.copy(amountMinor = 500), ledger)?.amountMinor)
         assertNull("not paid", said(paid.copy(status = PaymentStatus.WAITING), ledger))
@@ -86,7 +86,7 @@ class StartedUiTest {
         assertNull("it was tried with this one", less(FilledIn.ALL, menu.trying().usedFor(1)))
         assertNull("you said no", less(FilledIn.KIND, menu.enough()))
         assertNull("not how such payments go now", less(FilledIn.NOTHING, menu))
-        assertNull("nothing left to save", less(FilledIn.ALL, CodeWay.START))
+        assertNull("nothing left to save", less(FilledIn.ALL, CodeWay.start(paid.route)))
         assertNull("only once it's paid", ui(paid.copy(status = PaymentStatus.WAITING), FilledIn.KIND, menu).paid)
     }
 

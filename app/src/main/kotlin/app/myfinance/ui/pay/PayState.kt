@@ -21,6 +21,7 @@ import app.myfinance.insights.SafeToSpend
 import app.myfinance.insights.Txn
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.AMOUNT_AT_MTN
 import app.myfinance.pay.AfterPayment
 import app.myfinance.pay.BankAccounts
 import app.myfinance.pay.CodeWay
@@ -33,10 +34,12 @@ import app.myfinance.pay.MomoSim
 import app.myfinance.pay.MtnCodes
 import app.myfinance.pay.Network
 import app.myfinance.pay.NewPayment
+import app.myfinance.pay.OWN_LINE
 import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.PaymentMatch
 import app.myfinance.pay.PhoneNumbers
+import app.myfinance.pay.PowerToken
 import app.myfinance.pay.SavedPayee
 import app.myfinance.ui.home.PlanSettings
 import app.myfinance.ui.home.SafeNow
@@ -56,12 +59,12 @@ data class PayForm(
     val query: String = "",
     /** Picked from the list or from your contacts. */
     val picked: KnownPayee? = null,
-    /** The number or code of a [picked] one whose messages hide it, or your own account's number. */
+    /** The number or code of a [picked] one whose messages hide it, or the number of your own account, your meter or a bill. */
     val digits: String = "",
-    /** Adding an account of yours, instead of moving money to one the app has. */
+    /** Adding an account or a meter of yours, instead of paying to one the app has. */
     val adding: Boolean = false,
-    /** The bank the new account is at. */
-    val bank: String = MY_BANK,
+    /** What to call the new one: the bank an account is at, or "Home" for a meter. */
+    val label: String = if (kind == PayeeKind.BANK) MY_BANK else "",
     /** The network you chose on top. A number that is known to be on the other one, or starts like it, goes there. */
     val network: Network? = null,
     /** Who you chose [network] for, when there was someone by then: it holds for them, whatever their number says. */
@@ -141,13 +144,15 @@ class PayData(
     val waiting: List<StartedPaymentEntity> = emptyList(),
     val plan: PlanSettings = PlanSettings(),
     val binance: BinanceState? = null,
-    val codeWay: (PayRoute) -> CodeWay = { CodeWay.START },
+    val codeWay: (PayRoute) -> CodeWay = CodeWay::start,
 ) {
     val txns: List<Txn> = ledger.rows.filter { it.wallet.type == Wallet.MOMO }.map { it.categorized.txn }
     val categorizer = Categorizer(rules.associate { it.matchKey to it.categoryKey }, settings, ledger.rows.map { it.categorized.txn })
     val people: List<KnownPayee> = KnownPayees.people(ledger.categorized, saved)
     val shops: List<KnownPayee> = KnownPayees.shops(ledger.categorized, saved)
-    val accounts: List<KnownPayee> = KnownPayees.accounts(saved)
+    private val yours: Map<PayeeKind, List<KnownPayee>> = PayeeKind.entries.filter { it.isYours }.associateWith { KnownPayees.yours(it, saved) }
+    val accounts: List<KnownPayee> get() = known(PayeeKind.BANK)
+    private val lines: List<KnownPayee> by lazy { listOf(PayUi.MY_LINE) + KnownPayees.lines(people, saved) }
 
     /** Your accounts at the bank as MoMo names them when money comes in from there, whole or only their end. */
     val accountsSeen: List<String> = ledger.categorized
@@ -159,11 +164,23 @@ class PayData(
     val momoMinor: Long? = momo?.balanceMinor
     val momoAt: Long? = momo?.balanceAt
 
+    /** Everyone or everything the app knows a number of, the likeliest first. */
     fun known(kind: PayeeKind): List<KnownPayee> = when (kind) {
         PayeeKind.NUMBER -> people
         PayeeKind.SHOP -> shops
-        PayeeKind.BANK -> accounts
+        PayeeKind.LINE -> lines
+        else -> yours[kind].orEmpty()
     }
+
+    private val billAmounts: Map<PayRoute, List<Long>> by lazy {
+        txns.sortedByDescending { it.at }
+            .flatMap { t -> PaymentMatch.routesOf(t).filter { it.to.isBill }.map { it to t.amountMinor } }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, amounts) -> amounts.distinct() }
+    }
+
+    /** What the last bills paid by [route] came to, newest first, each amount once. */
+    fun lastAmounts(route: PayRoute): List<Long> = billAmounts[route].orEmpty()
 }
 
 /** What is still missing before the payment can be opened. */
@@ -213,6 +230,8 @@ data class PayUiState(
     val first: Boolean = false,
     val quickAmounts: List<Long> = emptyList(),
     val cost: AfterPayment? = null,
+    /** What MoMo charges for a bill that only MTN's window says the amount of, where that doesn't depend on it. */
+    val billFee: Long? = null,
     val filed: Filed? = null,
     /** The payment to make ("Tuition") that this pays. */
     val planned: String? = null,
@@ -235,8 +254,17 @@ object PayUi {
     /** How many "Show more" adds. Never everyone at once: that can be hundreds, and would hold up the screen. */
     const val MORE = 20
     private const val QUICK_AMOUNTS = 4
+    private const val LAST_AMOUNTS = 2
     private val ROUND_AMOUNTS = listOf(1_000L, 2_000L, 5_000L, 10_000L)
     private val AMOUNTS_TO_BANK = listOf(20_000L, 50_000L, 100_000L)
+    private val AMOUNTS_OF_AIRTIME = listOf(500L, 1_000L, 2_000L, 5_000L)
+    private val AMOUNTS_OF_POWER = listOf(2_000L, 5_000L, 10_000L, 20_000L)
+
+    /** Bills whose fee MTN publishes as one amount. */
+    private val ONE_FEE = setOf(PayRoute.WATER, PayRoute.IREMBO)
+
+    /** The line your MoMo is on: the one airtime goes to unless you say otherwise. */
+    val MY_LINE = KnownPayee(PayeeKind.LINE, OWN_LINE)
 
     /** The network of a shop or a bank, and what a number starts like. */
     private val NEITHER = Pair<Network?, Network?>(null, null)
@@ -261,11 +289,12 @@ object PayUi {
             sim.unknown -> Missing.SIM
             payee == null -> Missing.PAYEE
             digits == null || !MtnCodes.fits(route, digits) -> Missing.DIGITS
-            amount == null || tooLarge -> Missing.AMOUNT
+            route.asksHowMuch && (amount == null || tooLarge) -> Missing.AMOUNT
             else -> null
         }
 
-        val draft = payee?.takeIf { form.kind != PayeeKind.BANK }?.let { DraftMessage.of(route, it, amount ?: 0, fee ?: 0, now) }
+        val due = if (route.asksHowMuch) amount else AMOUNT_AT_MTN
+        val draft = payee?.takeIf { form.kind != PayeeKind.BANK && route.asksHowMuch }?.let { DraftMessage.of(route, it, amount ?: 0, fee ?: 0, now) }
         val categorized = draft?.let(data.categorizer::categorize)
         val filed = when {
             categorized == null -> null
@@ -275,20 +304,20 @@ object PayUi {
         }
         val paid = if (categorized != null && filed != null && amount != null && !tooLarge) categorized.copy(category = filed.category, source = filed.source) else null
         val choices = when {
-            form.kind == PayeeKind.BANK -> data.accounts
+            form.kind.isYours -> data.known(form.kind)
             // All that is missing is their number.
             form.picked != null && form.picked.digits == null -> emptyList()
             else -> choices(form, network, data).filter { it.key != payee?.key }
         }
         val most = when {
-            form.kind == PayeeKind.BANK -> choices.size
+            form.kind.isYours -> choices.size
             form.query.isBlank() -> form.showing
             else -> maxOf(form.showing, MATCHES)
         }
 
         return PayUiState(
             loading = false,
-            step = step(form, clear = digits != null && MtnCodes.fits(route, digits)),
+            step = step(form, clear = route.asksHowMuch && digits != null && MtnCodes.fits(route, digits)),
             kind = form.kind,
             momoMinor = data.momoMinor,
             momoAt = data.momoAt,
@@ -304,17 +333,18 @@ object PayUi {
                 ?.takeIf { form.kind == PayeeKind.BANK && form.digits.isEmpty() },
             maybeSame = maybeSame(form, data),
             first = digits != null && payee.times == 0 && payee.lastAt == null,
-            quickAmounts = quickAmounts(form, payee),
+            quickAmounts = quickAmounts(route, payee, data),
             cost = if (amount == null || fee == null) null else AfterPayment(amount, fee, data.momoMinor, data.ledger.overdraft.availableMinor),
+            billFee = if (route in ONE_FEE) MoMoFees.estimate(route, AMOUNT_AT_MTN, data.txns, today) else null,
             filed = filed,
             planned = paid?.let { PlannedPayments.match(data.ledger.planned.payments, data.ledger.inRwf + it).paymentFor(DraftMessage.ID)?.name },
             safeNow = SafeNow.of(data.summaries, data.ledger, data.plan, today, data.binance),
             safeAfter = paid?.let { SafeNow.after(it, data.summaries, data.ledger, data.plan, today, data.binance) },
-            same = if (digits == null || amount == null) null else same(route, payee, digits, amount, data, now),
+            same = if (digits == null || amount == null || !route.asksHowMuch) null else same(route, payee, digits, amount, data, now),
             tooLarge = tooLarge,
             missing = missing,
-            payment = if (missing != null || payee == null || amount == null) null else {
-                NewPayment(route, payee, amount, form.categoryKey, form.note, form.loanWith)
+            payment = if (missing != null || payee == null || due == null) null else {
+                NewPayment(route, payee, due, form.categoryKey, form.note, form.loanWith)
             },
         )
     }
@@ -326,7 +356,7 @@ object PayUi {
      */
     private fun step(form: PayForm, clear: Boolean): PayStep = when {
         !clear || form.step == PayStep.WHO -> PayStep.WHO
-        form.step == PayStep.HOW_MUCH || form.query.isBlank() -> PayStep.HOW_MUCH
+        form.step == PayStep.HOW_MUCH || (form.query.isBlank() && form.digits.isBlank()) -> PayStep.HOW_MUCH
         else -> PayStep.WHO
     }
 
@@ -337,11 +367,21 @@ object PayUi {
         val kind = route.to
         val form = PayForm(kind, network = route.network).withAmount(t.amountMinor.toString())
         if (kind == PayeeKind.BANK) return form
+        if (kind.isBill) {
+            // MoMo names only the company. Whose bill it was is there when it was paid from the app.
+            val digits = if (kind == PayeeKind.LINE) PhoneNumbers.local(t.counterpartyPhone) else PowerToken.of(row.entity.token, t.description)?.meter
+            val known = data.known(kind).firstOrNull { it.digits == digits }
+            return form.copy(picked = known ?: digits?.let { KnownPayee(kind, it) }, categoryKey = t.categoryOverride)
+        }
         val payee = KnownPayees.whoGot(t, data.known(kind))
             ?: KnownPayee(kind, digits = null, momoName = t.counterparty, numberEnd = PhoneNumbers.visibleEnd(t.counterpartyPhone))
         // A category you gave that payment by hand most likely fits this one too.
         return form.copy(picked = payee, categoryKey = t.categoryOverride, loanWith = t.loanWith)
     }
+
+    /** Filled in to pay the one the app knows by [digits], by [route]. How much is yours to say. */
+    fun to(digits: String, route: PayRoute, data: PayData): PayForm =
+        PayForm(route.to, network = route.network).withPayee(data.known(route.to).firstOrNull { it.digits == digits } ?: KnownPayee(route.to, digits))
 
     /** Filled in to pay back all that is owed to [account]'s person. */
     fun payBack(account: LoanAccount, data: PayData): PayForm {
@@ -354,20 +394,30 @@ object PayUi {
 
     /**
      * The one picked, with the number typed for them if it was missing; or whoever has the number or code typed. Of
-     * your own accounts, the one you used last unless you pick another.
+     * your own accounts and meters, the one you used last unless you pick another, and airtime is for your own line.
      */
     private fun payee(form: PayForm, data: PayData): KnownPayee? {
-        if (form.kind == PayeeKind.BANK) return if (form.adding) null else form.picked ?: data.accounts.firstOrNull()
-        form.picked?.let { return if (it.digits != null) it else it.copy(digits = digitsIn(form.digits, it.kind)) }
-        val typed = digitsIn(form.query, form.kind) ?: return null
-        return data.known(form.kind).firstOrNull { it.digits == typed } ?: KnownPayee(form.kind, typed)
+        val known = data.known(form.kind)
+        form.picked?.takeUnless { form.adding }?.let { return if (it.digits != null) it else it.copy(digits = digitsIn(form.digits, it.kind)) }
+        if (form.kind.isYours && !form.adding && known.isNotEmpty()) return known.first()
+        val typed = when {
+            // An account is saved first, and is there to pick then.
+            form.kind == PayeeKind.BANK -> null
+            form.kind == PayeeKind.LINE && form.query.isBlank() -> OWN_LINE
+            form.kind == PayeeKind.NUMBER || form.kind == PayeeKind.SHOP || form.kind == PayeeKind.LINE -> digitsIn(form.query, form.kind)
+            else -> digitsIn(form.digits, form.kind)
+        } ?: return null
+        // A meter that is there already can get its name now.
+        val label = form.label.trim().ifEmpty { null }
+        return known.firstOrNull { it.digits == typed }?.let { if (label == null) it else it.copy(given = label) } ?: KnownPayee(form.kind, typed, given = label)
     }
 
     /** The number, code or account that [text] is, once it is whole. */
     fun digitsIn(text: String, kind: PayeeKind): String? = when (kind) {
-        PayeeKind.NUMBER -> PhoneNumbers.local(text)
+        PayeeKind.NUMBER, PayeeKind.LINE -> PhoneNumbers.local(text)
         PayeeKind.SHOP -> text.trim().takeIf { MtnCodes.fits(PayRoute.MOMO_PAY, it) }
         PayeeKind.BANK -> BankAccounts.clean(text)
+        else -> text.filter { it.isLetterOrDigit() }.uppercase().takeIf { MtnCodes.fits(PayRoute.of(kind), it) }
     }
 
     /**
@@ -407,18 +457,21 @@ object PayUi {
         }
     }
 
-    /** What you paid them last, then round amounts. */
-    private fun quickAmounts(form: PayForm, payee: KnownPayee?): List<Long> =
-        if (form.kind == PayeeKind.BANK) {
-            AMOUNTS_TO_BANK
-        } else {
-            (payee?.lastAmounts.orEmpty() + ROUND_AMOUNTS).distinct().take(QUICK_AMOUNTS)
+    /** What you paid them last, or for such a bill, then round amounts. */
+    private fun quickAmounts(route: PayRoute, payee: KnownPayee?, data: PayData): List<Long> {
+        val (last, round) = when (route) {
+            PayRoute.EKASH_ACCOUNT -> return AMOUNTS_TO_BANK
+            PayRoute.AIRTIME -> data.lastAmounts(route).take(LAST_AMOUNTS) to AMOUNTS_OF_AIRTIME
+            PayRoute.ELECTRICITY -> data.lastAmounts(route).take(LAST_AMOUNTS) to AMOUNTS_OF_POWER
+            else -> payee?.lastAmounts.orEmpty() to ROUND_AMOUNTS
         }
+        return (last + round).distinct().take(QUICK_AMOUNTS)
+    }
 
     /** The digits a number or account should end with, by MoMo's messages, when the ones given end otherwise. */
     private fun shouldEndWith(form: PayForm, payee: KnownPayee?, data: PayData): String? {
         if (form.kind == PayeeKind.BANK) {
-            val account = BankAccounts.clean(form.digits)?.takeIf { form.bank.trim() == PayForm.MY_BANK } ?: return null
+            val account = BankAccounts.clean(form.digits)?.takeIf { form.label.trim() == PayForm.MY_BANK } ?: return null
             val ends = data.accountsSeen.mapNotNull(BankAccounts::visibleEnd)
             return ends.firstOrNull()?.takeIf { ends.none(account::endsWith) }
         }
@@ -450,7 +503,7 @@ object PayUi {
         val opened = data.waiting.firstOrNull { it.route == route && it.digits == digits && it.amountMinor == amount && soon(inKigali(it.startedAt)) }
         val paid = data.txns.filter { t ->
             t.amountMinor == amount && soon(t.at) && route in PaymentMatch.routesOf(t) &&
-                (route.to == PayeeKind.BANK || KnownPayees.whoGot(t, listOf(payee)) != null)
+                (route.to == PayeeKind.BANK || route.to.isBill || KnownPayees.whoGot(t, listOf(payee)) != null)
         }.maxByOrNull { it.at }
         return paid?.let { SamePayment(it.at, confirmed = true) } ?: opened?.let { SamePayment(inKigali(it.startedAt), confirmed = false) }
     }

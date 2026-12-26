@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import app.myfinance.data.db.PaymentStatus
 import app.myfinance.pay.FilledIn
+import app.myfinance.pay.OWN_LINE
 import app.myfinance.pay.Opened
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.SimCard
@@ -142,6 +143,7 @@ fun StartedContent(
                 Headline(shown, opened)
                 when (shown.status) {
                     PaymentStatus.PAID -> {
+                        shown.paid?.token?.let { TokenCard(it) }
                         PaidCard(shown)
                         shown.paid?.less?.let { less ->
                             if (less.chosen) {
@@ -211,7 +213,11 @@ private fun RefusedCard(payment: StartedUi, sim: SimUsed?, actions: StartedActio
 /** Who and how much, where MTN's window leaves it readable while you type them there. */
 @Composable
 internal fun PaymentTopBar(payment: StartedUi, onBack: () -> Unit) =
-    AppTopBar(PayText.money(payment.amountMinor), subtitle = PayText.toWhom(payment), onBack = onBack)
+    if (payment.route.asksHowMuch) {
+        AppTopBar(PayText.money(payment.amountMinor), subtitle = PayText.toWhom(payment), onBack = onBack)
+    } else {
+        AppTopBar(PayText.name(payment), subtitle = payment.to ?: "From your MoMo", onBack = onBack)
+    }
 
 /** How it stands. Once MTN's window is out of the way, also how much and to whom. */
 @Composable
@@ -242,9 +248,11 @@ private fun Headline(payment: StartedUi, opened: Opened?) {
         )
         if (payment.status == PaymentStatus.WAITING) return@Column
         Spacer(Modifier.height(10.dp))
-        Text(PayText.money(payment.paid?.amountMinor ?: payment.amountMinor), style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(2.dp))
-        Text("to ${payment.name}", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        (payment.paid?.amountMinor ?: payment.amountMinor.takeIf { payment.route.asksHowMuch })?.let {
+            Text(PayText.money(it), style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(2.dp))
+        }
+        Text(PayText.name(payment), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         payment.to?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = muted) }
         Spacer(Modifier.height(8.dp))
     }
@@ -306,7 +314,7 @@ private fun PaidCard(payment: StartedUi) {
     val paid = payment.paid ?: return
     val left = paid.balanceMinor?.let { moneyText(it, "RWF") }
     val lines = buildList {
-        if (paid.amountMinor != payment.amountMinor) add("You filled in" to PayText.money(payment.amountMinor))
+        if (paid.amountMinor != payment.amountMinor && payment.route.asksHowMuch) add("You filled in" to PayText.money(payment.amountMinor))
         // Who really got it, when the app calls them something else.
         paid.name?.takeIf { !it.equals(payment.name, ignoreCase = true) }?.let { add("Name on MoMo" to it) }
         add("Fee" to if (paid.feeMinor == 0L) "None" else PayText.money(paid.feeMinor))
@@ -331,7 +339,7 @@ private fun FailedCard(payment: StartedUi) {
         Text("MoMo says this payment failed", style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Nothing should have left your MoMo. Before you try again, check the ${PayText.digitsWord(payment.kind)} and that you have enough for the amount and its fee.",
+            "Nothing should have left your MoMo. Before you try again, check ${if (payment.digits == OWN_LINE) "" else "the ${PayText.digitsWord(payment.kind)} and "}that you have enough for the amount and its fee.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

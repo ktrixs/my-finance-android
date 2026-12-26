@@ -66,8 +66,6 @@ class PayTextTest {
         assertEquals("This number starts like an Airtel number. Is it really on MTN MoMo?" to toAirtel, words(Network.MTN, startsLike = Network.AIRTEL))
         val shop = PayUiState(kind = PayeeKind.SHOP)
         assertEquals("a shop is on neither", null to null, PayText.network(shop) to PayText.otherNetwork(shop))
-        assertEquals("every way to pay is offered, once", PayRoute.entries.toSet(), PayText.ROUTES.toSet())
-        assertEquals(PayRoute.entries.size, PayText.ROUTES.size)
     }
 
     @Test

@@ -105,6 +105,7 @@ object SampleData {
             categoryKey: String? = null,
             loanWith: String? = null,
             counterpartyBank: String? = null,
+            token: String? = null,
         ) {
             val delta = if (direction == Direction.CREDIT) amount else -(amount + fee)
             val balance = when (wallet) {
@@ -142,7 +143,7 @@ object SampleData {
                 linkedExternalId = null,
                 valueDate = null,
                 overdraftAvailableMinor = overdraftAvailable,
-                token = null,
+                token = token,
                 createdAt = 0,
                 note = note,
                 categoryKey = categoryKey,
@@ -152,6 +153,14 @@ object SampleData {
 
         fun pay(day: LocalDate, merchant: String, amount: Long, template: Template = Template.MOMO_MERCHANT_PAYMENT) =
             add(1, Direction.DEBIT, TxKind.EXPENSE, amount, at(day), template, counterparty = merchant)
+
+        /** Electricity: MoMo's message brings the token, and the app adds the meter it was bought for once it is paid from there. */
+        fun power(day: LocalDate, amount: Long) {
+            val units = "Electricity units: ${amount / 256}.${amount / 26 % 10}kwH"
+            val meter = if (day.monthValue == 12) ", meter ${if (day.dayOfMonth == 8) "12345678902" else "12345678901"}" else ""
+            val token = List(4) { "%05d".format((day.toEpochDay() * 7_919 * (it + 3)) % 100_000) }.joinToString("-")
+            add(1, Direction.DEBIT, TxKind.EXPENSE, amount, at(day), Template.MOMO_BILL_PAYMENT, counterparty = "MTN Cash Power", description = units + meter, token = token)
+        }
 
         fun send(day: LocalDate, person: String, amount: Long) =
             add(1, Direction.DEBIT, TxKind.EXPENSE, amount, at(day), Template.MOMO_P2P_SENT, counterparty = person, fee = if (amount > 1000) 100 else 0)
@@ -180,7 +189,7 @@ object SampleData {
             // Monthly bills.
             if (d == 3) b.pay(day, "Urban Fit Gym", 30_000)
             if (d == 5) b.pay(day, "Canalplus", 20_000, Template.MOMO_BILL_PAYMENT)
-            if (d == 8 || d == 22) b.pay(day, "MTN Cash Power", b.round(b.rnd(9_000, 14_000), 500).toLong(), Template.MOMO_BILL_PAYMENT)
+            if (d == 8 || d == 22) b.power(day, b.round(b.rnd(9_000, 14_000), 500).toLong())
             if (day.dayOfWeek.value == 1) b.pay(day, "Airtime", listOf(2_000L, 3_000L, 5_000L)[b.rnd(0, 2)], Template.MOMO_BILL_PAYMENT)
             // Groceries twice a week, more in December.
             if (day.dayOfWeek.value == 3 || day.dayOfWeek.value == 6) {
@@ -588,6 +597,10 @@ object SampleData {
         SavedPayee(2, PayeeKind.NUMBER, "0720000002", momoName = "PATRICK NSHUTI", lastUsedAt = today.minusDays(18).atTime(20, 5)),
         SavedPayee(3, PayeeKind.SHOP, "052341", momoName = "Hillview Market", lastUsedAt = today.minusDays(2).atTime(17, 40)),
         SavedPayee(4, PayeeKind.BANK, "20000000123", name = "I&M Bank", lastUsedAt = today.minusDays(9).atTime(8, 15)),
+        SavedPayee(5, PayeeKind.METER, "12345678901", name = "Home", lastUsedAt = today.minusDays(4).atTime(19, 20)),
+        SavedPayee(6, PayeeKind.METER, "12345678902", name = "Shop", lastUsedAt = today.minusDays(13).atTime(8, 40)),
+        SavedPayee(7, PayeeKind.WATER, "30001234", name = "Home", lastUsedAt = today.minusDays(16).atTime(18, 0)),
+        SavedPayee(8, PayeeKind.LINE, "0780000001", name = "Aline", lastUsedAt = today.minusDays(6).atTime(10, 30)),
     )
 
     /** What the Pay screen works with. */

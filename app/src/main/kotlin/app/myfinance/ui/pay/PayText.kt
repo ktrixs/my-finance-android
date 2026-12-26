@@ -3,10 +3,12 @@ package app.myfinance.ui.pay
 import app.myfinance.data.Money
 import app.myfinance.insights.CategorySource
 import app.myfinance.pay.BankAccounts
+import app.myfinance.pay.Billers
 import app.myfinance.pay.FilledIn
 import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.MtnCodes
 import app.myfinance.pay.Network
+import app.myfinance.pay.OWN_LINE
 import app.myfinance.pay.Opened
 import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
@@ -19,7 +21,7 @@ import java.util.Locale
 object PayText {
     private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 
-    /** Every way to pay, in the order it is offered. */
+    /** Every way to pay someone, in the order it is offered. The bills have a list of their own ([Bills.ALL]). */
     val ROUTES = listOf(PayRoute.MOMO_NUMBER, PayRoute.EKASH_NUMBER, PayRoute.MOMO_PAY, PayRoute.EKASH_ACCOUNT)
 
     fun money(minor: Long): String = Money.format(minor, "RWF")
@@ -30,6 +32,17 @@ object PayText {
         PayRoute.EKASH_NUMBER -> "Airtel"
         PayRoute.MOMO_PAY -> "A shop"
         PayRoute.EKASH_ACCOUNT -> "My bank"
+        else -> bill(route.to).title
+    }
+
+    private fun bill(kind: PayeeKind): Bill = checkNotNull(Bills.of(kind)) { "$kind is no bill" }
+
+    /** What to tap to pay such a payment again; null for one that comes only once. */
+    fun again(route: PayRoute): String? = when (route.to) {
+        PayeeKind.BANK -> "Move money again"
+        PayeeKind.LINE, PayeeKind.METER, PayeeKind.BUNDLES -> "Buy again"
+        PayeeKind.IREMBO, PayeeKind.TAXES -> null
+        else -> "Pay again"
     }
 
     /** Under a name: "0780 000 001 · 6 payments", "Number ends in 996 · 1 payment", "Code 05234". */
@@ -57,12 +70,40 @@ object PayText {
                 else -> "Code needed"
             }
             PayeeKind.BANK -> digits?.let(BankAccounts::masked).orEmpty()
+            PayeeKind.BUNDLES -> OWN
+            PayeeKind.LINE -> when {
+                digits == OWN_LINE -> OWN
+                nameless -> "New number"
+                else -> digits?.let(PhoneNumbers::spaced).orEmpty()
+            }
+            // With no name to show above it, the number itself is there already.
+            else -> if (nameless) bill(payee.kind).number?.name.orEmpty() else billNumber(payee.kind, digits.orEmpty()).orEmpty()
+        }
+    }
+
+    private const val OWN = "The line your MoMo is on"
+
+    /** "Meter 12345678901". */
+    private fun billNumber(kind: PayeeKind, digits: String): String? = Billers.numberFor(kind, digits)?.replaceFirstChar { it.uppercase() }
+
+    /** What a bill is for, and then its number where that says more: "Electricity for Home" and "Meter 12345678901". */
+    fun billFor(payee: KnownPayee): Pair<String, String?> {
+        val title = bill(payee.kind).title
+        val digits = payee.digits.orEmpty()
+        return when {
+            payee.kind == PayeeKind.BUNDLES || (payee.kind == PayeeKind.LINE && digits == OWN_LINE) -> "$title for your own line" to null
+            payee.kind == PayeeKind.LINE -> "$title for ${payee.name}" to PhoneNumbers.spaced(digits).takeIf { payee.given != null }
+            else -> (if (payee.given == null) title else "$title for ${payee.given}") to billNumber(payee.kind, digits)
         }
     }
 
     /** What to look at in MTN's window before typing the PIN, for this payee. */
     fun check(state: PayUiState): String? {
         val payee = state.payee?.takeIf { it.digits != null } ?: return null
+        if (payee.kind == PayeeKind.LINE) {
+            return "This number starts like an Airtel number. MTN may refuse airtime for it.".takeIf { payee.digits?.let(PhoneNumbers::network) == Network.AIRTEL }
+        }
+        if (payee.kind.isBill) return null
         val name = payee.nameAtMtn ?: payee.name.takeIf { payee.given == null && payee.momoName != null }
         return when {
             name != null -> sentence("MTN should show the name $name")
@@ -99,9 +140,10 @@ object PayText {
     fun missing(state: PayUiState): String? = when (state.missing) {
         Missing.SIM -> "Choose the SIM your MoMo is on"
         Missing.PAYEE -> when (state.kind) {
-            PayeeKind.NUMBER -> "Pick someone, or type a number"
+            PayeeKind.NUMBER, PayeeKind.LINE -> "Pick someone, or type a number"
             PayeeKind.SHOP -> "Pick a shop, or type its code"
             PayeeKind.BANK -> "Add your account first"
+            else -> "Type ${theDigits(state.kind)}"
         }
         Missing.DIGITS -> if (state.kind == PayeeKind.SHOP) "Type its MoMoPay code" else "Type their number"
         Missing.AMOUNT -> if (state.tooLarge) "At most ${money(MtnCodes.MOST)} at a time" else "Type how much"
@@ -130,31 +172,54 @@ object PayText {
     fun goesTo(state: PayUiState, payee: KnownPayee): String = listOfNotNull(number(payee), state.network?.let(::name)).joinToString(" · ")
 
     fun button(state: PayUiState, amountMinor: Long?): String {
+        if (state.kind.isBill && !PayRoute.of(state.kind).asksHowMuch) return bill(state.kind).button
         val verb = if (state.kind == PayeeKind.BANK) "Move" else "Pay"
         return if (amountMinor == null) verb else "$verb ${money(amountMinor)}"
     }
 
-    /** What MTN's window will ask for, so that nothing there comes as a surprise. */
-    fun asks(kind: PayeeKind, filledIn: FilledIn): String = when (filledIn) {
-        FilledIn.NOTHING -> "Next, choose ${choice(kind)} in MTN's menu. It then ${asked(kind, filledIn)}. The ${digitsWord(kind)} gets copied for you to paste."
-        FilledIn.KIND -> "Next, MTN ${asked(kind, filledIn)}. The ${digitsWord(kind)} gets copied for you to paste."
-        else -> "Next, MTN ${asked(kind, filledIn)}. This app never sees it."
+    /** What MoMo charges for a bill, where the app has no amount to work it out from; null when nobody says. */
+    fun billFee(state: PayUiState): String? = when {
+        state.kind == PayeeKind.TAXES -> "30 to 5,000 RWF, by the amount"
+        state.billFee == 0L -> "None"
+        else -> state.billFee?.let { "About ${money(it)}" }
     }
 
-    private fun asked(kind: PayeeKind, filledIn: FilledIn) = when (filledIn) {
-        FilledIn.ALL -> "asks for your PIN"
-        FilledIn.PAYEE -> "asks how much and for your PIN"
+    /** What MTN's window will do once it opens for what [state] has filled in. */
+    fun next(state: PayUiState): String {
+        val bundles = if (state.kind == PayeeKind.BUNDLES) " Choose to pay with MoMo: a bundle paid from your airtime won't be in your lists." else ""
+        return asks(state.kind, state.filledIn, state.payee?.digits) + bundles
+    }
+
+    /** What MTN's window will ask for, so that nothing there comes as a surprise. [digits] get copied when it asks for them. */
+    fun asks(kind: PayeeKind, filledIn: FilledIn, digits: String? = null): String {
+        val copied = if (digits == OWN_LINE) "" else " The ${digitsWord(kind)} gets copied for you to paste."
+        return when (filledIn) {
+            FilledIn.NOTHING -> "Next, choose ${choice(kind)} in MTN's menu. It then ${asked(kind, filledIn)}.$copied"
+            FilledIn.KIND -> "Next, MTN ${asked(kind, filledIn)}.$copied"
+            else -> "Next, MTN ${asked(kind, filledIn)}. This app never sees it."
+        }
+    }
+
+    private fun asked(kind: PayeeKind, filledIn: FilledIn) = when {
+        filledIn == FilledIn.ALL -> "asks for your PIN"
+        filledIn == FilledIn.PAYEE -> if (PayRoute.of(kind).asksHowMuch) "asks how much and for your PIN" else "shows ${bill(kind).shows}, and asks for your PIN"
+        kind.isBill -> "asks for ${bill(kind).asks}"
         else -> "asks for ${theDigits(kind)}, how much and your PIN"
     }
 
     /** What to choose in MTN's whole menu. */
-    private fun choice(kind: PayeeKind) = if (kind == PayeeKind.SHOP) "MoMoPay" else "Send money"
+    private fun choice(kind: PayeeKind) = when {
+        kind == PayeeKind.SHOP -> "MoMoPay"
+        kind.isBill -> bill(kind).menu.first
+        else -> "Send money"
+    }
 
     private fun choiceAfter(route: PayRoute) = when (route) {
         PayRoute.MOMO_NUMBER -> "to another MTN number"
         PayRoute.EKASH_NUMBER -> "to an Airtel number, by eKash"
         PayRoute.EKASH_ACCOUNT -> "to a bank account, by eKash"
         PayRoute.MOMO_PAY -> "to pay a shop"
+        else -> bill(route.to).menu.second
     }
 
     /** "SIM 2, MTN Rwandacell". */
@@ -172,8 +237,11 @@ object PayText {
             "Without it, the code opens in your dialer and you tap call."
     }
 
-    /** Who a payment goes to, in one line: "to Aline, 0780 000 001". */
-    fun toWhom(payment: StartedUi): String = listOfNotNull("to ${payment.name}", payment.to).joinToString(", ")
+    /** Who a payment goes to, or what it is for: "to Aline", "Electricity for Home". */
+    fun name(payment: StartedUi): String = if (payment.kind.isBill) payment.name else "to ${payment.name}"
+
+    /** The same with the number, in one line: "to Aline, 0780 000 001". */
+    fun toWhom(payment: StartedUi): String = listOfNotNull(name(payment), payment.to).joinToString(", ")
 
     /** One thing to do in MTN's window. */
     data class Step(val title: String, val text: String)
@@ -184,26 +252,56 @@ object PayText {
             add(Step("Tap the call button", "The code is already filled in." + if (severalSims) " Call from the SIM with your MoMo." else ""))
         }
         if (payment.filledIn == FilledIn.NOTHING) add(Step("Choose ${choice(payment.kind)}", "Then ${choiceAfter(payment.route)}."))
-        if (payment.filledIn <= FilledIn.KIND) add(Step("Paste ${theDigits(payment.kind)}", copied(payment)))
-        if (payment.filledIn != FilledIn.ALL) add(Step("Type the amount", "${payment.amountMinor}"))
-        add(
-            Step(
-                "Check the name MTN shows",
-                when {
-                    payment.nameAtMtn != null -> sentence("It should be ${payment.nameAtMtn}")
-                    payment.kind == PayeeKind.BANK -> "It should be your own."
-                    else -> "It should be who you mean to pay. If it isn't, cancel there."
-                },
-            ),
-        )
-        add(Step("Type your MoMo PIN there", "This app never sees it. Once it's paid, this page says so."))
+        if (payment.filledIn <= FilledIn.KIND) addAll(if (payment.kind.isBill) inMenu(payment) else listOf(Step("Paste ${theDigits(payment.kind)}", copied(payment))))
+        if (payment.filledIn != FilledIn.ALL && payment.route.asksHowMuch && payment.kind != PayeeKind.LINE) add(typeAmount(payment))
+        if (payment.kind.isBill) {
+            add(Step("Check what MTN shows", "Look at ${bill(payment.kind).shows}. If something is wrong, cancel there."))
+        } else {
+            add(
+                Step(
+                    "Check the name MTN shows",
+                    when {
+                        payment.nameAtMtn != null -> sentence("It should be ${payment.nameAtMtn}")
+                        payment.kind == PayeeKind.BANK -> "It should be your own."
+                        else -> "It should be who you mean to pay. If it isn't, cancel there."
+                    },
+                ),
+            )
+        }
+        add(Step("Type your MoMo PIN there", "This app never sees it. Once it's paid, this page ${if (payment.kind == PayeeKind.METER) "shows the token" else "says so"}."))
+    }
+
+    private fun typeAmount(payment: StartedUi) = Step("Type the amount", "${payment.amountMinor}")
+
+    /** What MTN's menu for a bill asks, one thing after the other. */
+    private fun inMenu(payment: StartedUi): List<Step> {
+        val number = bill(payment.kind).number
+        val paste = when {
+            payment.digits.isNotEmpty() -> Step("Paste ${theDigits(payment.kind)}", copied(payment))
+            number != null -> Step("Type ${number.the}", number.where)
+            else -> null
+        }
+        return when (payment.kind) {
+            PayeeKind.LINE -> listOfNotNull(
+                Step("Choose airtime", if (payment.digits == OWN_LINE) "Then for your own number." else "Then for another number."),
+                // MTN asks how much before it asks for whom.
+                typeAmount(payment),
+                paste,
+            )
+            PayeeKind.TV -> listOfNotNull(Step("Choose your TV company", "Then the package, if MTN asks."), paste)
+            PayeeKind.BUNDLES -> listOf(
+                Step("Choose a bundle", "MTN shows what there is and what each costs."),
+                Step("Choose MoMo to pay", "Paid from your airtime, it won't be in your lists."),
+            )
+            else -> listOfNotNull(paste)
+        }
     }
 
     private fun copied(payment: StartedUi): String {
         val what = when (payment.kind) {
-            PayeeKind.NUMBER -> PhoneNumbers.spaced(payment.digits)
-            PayeeKind.SHOP -> payment.digits
+            PayeeKind.NUMBER, PayeeKind.LINE -> PhoneNumbers.spaced(payment.digits)
             PayeeKind.BANK -> "It"
+            else -> payment.digits
         }
         return "$what is copied for you. Press and hold where you type, then tap Paste."
     }
@@ -213,7 +311,12 @@ object PayText {
      * open again, it covers the steps. [surer] is what the next code has filled in.
      */
     fun refused(payment: StartedUi, surer: FilledIn): String {
-        val paste = "The ${digitsWord(payment.kind)} gets copied: press and hold to paste it there, then type ${payment.amountMinor}, then your PIN."
+        val amount = "type ${payment.amountMinor}".takeIf { payment.route.asksHowMuch }
+        val number = "press and hold to paste it there".takeIf { payment.digits != OWN_LINE }
+        // Airtime wants the amount first.
+        val order = if (payment.kind == PayeeKind.LINE) listOf("choose airtime", amount, number) else listOf(number, amount)
+        val toDo = order.filterNotNull().ifEmpty { listOf("follow what MTN asks") }.joinToString(", then ") + if (amount == null) ", then type your PIN." else ", then your PIN."
+        val paste = if (number != null) "The ${digitsWord(payment.kind)} gets copied: $toDo" else toDo.replaceFirstChar { it.uppercase() }
         return when (surer) {
             FilledIn.NOTHING -> "Try MTN's whole menu. Choose ${choice(payment.kind)} there, then ${choiceAfter(payment.route)}. $paste"
             FilledIn.KIND -> "Go through MTN's menu instead. $paste"
@@ -234,7 +337,7 @@ object PayText {
 
     /** When MTN refuses its own menu, nothing on this side is left to change. */
     fun refusedAnyway(kind: PayeeKind): String =
-        "MTN may have trouble right now, or can't pay this ${digitsWord(kind)}. Try later, or call MTN on 100."
+        "MTN may have trouble right now${if (kind == PayeeKind.BUNDLES) "" else ", or can't pay this ${digitsWord(kind)}"}. Try later, or call MTN on 100."
 
     /** After a payment that had [now] filled in went through: how the app can save more typing the next time. */
     fun typeLess(kind: PayeeKind, now: FilledIn, more: FilledIn): String {
@@ -251,9 +354,10 @@ object PayText {
     fun lessNextTime(kind: PayeeKind, more: FilledIn): String = "The next time, MTN only ${asked(kind, more)}."
 
     private fun theDigits(kind: PayeeKind): String = when (kind) {
-        PayeeKind.NUMBER -> "the number"
+        PayeeKind.NUMBER, PayeeKind.LINE -> "the number"
         PayeeKind.SHOP -> "the shop's code"
         PayeeKind.BANK -> "your account number"
+        else -> bill(kind).number?.the ?: "what MTN asks"
     }
 
     /** A name at the end can bring its own full stop: MoMo writes "Diane K.". */
@@ -261,16 +365,19 @@ object PayText {
 
     /** What a payee's digits are called. */
     fun digitsWord(kind: PayeeKind): String = when (kind) {
-        PayeeKind.NUMBER -> "number"
+        PayeeKind.NUMBER, PayeeKind.LINE -> "number"
         PayeeKind.SHOP -> "code"
         PayeeKind.BANK -> "account number"
+        else -> theDigits(kind).removePrefix("your ").removePrefix("the ")
     }
 
     /** Paying the same again within minutes. */
     fun same(same: SamePayment, payee: KnownPayee): String {
         val time = same.at.format(TIME)
         return if (same.confirmed) {
-            "You already paid ${payee.name} this amount at $time. This would be a second payment."
+            // MoMo names only the company of a bill, not whose it was.
+            val whom = if (payee.kind.isBill) "this amount for ${bill(payee.kind).title.lowercase()}" else "${payee.name} this amount"
+            "You already paid $whom at $time. This would be a second payment."
         } else {
             "You opened this same payment at $time and MoMo hasn't said how it went. Make sure before you pay again."
         }

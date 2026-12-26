@@ -97,8 +97,10 @@ data class PayActions(
     val onChangePayee: () -> Unit = {},
     val onForget: (KnownPayee) -> Unit = {},
     val onDigits: (String) -> Unit = {},
-    val onAddAccount: (Boolean) -> Unit = {},
-    val onBank: (String) -> Unit = {},
+    /** Another account or meter of yours, or not after all. */
+    val onAddYours: (Boolean) -> Unit = {},
+    /** What the new one is called. */
+    val onLabel: (String) -> Unit = {},
     val onSaveAccount: () -> Unit = {},
     /** On to how much. */
     val onNext: () -> Unit = {},
@@ -224,8 +226,8 @@ fun PayScreen(
                     onChangePayee = viewModel::clearPayee,
                     onForget = viewModel::forget,
                     onDigits = viewModel::setDigits,
-                    onAddAccount = viewModel::addAccount,
-                    onBank = viewModel::setBank,
+                    onAddYours = viewModel::addYours,
+                    onLabel = viewModel::setLabel,
                     onSaveAccount = {
                         focus.clearFocus()
                         viewModel.saveAccount()
@@ -285,7 +287,7 @@ fun PayContent(
         topBar = {
             val at = state.momoAt?.let { HomeStateBuilder.asOfLocal(Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime(), today) }
             AppTopBar(
-                if (state.step == PayStep.WHO) "Pay" else "How much?",
+                Bills.of(state.kind)?.title ?: if (state.step == PayStep.WHO) "Pay" else "How much?",
                 subtitle = if (state.momoMinor != null && at != null) "MoMo had ${moneyText(state.momoMinor, "RWF")}, $at" else "From your MoMo",
                 onBack = actions.onBack,
             )
@@ -296,7 +298,7 @@ fun PayContent(
         Arriving(ready = !state.loading) {
             Steps(form, state, Modifier.fillMaxSize().padding(padding)) { shownForm, shown ->
                 when (shown.step) {
-                    PayStep.WHO -> WhoStep(shownForm, shown, actions, sim, contactProblem, onForget = { forgetting = it })
+                    PayStep.WHO -> WhoStep(shownForm, shown, actions, sim, contactProblem, onForget = { forgetting = it }, onChangeSim = { changingSim = true })
                     PayStep.HOW_MUCH -> HowMuchStep(shownForm, shown, actions, sim, onChangeSim = { changingSim = true }, onCategory = { choosingCategory = true })
                 }
             }
@@ -402,8 +404,9 @@ private fun NextBar(form: PayForm, state: PayUiState, actions: PayActions) {
     val missing = PayText.missing(state)
     val next = when {
         state.loading -> Next("", enabled = false)
-        addsAccount(form, state) -> Next("Save account", enabled = BankAccounts.clean(form.digits) != null, go = actions.onSaveAccount)
-        state.step == PayStep.WHO && (state.missing == null || state.missing == Missing.AMOUNT) -> Next("Next: how much", icon = AppIcons.ArrowForward, go = actions.onNext)
+        form.kind == PayeeKind.BANK && addsYours(form, state) -> Next("Save account", enabled = BankAccounts.clean(form.digits) != null, go = actions.onSaveAccount)
+        state.step == PayStep.WHO && PayRoute.of(state.kind).asksHowMuch && (state.missing == null || state.missing == Missing.AMOUNT) ->
+            Next("Next: how much", icon = AppIcons.ArrowForward, go = actions.onNext)
         missing != null -> Next(missing, enabled = false)
         else -> Next(PayText.button(state, form.amountMinor), step = "pay", go = actions.onPay)
     }
@@ -418,9 +421,9 @@ private fun NextBar(form: PayForm, state: PayUiState, actions: PayActions) {
     )
 }
 
-/** Whether the page asks for an account of yours: another one, or the first. */
-internal fun addsAccount(form: PayForm, state: PayUiState): Boolean =
-    form.kind == PayeeKind.BANK && state.kind == PayeeKind.BANK && !state.loading && (form.adding || state.choices.isEmpty())
+/** Whether the page asks for an account, a meter or the like of yours: another one, or the first. */
+internal fun addsYours(form: PayForm, state: PayUiState): Boolean =
+    form.kind.isYours && state.kind == form.kind && !state.loading && (form.adding || state.choices.isEmpty())
 
 @Composable
 private fun SimDialog(sim: MomoSim, onChoose: (SimCard) -> Unit, onDismiss: () -> Unit) {
@@ -446,10 +449,10 @@ private fun ForgetDialog(payee: KnownPayee, onForget: () -> Unit, onDismiss: () 
         title = { Text("Forget ${payee.name}?") },
         text = {
             Text(
-                if (payee.kind == PayeeKind.BANK) {
-                    "The account number goes from this page. What you moved there stays in your lists."
-                } else {
-                    "The number the app remembers for them goes. What you paid them stays in your lists."
+                when {
+                    payee.kind == PayeeKind.BANK -> "The account number goes from this page. What you moved there stays in your lists."
+                    payee.kind.isYours -> "The ${PayText.digitsWord(payee.kind)} goes from this page. What you paid stays in your lists."
+                    else -> "The number the app remembers for them goes. What you paid them stays in your lists."
                 },
             )
         },

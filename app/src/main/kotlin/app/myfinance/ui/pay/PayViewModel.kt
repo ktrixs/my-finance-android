@@ -131,13 +131,16 @@ class PayViewModel @Inject constructor(
         // Paying someone again, or paying a loan back: filled in from it, unless you were quicker.
         val again = savedState.get<Long>("tx")?.takeIf { it > 0 }
         val loan = savedState.get<String>("loan")
-        if (again != null || loan != null) {
+        val to = savedState.get<String>("to")
+        if (again != null || loan != null || to != null) {
             val empty = form
             viewModelScope.launch {
                 val known = data.filterNotNull().first()
                 val filled = when {
                     again != null -> known.ledger.rows.firstOrNull { it.id == again }?.let { PayUi.again(it, known) }
-                    else -> known.ledger.loans.accounts.firstOrNull { it.key == loan && it.currency == "RWF" }?.let { PayUi.payBack(it, known) }
+                    loan != null -> known.ledger.loans.accounts.firstOrNull { it.key == loan && it.currency == "RWF" }?.let { PayUi.payBack(it, known) }
+                    to != null -> PayUi.to(to, routeAsked(), known)
+                    else -> null
                 }
                 if (filled != null && form == empty) form = filled
             }
@@ -153,8 +156,8 @@ class PayViewModel @Inject constructor(
 
     /** Which page that most likely starts with, for the moment until everything saved is read. */
     private fun stepAsked(): PayStep {
-        val someone = (savedState.get<Long>("tx") ?: 0) > 0 || savedState.get<String>("loan") != null
-        return if (someone || form.kind == PayeeKind.BANK) PayStep.HOW_MUCH else PayStep.WHO
+        val someone = (savedState.get<Long>("tx") ?: 0) > 0 || savedState.get<String>("loan") != null || savedState.get<String>("to") != null
+        return if (someone || form.kind == PayeeKind.BANK || form.kind == PayeeKind.LINE) PayStep.HOW_MUCH else PayStep.WHO
     }
 
     fun setRoute(route: PayRoute) = change { it.to(route) }
@@ -169,11 +172,12 @@ class PayViewModel @Inject constructor(
 
     fun setDigits(text: String) = change { it.copy(digits = text.take(MAX_QUERY)) }
 
-    fun setBank(text: String) = change { it.copy(bank = text.take(MAX_QUERY)) }
+    fun setLabel(text: String) = change { it.copy(label = text.take(MAX_QUERY)) }
 
     fun pick(payee: KnownPayee) = change { it.withPayee(payee) }
 
-    fun addAccount(on: Boolean) = change { it.copy(adding = on, digits = "") }
+    /** Another account, meter or the like of yours, or not after all. */
+    fun addYours(on: Boolean) = change { it.copy(adding = on, digits = "", step = PayStep.WHO) }
 
     fun showMore() = change { it.copy(showing = it.showing + PayUi.MORE) }
 
@@ -211,8 +215,9 @@ class PayViewModel @Inject constructor(
             setDigits(number)
             return
         }
-        val known = data.value?.people?.firstOrNull { it.digits == number }
-        pick((known ?: KnownPayee(PayeeKind.NUMBER, number)).copy(given = contact?.name ?: known?.given))
+        val kind = if (form.kind == PayeeKind.LINE) PayeeKind.LINE else PayeeKind.NUMBER
+        val known = data.value?.known(kind)?.firstOrNull { it.digits == number }
+        pick((known ?: KnownPayee(kind, number)).copy(given = contact?.name ?: known?.given))
     }
 
     fun noContactsApp() {
@@ -222,9 +227,9 @@ class PayViewModel @Inject constructor(
     /** Keeps the number of your own account and picks it. */
     fun saveAccount() {
         val digits = BankAccounts.clean(form.digits) ?: return
-        val name = form.bank.trim().ifEmpty { PayForm.MY_BANK }
+        val name = form.label.trim().ifEmpty { PayForm.MY_BANK }
         viewModelScope.launch {
-            payments.saveAccount(digits, name)
+            payments.saveYours(PayeeKind.BANK, digits, name)
             pick(KnownPayee(PayeeKind.BANK, digits, given = name))
         }
     }
@@ -318,7 +323,7 @@ class PayViewModel @Inject constructor(
     fun openSurer() = openOnce {
         val payment = started.value ?: return@openOnce
         val surer = payment.surer ?: return@openOnce
-        settings.changeCodeWay(payment.route) { it.refused(payment.filledIn, surer) }
+        settings.changeCodeWay(payment.route) { it.refused(payment.route, payment.filledIn, surer) }
         reopen(payment.copy(filledIn = surer))
     }
 
@@ -340,7 +345,7 @@ class PayViewModel @Inject constructor(
 
     private fun dial(payment: StartedUi) {
         // Each time: something else may have been copied since.
-        if (payment.filledIn <= FilledIn.KIND) opener.copy(payment.digits, hidden = payment.kind == PayeeKind.BANK)
+        if (payment.filledIn <= FilledIn.KIND && payment.digits.isNotEmpty()) opener.copy(payment.digits, hidden = payment.kind == PayeeKind.BANK)
         opened = opener.open(payment.code, sims.value?.card)
         savedState[FILLED_IN] = payment.filledIn.name
     }

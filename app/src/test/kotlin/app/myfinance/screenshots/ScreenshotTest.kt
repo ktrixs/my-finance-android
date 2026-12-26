@@ -128,6 +128,7 @@ import app.myfinance.ui.pay.SimUsed
 import app.myfinance.ui.pay.SimsToPickFrom
 import app.myfinance.ui.pay.StartedContent
 import app.myfinance.ui.pay.StartedUi
+import app.myfinance.ui.pay.TokenUi
 import app.myfinance.ui.pay.WHICH_SIM
 import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanContent
@@ -999,9 +1000,65 @@ class ScreenshotTest {
 
     @Test fun payFailed() = still("16-pay-failed") { StartedContent(startedPayment(PaymentStatus.FAILED)) }
 
+    // Airtime and bills
+
+    @Test fun billAirtime() = shoot("19-bill-airtime") { Paying(PayForm(PayeeKind.LINE, amountText = "2000")) }
+
+    @Test fun billAirtimeDark() = shoot("19-bill-airtime-dark", dark = true) { Paying(PayForm(PayeeKind.LINE, amountText = "2000")) }
+
+    @Test fun billAirtimeForWhom() = shoot("19-bill-airtime-for-whom") { Paying(PayForm(PayeeKind.LINE, step = PayStep.WHO)) }
+
+    @Test fun billElectricityDark() = shoot("19-bill-electricity-dark", dark = true) { Paying(PayForm(PayeeKind.METER, amountText = "10000")) }
+
+    @Test fun billMeters() = shoot("19-bill-meters") { Paying(PayForm(PayeeKind.METER, step = PayStep.WHO)) }
+
+    @Test fun billFirstMeterDark() = shoot("19-bill-first-meter-dark", dark = true) {
+        Paying(PayForm(PayeeKind.METER, digits = "12345678901", label = "Home"), data.payData(saved = emptyList()))
+    }
+
+    @Test fun billWaterDark() = shoot("19-bill-water-dark", dark = true) { Paying(PayForm(PayeeKind.WATER)) }
+
+    @Test fun billIrembo() = shoot("19-bill-irembo") { Paying(PayForm(PayeeKind.IREMBO, digits = "880000000001"), momoSim = knownSim) }
+
+    @Test fun billTv() = shoot("19-bill-tv") { Paying(PayForm(PayeeKind.TV)) }
+
+    @Test fun billBundlesDark() = shoot("19-bill-bundles-dark", dark = true) { Paying(PayForm(PayeeKind.BUNDLES)) }
+
+    @Test fun billCanalBox() = shoot("19-bill-canalbox") { Paying(PayForm(PayeeKind.CANALBOX, digits = "GP00A1B2C3", label = "Home")) }
+
+    @Test fun billTaxesDark() = shoot("19-bill-taxes-dark", dark = true) { Paying(PayForm(PayeeKind.TAXES)) }
+
+    private fun startedBill(form: PayForm, filledIn: FilledIn? = null): StartedUi {
+        val state = PayUi.build(form, data.payData(), payAt)
+        return StartedUi.of(state.payment!!, filledIn ?: state.filledIn).copy(startedAt = System.currentTimeMillis())
+    }
+
+    @Test fun billElectricityWaiting() = still("19-bill-electricity-waiting") { StartedContent(startedBill(PayForm(PayeeKind.METER, amountText = "10000")), Opened.DIALLED) }
+
+    @Test fun billBundlesWaiting() = still("19-bill-bundles-waiting") { StartedContent(startedBill(PayForm(PayeeKind.BUNDLES)), Opened.DIALLED) }
+
+    @Test fun billTvReadyDark() = still("19-bill-tv-ready-dark", dark = true) {
+        ReadyContent(ReadyUi(startedBill(PayForm(PayeeKind.TV, digits = "20000000001")), asksForCalls = false))
+    }
+
+    private fun electricityPaid(): StartedUi {
+        val bought = StartedUi.Paid(1, 10_000, 0, 587_300, null, Categories.UTILITIES, TokenUi("12345-67890-11111-22222", "39.1", "Home"))
+        return startedBill(PayForm(PayeeKind.METER, amountText = "10000")).copy(status = PaymentStatus.PAID, paid = bought)
+    }
+
+    @Test fun billElectricityPaid() = shoot("19-bill-electricity-paid") { StartedContent(electricityPaid()) }
+
+    @Test fun billElectricityPaidDark() = shoot("19-bill-electricity-paid-dark", dark = true) { StartedContent(electricityPaid()) }
+
+    @Test fun transactionElectricityDark() = shoot("06-transaction-electricity-dark", dark = true) {
+        val row = data.ledger.rows.first { it.entity.counterparty == "MTN Cash Power" }
+        val token = TokenUi.of(row.entity, TokenUi.meters(data.payees))
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, payAgain = PayRoute.ELECTRICITY, token = token), today = data.today)
+    }
+
     @Test fun transactionPayAgain() = shoot("06-transaction-pay-again") {
         val row = data.ledger.rows.first { it.entity.counterparty == "ALINE UWASE" && it.entity.direction == Direction.DEBIT }
-        TransactionContent(TransactionDetail(row.entity, row.wallet, row, payAgain = PayeeKind.NUMBER), today = data.today)
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, payAgain = PayRoute.MOMO_NUMBER), today = data.today)
     }
 
     @Test fun rules() = shoot("08-rules") { RulesContent(RulesStateBuilder.build(data.rules, data.ledger)) }
