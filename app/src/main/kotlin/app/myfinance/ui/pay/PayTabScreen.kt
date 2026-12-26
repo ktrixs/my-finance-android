@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -18,7 +19,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -47,6 +52,7 @@ import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.rememberTabListState
+import app.myfinance.ui.unbroken
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import java.time.ZoneId
@@ -134,18 +140,26 @@ fun PayTabContent(
 /** Those you paid before, in a row to look through. */
 @Composable
 private fun AgainCard(again: List<PayAgain>, onPay: (PayAgain) -> Unit, modifier: Modifier = Modifier) {
+    val row = rememberLazyListState()
+    // Whoever you paid last comes first. By itself the row would stay on the one that was first until then.
+    val first = again.first().payee.key
+    var seenFirst by rememberSaveable { mutableStateOf(first) }
+    LaunchedEffect(first) {
+        if (seenFirst != first) row.animateScrollToItem(0)
+        seenFirst = first
+    }
     // It scrolls, so larger text can have the room it needs.
     val each = 84.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.7f)
     AppCard(modifier.fillMaxWidth(), contentPadding = PaddingValues(top = 14.dp, bottom = 8.dp)) {
         SectionHeader("Pay again", Modifier.padding(horizontal = 20.dp))
         Spacer(Modifier.height(6.dp))
-        LazyRow(contentPadding = PaddingValues(horizontal = 8.dp)) {
+        LazyRow(state = row, contentPadding = PaddingValues(horizontal = 8.dp)) {
             items(again, key = { it.payee.key }) { AgainButton(it, onPay, Modifier.animateItem().width(each)) }
         }
     }
 }
 
-/** Someone with up to two lines for their name, or a bill's name with what it is under it: "Home" can be a meter or a water bill. */
+/** Up to two lines for a name, or one with what tells it apart under it. */
 @Composable
 private fun AgainButton(again: PayAgain, onPay: (PayAgain) -> Unit, modifier: Modifier) {
     val bill = Bills.of(again.payee.kind)
@@ -162,11 +176,11 @@ private fun AgainButton(again: PayAgain, onPay: (PayAgain) -> Unit, modifier: Mo
             again.payee.name,
             style = style,
             textAlign = TextAlign.Center,
-            maxLines = if (bill == null) 2 else 1,
+            maxLines = if (again.under == null) 2 else 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 2.dp),
         )
-        bill?.let { Text(it.title, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
+        again.under?.let { Text(it, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
     }
 }
 
@@ -218,7 +232,7 @@ private fun TokensRow(last: BoughtToken, today: LocalDate, onOpen: () -> Unit, m
 
 /** "today 14:20", or "19 Dec". */
 private fun asOf(token: BoughtToken, today: LocalDate): String =
-    HomeStateBuilder.asOfLocal(Format.at(token.at, token.utcOffsetSeconds).toLocalDateTime(), today)
+    HomeStateBuilder.asOfLocal(Format.at(token.at, token.utcOffsetSeconds).toLocalDateTime(), today).unbroken()
 
 private val PICTURE = 52.dp
 

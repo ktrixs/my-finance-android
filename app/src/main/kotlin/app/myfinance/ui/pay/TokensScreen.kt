@@ -24,6 +24,7 @@ import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.unbroken
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
@@ -80,8 +81,8 @@ fun TokensContent(tokens: List<BoughtToken>?, onBack: () -> Unit = {}, onOpenTra
                     title = bought.token.units?.let { "$it units" } ?: "Electricity",
                     about = listOfNotNull(
                         bought.token.meter?.let { "For $it" },
-                        moneyText(bought.amountMinor, "RWF"),
-                        Format.shortDayTime(bought.at, bought.utcOffsetSeconds, today),
+                        moneyText(bought.amountMinor, "RWF").unbroken(),
+                        Format.shortDayTime(bought.at, bought.utcOffsetSeconds, today).unbroken(),
                     ).joinToString(" · "),
                     onClick = { onOpenTransaction(bought.txId) },
                 ) {

@@ -7,6 +7,9 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/** Stays in one piece when the text it is part of goes over two lines: "Today 14:47", "5,000 RWF". */
+fun String.unbroken(): String = replace(' ', '\u00A0')
+
 /** Dates and times as the provider stated them (Kigali time for MoMo and I&M). */
 object Format {
     private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)

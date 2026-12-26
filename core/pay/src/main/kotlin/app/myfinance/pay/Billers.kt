@@ -15,18 +15,20 @@ object Billers {
         val name: String,
         /** Words that only this company has in its name, written as [MatchKeys.normalize] does. */
         vararg val known: String,
+        /** What MTN may call it, when that is the whole name: shops have these words in theirs too. */
+        val alone: Set<String> = emptySet(),
     )
 
     private val billers = mapOf(
         PayRoute.AIRTIME to Biller("Airtime", "AIRTIME"),
         PayRoute.ELECTRICITY to Biller("MTN Cash Power", "CASH POWER", "CASHPOWER", "ELECTRICITY", "EUCL", "REG"),
-        PayRoute.WATER to Biller("WASAC", "WASAC", "WATER"),
+        PayRoute.WATER to Biller("WASAC", "WASAC", alone = setOf("WATER", "WATER BILL")),
         PayRoute.IREMBO to Biller("IREMBO Ltd", "IREMBO"),
         // Ahead of TV: "Canal Box" is internet, "Canal" alone is CANAL+.
         PayRoute.CANALBOX to Biller("CanalBox", "CANALBOX", "CANAL BOX"),
-        PayRoute.TV to Biller("Canalplus", "CANALPLUS", "CANAL", "STARTIMES", "STAR TIMES", "DSTV", "TV"),
+        PayRoute.TV to Biller("Canalplus", "CANALPLUS", "CANAL", "STARTIMES", "STAR TIMES", "DSTV", alone = setOf("TV")),
         PayRoute.BUNDLES to Biller("Data Bundle MTN", "BUNDLE", "BUNDLES"),
-        PayRoute.TAXES to Biller("RRA", "RRA", "REVENUE AUTHORITY", "TAX", "TAXES"),
+        PayRoute.TAXES to Biller("RRA", "RRA", "REVENUE AUTHORITY", alone = setOf("TAX", "TAXES")),
     )
 
     /** Bills whose company MoMo may call something else than expected: no message about one has been seen, or of only one of the companies. */
@@ -48,7 +50,8 @@ object Billers {
 
     /** The bill that a payment to [name] is for; null when it is to anyone else. */
     fun routeOf(name: String?): PayRoute? {
-        val words = " ${MatchKeys.normalize(name ?: return null)} "
-        return billers.entries.firstOrNull { (_, biller) -> biller.known.any { " $it " in words } }?.key
+        val whole = MatchKeys.normalize(name ?: return null)
+        val words = " $whole "
+        return billers.entries.firstOrNull { (_, biller) -> whole in biller.alone || biller.known.any { " $it " in words } }?.key
     }
 }

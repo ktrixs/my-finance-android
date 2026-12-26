@@ -234,9 +234,11 @@ class MotionFilm {
         bring = Wallet.MOMO
         val at = data.today.atTime(21, 58).toInstant(data.offset).toEpochMilli()
         home.value = paidHome(home.value)
+        val (meter, others) = payTab.value.again.partition { it.payee.digits == "12345678901" }
         payTab.value = payTab.value.copy(
             momoMinor = 592_300,
             momoAt = at,
+            again = meter + others,
             token = BoughtToken(PAID_ID, token, 10_000, at, data.offset.totalSeconds),
             tokenIsNew = true,
             tokens = payTab.value.tokens + 1,

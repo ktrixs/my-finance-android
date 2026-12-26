@@ -73,6 +73,7 @@ import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.unbroken
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -434,8 +435,8 @@ private fun AddLendPersonDialog(choices: List<PersonChoiceUi>, onDismiss: () -> 
     )
 }
 
-/** " since 3 Dec". The no-break spaces keep it together when it has to go on a line of its own. */
-private fun since(date: LocalDate?): String = date?.let { " " + "since ${Format.dayMonth(it)}".replace(' ', '\u00A0') }.orEmpty()
+/** " since 3 Dec". */
+private fun since(date: LocalDate?): String = date?.let { " " + "since ${Format.dayMonth(it)}".unbroken() }.orEmpty()
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

@@ -78,6 +78,24 @@ class PayTabTest {
     }
 
     @Test
+    fun `tells those of the same name apart`() {
+        val state = tab(
+            sent("ALINE UWASE", "250780000001", now.minusDays(1)),
+            sent("ALINE UWASE", "250780000022", now.minusDays(2)),
+            sent("ERIC NDOLI", "250790000003", now.minusDays(3)),
+            saved = listOf(
+                SavedPayee(1, PayeeKind.METER, "12345678901", name = "Home", lastUsedAt = now.minusDays(4)),
+                SavedPayee(2, PayeeKind.WATER, "30001234", name = "Home", lastUsedAt = now.minusDays(5)),
+                SavedPayee(3, PayeeKind.LINE, "0790000003", name = "Eric Ndoli", lastUsedAt = now.minusDays(6)),
+            ),
+        )
+        assertEquals(
+            listOf("Home" to "Electricity", "Home" to "Water", "Eric Ndoli" to "Airtime", "Aline Uwase" to "…001", "Aline Uwase" to "…022", "Eric Ndoli" to null),
+            state.again.map { it.payee.name to it.under },
+        )
+    }
+
+    @Test
     fun `offers only what has nothing left to say but how much`() {
         val state = tab(
             sent("DAVID GASANA", "*********009", now.minusDays(1)),

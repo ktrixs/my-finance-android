@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.myfinance.insights.Categories
@@ -73,13 +74,13 @@ fun HueAvatar(icon: ImageVector, hue: Hue, modifier: Modifier = Modifier, size: 
     }
 }
 
-/** A person's initials on a soft circle. */
+/** A person's initials on a soft circle. Their name is written beside it, so these aren't read out. */
 @Composable
 fun Initials(name: String, hue: Hue, modifier: Modifier = Modifier, size: Dp = 40.dp) {
     val colors = AppTheme.colors.hue(hue)
     val letters = name.split(' ').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
     val style = MaterialTheme.typography.labelLarge
-    Box(modifier.size(size).clip(CircleShape).background(colors.container), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).clip(CircleShape).background(colors.container).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
         Text(letters, style = style, fontSize = style.fontSize * (size / 40.dp), color = colors.content)
     }
 }

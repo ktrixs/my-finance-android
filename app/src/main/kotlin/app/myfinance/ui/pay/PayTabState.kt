@@ -14,7 +14,12 @@ import java.time.Duration
 
 /** Someone or something to pay again: all that is left to say is how much. */
 @Immutable
-data class PayAgain(val payee: KnownPayee, val route: PayRoute)
+data class PayAgain(
+    val payee: KnownPayee,
+    val route: PayRoute,
+    /** What tells it apart from another of the same name: "Water" for one Home, "…202" for one Diane K. */
+    val under: String? = null,
+)
 
 /** An electricity token, and the payment that brought it. */
 @Immutable
@@ -46,6 +51,9 @@ object PayTab {
     /** Whom and what you pay with nothing left to say but how much. Your own line and your bank have a button already. */
     private val AGAIN_KINDS = listOf(PayeeKind.NUMBER, PayeeKind.SHOP, PayeeKind.LINE, PayeeKind.METER, PayeeKind.WATER, PayeeKind.TV, PayeeKind.CANALBOX)
 
+    /** As much of a number as it takes to know whose it is. */
+    private const val NUMBER_END = 3
+
     /** Long enough to get home to the meter, or to hear that the token wasn't typed in after all. */
     private val NEW: Duration = Duration.ofDays(3)
 
@@ -65,11 +73,22 @@ object PayTab {
     }
 
     /** The regular ones first, whoever you paid last at the front of them. Only those whose number the app knows. */
-    private fun again(data: PayData): List<PayAgain> = AGAIN_KINDS.flatMap(data::known)
-        .filter { !it.digits.isNullOrEmpty() && it.lastAt != null }
-        .sortedWith(compareByDescending<KnownPayee> { it.isRegular }.thenByDescending { it.lastAt })
-        .take(AGAIN)
-        .map { PayAgain(it, PayRoute.of(it.kind, it.network ?: PhoneNumbers.network(it.digits!!) ?: Network.MTN)) }
+    private fun again(data: PayData): List<PayAgain> {
+        val payees = AGAIN_KINDS.flatMap(data::known)
+            .filter { !it.digits.isNullOrEmpty() && it.lastAt != null }
+            .sortedWith(compareByDescending<KnownPayee> { it.isRegular }.thenByDescending { it.lastAt })
+            .take(AGAIN)
+        // MoMo cuts names short, so two people can well be the same "Diane K.". A bill says what it is.
+        val named = payees.filter { Bills.of(it.kind) == null }.groupingBy { it.name }.eachCount()
+        return payees.map { payee ->
+            val digits = payee.digits!!
+            PayAgain(
+                payee,
+                PayRoute.of(payee.kind, payee.network ?: PhoneNumbers.network(digits) ?: Network.MTN),
+                under = Bills.of(payee.kind)?.title ?: "…${digits.takeLast(NUMBER_END)}".takeIf { named.getValue(payee.name) > 1 },
+            )
+        }
+    }
 
     /** Whose logo stands for the bank you move money to: that of the account you used last, or else the one the app follows. */
     fun bank(accounts: List<KnownPayee>, summaries: List<WalletSummary>): Company? = accounts.firstOrNull()?.let(::logoOf)

@@ -27,6 +27,7 @@ class BillersTest {
             "Canal Box Rwanda" to PayRoute.CANALBOX,
             "Bundles and Packs" to PayRoute.BUNDLES,
             "Rwanda Revenue Authority" to PayRoute.TAXES,
+            "Taxes" to PayRoute.TAXES,
         )
         for ((name, route) in names) assertEquals(route, Billers.routeOf(name), name)
     }
@@ -37,6 +38,11 @@ class BillersTest {
         assertNull(Billers.numberFor(PayeeKind.TV, ""))
         assertNull(Billers.numberFor(PayeeKind.BUNDLES, OWN_LINE))
         assertNull(Billers.numberFor(PayeeKind.LINE, "0790000001"), "that is a phone number, which has a place of its own")
+    }
+
+    @Test
+    fun `a shop that sells water is no water bill`() {
+        for (name in listOf("CITY WATER Ltd", "LAKESIDE TAX ADVISERS", "HILLVIEW TV REPAIR")) assertNull(Billers.routeOf(name), name)
     }
 
     @Test
