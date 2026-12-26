@@ -16,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -33,7 +32,6 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
 import kotlin.math.hypot
 
 /**
@@ -51,9 +49,7 @@ fun ColourChange(dark: Boolean, content: @Composable (dark: Boolean) -> Unit) {
     // The phone went dark while the app was away: it comes back dark, without a flash of how it was.
     if (dark != shown && before.justBack) shown = dark
     LaunchedEffect(dark) {
-        if (dark == shown) return@LaunchedEffect
-        val still = currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f
-        if (still) shown = dark else before.leave(touched.within(JUST_NOW_MS)?.bounds?.center) { shown = dark }
+        if (dark != shown) before.leave(touched.within(JUST_NOW_MS)?.bounds?.center) { shown = dark }
     }
     Box(Modifier.fillMaxSize().notesTouches(touched).drawWithContent { with(before) { draw() } }) { content(shown) }
 }
