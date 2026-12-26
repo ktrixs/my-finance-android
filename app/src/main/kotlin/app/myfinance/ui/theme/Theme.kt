@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.myfinance.R
+import app.myfinance.data.settings.Appearance
 import app.myfinance.insights.Hue
 
 // Inter (SIL Open Font License, see assets/licenses), cut down to the weights and letters the app uses.
@@ -278,6 +279,15 @@ object AppTheme {
     val colors: AppColors
         @Composable @ReadOnlyComposable
         get() = LocalAppColors.current
+}
+
+/** Whether the app is dark now: because that was chosen in Settings, or because the phone is. */
+@Composable
+@ReadOnlyComposable
+fun Appearance.isDark(): Boolean = when (this) {
+    Appearance.LIGHT -> false
+    Appearance.DARK -> true
+    Appearance.PHONE -> isSystemInDarkTheme()
 }
 
 @Composable

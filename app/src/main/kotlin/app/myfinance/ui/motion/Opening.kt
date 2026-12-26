@@ -111,6 +111,9 @@ class LastTouched {
         if (bounds.width > 0 && bounds.height > 0) origin = Origin(bounds, corner, picture)
     }
 
+    /** What was touched in the last [millis], if anything was. */
+    fun within(millis: Long): Origin? = origin?.takeIf { at?.let { SystemClock.uptimeMillis() - it <= millis } == true }
+
     /** Waits until nothing has been touched for [millis]. */
     suspend fun quietFor(millis: Long) {
         while (true) {
