@@ -2,36 +2,26 @@ package app.myfinance.screenshots
 
 import android.app.Application
 import android.graphics.Bitmap
-import androidx.compose.foundation.layout.fillMaxSize
-import app.myfinance.data.IndependenceInputs
-import app.myfinance.data.IndependenceSettings
-import app.myfinance.insights.IndependenceBasis
-import app.myfinance.insights.UsualFlow
-import app.myfinance.ui.components.LocalHideAmounts
-import app.myfinance.ui.independence.IndependenceActions
-import app.myfinance.ui.independence.IndependenceContent
-import app.myfinance.ui.independence.IndependenceStateBuilder
-import app.myfinance.widget.WidgetViews
-import app.myfinance.widget.WidgetContent
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.foundation.layout.fillMaxWidth
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -39,65 +29,49 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.unit.dp
-import app.myfinance.insights.Categories
-import app.myfinance.insights.Category
-import app.myfinance.insights.PlannedPayment
-import app.myfinance.insights.PlannedStatus
-import java.time.LocalDateTime
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import app.myfinance.ui.components.AppTopBar
-import app.myfinance.ui.components.ArrivingColumn
-import app.myfinance.ui.components.CategoryPickerContent
-import app.myfinance.data.settings.Appearance
-import app.myfinance.ui.settings.AppearanceCard
-import app.myfinance.ui.settings.BackupPreview
-import app.myfinance.ui.settings.DataStatus
-import app.myfinance.ui.settings.RestoreConfirmDialog
-import app.myfinance.ui.settings.YourDataCard
-import app.myfinance.parser.Direction
-import app.myfinance.parser.Wallet
-import app.myfinance.ui.Format
-import app.myfinance.ui.Shell
-import app.myfinance.ui.Tab
-import app.myfinance.ui.activity.ActivityContent
-import app.myfinance.ui.activity.ActivityStateBuilder
-import app.myfinance.ui.activity.FlowFilter
-import app.myfinance.ui.activity.WalletFilter
-import app.myfinance.ui.budgets.BudgetsContent
-import app.myfinance.ui.budgets.BudgetsStateBuilder
-import app.myfinance.ui.category.CategoryContent
-import app.myfinance.ui.category.CategoryStateBuilder
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import app.myfinance.data.BinanceState
 import app.myfinance.data.BinanceStateBuilder
 import app.myfinance.data.CardEmailsState
+import app.myfinance.data.IndependenceInputs
+import app.myfinance.data.IndependenceSettings
 import app.myfinance.data.Ledger
 import app.myfinance.data.WalletSummary
 import app.myfinance.data.db.PaymentStatus
 import app.myfinance.data.settings.AppSettings
+import app.myfinance.data.settings.Appearance
 import app.myfinance.ingest.imap.GmailState
+import app.myfinance.insights.Categories
+import app.myfinance.insights.Category
+import app.myfinance.insights.IndependenceBasis
+import app.myfinance.insights.PlannedPayment
+import app.myfinance.insights.PlannedStatus
+import app.myfinance.insights.UsualFlow
+import app.myfinance.parser.Direction
+import app.myfinance.parser.Wallet
 import app.myfinance.pay.FilledIn
 import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.MomoSim
@@ -107,6 +81,13 @@ import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.Sim
 import app.myfinance.pay.SimCard
+import app.myfinance.ui.Format
+import app.myfinance.ui.Shell
+import app.myfinance.ui.Tab
+import app.myfinance.ui.activity.ActivityContent
+import app.myfinance.ui.activity.ActivityStateBuilder
+import app.myfinance.ui.activity.FlowFilter
+import app.myfinance.ui.activity.WalletFilter
 import app.myfinance.ui.binance.AddBinanceContent
 import app.myfinance.ui.binance.AddBinanceUiState
 import app.myfinance.ui.binance.BalanceFields
@@ -120,21 +101,38 @@ import app.myfinance.ui.binance.BuyUiState
 import app.myfinance.ui.binance.BuyUsdtContent
 import app.myfinance.ui.binance.ConnectUiState
 import app.myfinance.ui.binance.EntryType
+import app.myfinance.ui.budgets.BudgetCandidate
+import app.myfinance.ui.budgets.BudgetsContent
+import app.myfinance.ui.budgets.BudgetsStateBuilder
+import app.myfinance.ui.budgets.CandidateList
+import app.myfinance.ui.category.CategoryContent
+import app.myfinance.ui.category.CategoryStateBuilder
+import app.myfinance.ui.components.AppTopBar
+import app.myfinance.ui.components.ArrivingColumn
+import app.myfinance.ui.components.CategoryPickerContent
 import app.myfinance.ui.components.GmailSetupSection
 import app.myfinance.ui.components.GmailStatus
+import app.myfinance.ui.components.LocalHideAmounts
 import app.myfinance.ui.detail.TransactionContent
 import app.myfinance.ui.detail.TransactionDetail
+import app.myfinance.ui.home.AccountContent
 import app.myfinance.ui.home.BankLink
 import app.myfinance.ui.home.HomeActions
 import app.myfinance.ui.home.HomeContent
 import app.myfinance.ui.home.HomeStateBuilder
 import app.myfinance.ui.home.PlanSettings
+import app.myfinance.ui.independence.IndependenceActions
+import app.myfinance.ui.independence.IndependenceContent
+import app.myfinance.ui.independence.IndependenceStateBuilder
 import app.myfinance.ui.insights.InsightsContent
 import app.myfinance.ui.insights.InsightsStateBuilder
 import app.myfinance.ui.loans.LoansContent
 import app.myfinance.ui.loans.LoansStateBuilder
 import app.myfinance.ui.loans.LoansUiState
+import app.myfinance.ui.lock.LockContent
+import app.myfinance.ui.lock.LockUiState
 import app.myfinance.ui.motion.LastTouched
+import app.myfinance.ui.onboarding.WelcomeStep
 import app.myfinance.ui.pay.PayContent
 import app.myfinance.ui.pay.PayData
 import app.myfinance.ui.pay.PayForm
@@ -152,28 +150,39 @@ import app.myfinance.ui.pay.StartedUi
 import app.myfinance.ui.pay.TokenUi
 import app.myfinance.ui.pay.TokensContent
 import app.myfinance.ui.pay.WHICH_SIM
-import app.myfinance.ui.plan.PlanBasis
-import app.myfinance.ui.plan.PlanContent
 import app.myfinance.ui.plan.PaymentDraft
 import app.myfinance.ui.plan.PaymentFields
+import app.myfinance.ui.plan.PlanBasis
+import app.myfinance.ui.plan.PlanContent
 import app.myfinance.ui.plan.PlanStateBuilder
 import app.myfinance.ui.rememberScreens
 import app.myfinance.ui.rules.RulesContent
 import app.myfinance.ui.rules.RulesStateBuilder
+import app.myfinance.ui.settings.AppearancePart
+import app.myfinance.ui.settings.BackupPreview
+import app.myfinance.ui.settings.DataStatus
 import app.myfinance.ui.settings.GmailConnected
+import app.myfinance.ui.settings.RestoreConfirmDialog
+import app.myfinance.ui.settings.SettingsContent
+import app.myfinance.ui.settings.SettingsFacts
+import app.myfinance.ui.settings.YourDataPart
 import app.myfinance.ui.sort.SortContent
 import app.myfinance.ui.sort.SortStateBuilder
 import app.myfinance.ui.theme.MyFinanceTheme
+import app.myfinance.widget.WidgetContent
+import app.myfinance.widget.WidgetViews
 import java.io.File
-import java.time.LocalTime
+import java.time.LocalDateTime
 import java.time.YearMonth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -186,7 +195,10 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = PHONE, application = Application::class)
 class ScreenshotTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val phone = AnotherPhone()
+
+    @get:Rule(order = 1)
     val compose = createComposeRule()
 
     private val data = SampleData
@@ -254,20 +266,18 @@ class ScreenshotTest {
         plan = PlanSettings(salaryMinor = 865_000, savePercent = 20),
     ).with(gmail)
 
-    @Test fun home() = shoot("01-home") { HomeContent(homeState(), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30)) }
+    @Test fun home() = shoot("01-home") { HomeContent(homeState(), momoAlertsOff = false, actions = HomeActions()) }
 
     @Test fun homeDark() = shoot("01-home-dark", dark = true) {
-        HomeContent(homeState(), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+        HomeContent(homeState(), momoAlertsOff = false, actions = HomeActions())
     }
 
-    /** One account in front: its card, and only what is its own under it. */
-    private fun homeOf(account: Wallet, name: String, dark: Boolean = false, gmail: GmailState = GmailState.WATCHING) = shoot(name, dark) {
-        HomeContent(homeState(gmail = gmail), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30), bring = account)
-    }
+    private fun account(type: Wallet, name: String, dark: Boolean = false, gmail: GmailState = GmailState.WATCHING, summaries: List<WalletSummary> = data.summaries) =
+        shoot(name, dark) { AccountContent(homeState(summaries, gmail), type) }
 
     @Composable
     private fun HomeWhileChecking(textSize: Float = 1f) = CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) {
-        HomeContent(homeState(gmail = GmailState.LOOKING), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+        HomeContent(homeState(gmail = GmailState.LOOKING), momoAlertsOff = false, actions = HomeActions())
     }
 
     @Test @Config(qualifiers = YOURS)
@@ -286,31 +296,53 @@ class ScreenshotTest {
     fun homeCheckingLargestText() = still("01-home-checking-text-2.0") { HomeWhileChecking(textSize = 2f) }
 
     @Test @Config(qualifiers = YOURS)
-    fun homeBankChecking() = homeOf(Wallet.IM_BANK, "01-home-bank-checking-dark", dark = true, gmail = GmailState.LOOKING)
+    fun homeYours() = shoot("01-home-yours") { HomeContent(homeState(data.summariesWithMokash), momoAlertsOff = false, actions = HomeActions()) }
 
-    @Test fun homeBankOffline() = homeOf(Wallet.IM_BANK, "01-home-bank-offline", gmail = GmailState.OFFLINE)
+    @Test @Config(qualifiers = YOURS)
+    fun homeYoursDark() = shoot("01-home-yours-dark", dark = true) { HomeContent(homeState(data.summariesWithMokash), momoAlertsOff = false, actions = HomeActions()) }
 
-    @Test fun homeMomo() = homeOf(Wallet.MOMO, "01-home-momo")
+    @Test @Config(qualifiers = YOURS)
+    fun accountBankChecking() = account(Wallet.IM_BANK, "01-account-bank-checking-dark", dark = true, gmail = GmailState.LOOKING)
 
-    @Test fun homeMomoDark() = homeOf(Wallet.MOMO, "01-home-momo-dark", dark = true)
+    @Test fun accountBankOffline() = account(Wallet.IM_BANK, "01-account-bank-offline", gmail = GmailState.OFFLINE)
 
-    @Test fun homeBankDark() = homeOf(Wallet.IM_BANK, "01-home-bank-dark", dark = true)
+    @Test @Config(qualifiers = YOURS)
+    fun accountMomo() = account(Wallet.MOMO, "01-account-momo")
 
-    @Test fun homeBinance() = homeOf(Wallet.BINANCE, "01-home-binance")
+    @Test @Config(qualifiers = YOURS)
+    fun accountMomoDark() = account(Wallet.MOMO, "01-account-momo-dark", dark = true)
 
-    @Test fun homeBinanceDark() = homeOf(Wallet.BINANCE, "01-home-binance-dark", dark = true)
+    @Test fun accountBankDark() = account(Wallet.IM_BANK, "01-account-bank-dark", dark = true)
+
+    @Test fun accountMokash() = account(Wallet.MOKASH, "01-account-mokash", summaries = data.summariesWithMokash)
+
+    @Test fun accountMokashDark() = account(Wallet.MOKASH, "01-account-mokash-dark", dark = true, summaries = data.summariesWithMokash)
+
+    @Composable
+    private fun Account(type: Wallet, textSize: Float = 1f) = CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) {
+        AccountContent(homeState(data.summariesWithMokash), type)
+    }
+
+    @Test @Config(qualifiers = "w360dp-h592dp-xhdpi")
+    fun accountSmall() = still("01-account-momo-small") { Account(Wallet.MOMO) }
+
+    @Test @Config(qualifiers = "w846dp-h387dp-420dpi")
+    fun accountLow() = still("01-account-momo-low-dark", dark = true) { Account(Wallet.MOMO) }
+
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi")
+    fun accountLargestText() = still("01-account-bank-text-2.0") { Account(Wallet.IM_BANK, textSize = 2f) }
 
     @Test @Config(qualifiers = TALL)
-    fun homeFull() = shoot("01-home-full") { HomeContent(homeState(), momoAlertsOff = true, actions = HomeActions(), now = LocalTime.of(18, 30)) }
+    fun homeFull() = shoot("01-home-full") { HomeContent(homeState(), momoAlertsOff = true, actions = HomeActions()) }
 
     @Test @Config(qualifiers = TALL)
     fun homeMokash() = shoot("01-home-mokash") {
-        HomeContent(homeState(data.summariesWithMokash), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+        HomeContent(homeState(data.summariesWithMokash), momoAlertsOff = false, actions = HomeActions())
     }
 
     @Test @Config(qualifiers = TALL)
     fun homeMokashDark() = shoot("01-home-mokash-dark", dark = true) {
-        HomeContent(homeState(data.summariesWithMokash), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+        HomeContent(homeState(data.summariesWithMokash), momoAlertsOff = false, actions = HomeActions())
     }
 
     /** With the Binance card: December has what it paid, and this payment of about the school fees is asked about. */
@@ -321,19 +353,19 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = TALL)
     fun homeWasThisYours() = shoot("01-home-was-this-yours") {
-        HomeContent(cardHome(), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+        HomeContent(cardHome(), momoAlertsOff = false, actions = HomeActions())
     }
 
     @Test @Config(qualifiers = TALL)
     fun homeWasThisYoursDark() = shoot("01-home-was-this-yours-dark", dark = true) {
-        HomeContent(cardHome(), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+        HomeContent(cardHome(), momoAlertsOff = false, actions = HomeActions())
     }
 
     /** School fees that come every month, paid from Binance this time: the next ones are not set aside from MoMo and I&M. */
     @Test @Config(qualifiers = TALL)
     fun homePaidFromBinance() = shoot("01-home-paid-from-binance-dark", dark = true) {
         val monthly = data.plannedPayments.map { it.copy(monthly = true) }
-        HomeContent(cardHome(data.cardLedger(feesWere = 1, planned = monthly)), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+        HomeContent(cardHome(data.cardLedger(feesWere = 1, planned = monthly)), momoAlertsOff = false, actions = HomeActions())
     }
 
     @Test @Config(qualifiers = TALL)
@@ -342,7 +374,7 @@ class ScreenshotTest {
         val state = cardHome()
         compose.setContent {
             MyFinanceTheme {
-                HomeContent(state, momoAlertsOff = false, actions = HomeActions(onMaybePaid = { maybe, yes -> answers += yes; assertEquals(data.feesByCard.id, maybe.txId) }), now = LocalTime.of(18, 30))
+                HomeContent(state, momoAlertsOff = false, actions = HomeActions(onMaybePaid = { maybe, yes -> answers += yes; assertEquals(data.feesByCard.id, maybe.txId) }))
             }
         }
         compose.onNodeWithText("Yes, it was").performScrollTo().performClick()
@@ -357,14 +389,14 @@ class ScreenshotTest {
             summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset,
             bank = bankConnected.copy(missingDetails = 197), binance = data.binanceState,
         )
-        HomeContent(state, momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(23, 6))
+        HomeContent(state, momoAlertsOff = false, actions = HomeActions())
     }
 
     /** Before the Gmail that gets I&M's alerts is connected. */
     @Test fun homeBankNotConnected() = shoot("01-home-bank-not-connected") {
         val summaries = data.summaries.map { if (it.wallet.type == Wallet.IM_BANK) it.copy(balanceMinor = null, balanceAt = null) else it }
         val state = HomeStateBuilder.build(summaries, data.ledger, data.budgets, 0, data.today, zone = data.offset, bank = BankLink.NONE)
-        HomeContent(state, momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(12, 57))
+        HomeContent(state, momoAlertsOff = false, actions = HomeActions())
     }
 
     private fun insightsState() = InsightsStateBuilder.build(data.ledger, data.budgets, december, "RWF", data.today, independence = independenceInputs())
@@ -504,13 +536,13 @@ class ScreenshotTest {
     @Test @Config(qualifiers = TALL)
     fun homeWithPayments() = shoot("01-home-payments") {
         val state = HomeStateBuilder.build(data.summaries, data.plannedLedger, data.budgets, 0, data.today, zone = data.offset, bank = bankConnected)
-        HomeContent(state, momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+        HomeContent(state, momoAlertsOff = false, actions = HomeActions())
     }
 
     /** 865,000 can't cover 800,000 of payments and 20% saved: the plan says so and can't be used. */
     @Test fun planShort() {
         compose.setContent { MyFinanceTheme { PlanContent(plannedState("865000", 20)) } }
-        compose.onNodeWithText("come to 108,000 RWF more than your salary", substring = true).assertExists()
+        compose.onNodeWithText("come to 108,000\u00A0RWF more than your salary", substring = true).assertExists()
         compose.onNodeWithText("Use this plan").performScrollTo().assertIsNotEnabled()
     }
 
@@ -566,7 +598,7 @@ class ScreenshotTest {
                 TransactionContent(TransactionDetail(row.entity, row.wallet, row, plannedOptions = ledger.planned.payments), onPlanned = { picked = it }, today = data.today)
             }
         }
-        compose.onNodeWithText("Is this one of them?").performScrollTo().performClick()
+        compose.onNodeWithText("Is this a payment to make?").performScrollTo().performClick()
         compose.onNodeWithText("Which payment is this?").assertExists()
         compose.onNode(hasText("Loan") and hasAnyAncestor(isDialog())).performClick()
         assertEquals(2L, picked)
@@ -1185,9 +1217,9 @@ class ScreenshotTest {
     private val backupAt = 1_797_854_700_000L
 
     @Test fun yourData() = still("10-your-data") {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            YourDataCard(lastBackupMs = null, status = DataStatus.Idle, onBackUp = {}, onRestore = {}, onExport = {})
-            YourDataCard(
+        Column {
+            YourDataPart(lastBackupMs = null, status = DataStatus.Idle, onBackUp = {}, onRestore = {}, onExport = {})
+            YourDataPart(
                 lastBackupMs = backupAt,
                 status = DataStatus.Done("Backup saved, with 2,712 transactions, 14 rules and 3 budgets. Keep the file and its password somewhere safe."),
                 onBackUp = {}, onRestore = {}, onExport = {},
@@ -1196,18 +1228,61 @@ class ScreenshotTest {
     }
 
     @Test fun yourDataDark() = still("10-your-data-dark", dark = true) {
-        Column(Modifier.padding(16.dp)) {
-            YourDataCard(lastBackupMs = backupAt, status = DataStatus.Working("Locking and saving your backup…"), onBackUp = {}, onRestore = {}, onExport = {}, enabled = false)
-        }
+        YourDataPart(lastBackupMs = backupAt, status = DataStatus.Working("Locking and saving your backup…"), onBackUp = {}, onRestore = {}, onExport = {}, enabled = false)
     }
+
+    @Composable
+    private fun Settings(textSize: Float = 1f, chosen: Appearance = Appearance.PHONE) = CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) {
+        SettingsContent(
+            AppSettings(appearance = chosen, ownerName = "Sample Owner", budgetAlerts = true, monthReview = true, biometricEnabled = true),
+            SettingsFacts(
+                listOf(Wallet.MOMO to "Reads MoMo's SMS as they arrive", Wallet.IM_BANK to "Checked just now", Wallet.BINANCE to "Typed in by you"),
+                rules = 3, toReview = 2, fingerprint = true,
+            ),
+        ) { YourDataPart(lastBackupMs = backupAt, status = DataStatus.Idle, onBackUp = {}, onRestore = {}, onExport = {}) }
+    }
+
+    @Test @Config(qualifiers = TALL)
+    fun settings() = shoot("20-settings") { Settings(chosen = Appearance.LIGHT) }
+
+    @Test @Config(qualifiers = TALL)
+    fun settingsDark() = shoot("20-settings-dark", dark = true) { Settings(chosen = Appearance.DARK) }
+
+    @Test @Config(qualifiers = "w360dp-h2600dp-xhdpi")
+    fun settingsLargestText() = still("20-settings-text-2.0") { Settings(textSize = 2f) }
+
+    private val typing = LockUiState(pin = "25", biometricEnabled = true)
+
+    @Test @Config(qualifiers = YOURS)
+    fun lock() = still("23-lock") { LockContent(typing, onFingerprint = {}) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun lockDark() = still("23-lock-dark", dark = true) { LockContent(typing.copy(pin = "2580"), onFingerprint = {}) }
+
+    @Test @Config(qualifiers = "w360dp-h592dp-xhdpi")
+    fun lockSmall() = still("23-lock-small") { LockContent(typing.copy(pin = "", error = "Wrong PIN")) }
+
+    @Test @Config(qualifiers = "w846dp-h387dp-420dpi")
+    fun lockLow() = still("23-lock-low-dark", dark = true) { LockContent(typing, onFingerprint = {}) }
+
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi")
+    fun lockLargestText() = still("23-lock-text-2.0") {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) { LockContent(typing, onFingerprint = {}) }
+    }
+
+    @Test @Config(qualifiers = YOURS)
+    fun welcome() = still("24-welcome") { Column { WelcomeStep() } }
+
+    @Test @Config(qualifiers = YOURS)
+    fun welcomeDark() = still("24-welcome-dark", dark = true) { Column { WelcomeStep() } }
 
     /** The top of Settings, with [chosen] as the app's colours and the text size set on the phone. */
     @Composable
     private fun LightAndDark(chosen: Appearance, textSize: Float = 1f) {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) {
             Scaffold(topBar = { AppTopBar("Settings", onBack = {}) }, containerColor = MaterialTheme.colorScheme.background) { padding ->
-                ArrivingColumn(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), gap = 16.dp) {
-                    AppearanceCard(chosen, onChoose = {})
+                ArrivingColumn(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()), gap = 0.dp) {
+                    AppearancePart(chosen, onChoose = {})
                 }
             }
         }
@@ -1238,7 +1313,7 @@ class ScreenshotTest {
     @Composable
     private fun Gmail(state: GmailState, settings: AppSettings = AppSettings(imapLastSyncMs = backupAt, imapLastFound = 1, imapLastSaved = 1), textSize: Float = 1f) {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 GmailSetupSection("sample.owner@example.com", onEmailChange = {}, status = GmailStatus.Idle, onConnect = {}) {
                     GmailConnected("sample.owner@example.com", settings, state, missingDetails = 0, onCheckNow = {}, onReadAgain = {}, onDisconnect = {})
                 }
@@ -1295,6 +1370,28 @@ class ScreenshotTest {
                 modifier = Modifier.padding(top = 24.dp),
             )
         }
+    }
+
+    /** The list behind "Add" on Budgets, on the sheet's colour too. */
+    @Test fun budgetsWhichCategory() = still("04-budgets-which-category") {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), modifier = Modifier.padding(top = 24.dp)) {
+            CandidateList(budgetsState().candidates, onPick = {}, modifier = Modifier.padding(top = 24.dp))
+        }
+    }
+
+    /** The figure that comes first in a row is the one that puts it there, so the figures go down with the list. */
+    @Test fun budgetCategoriesSayWhyTheyComeFirst() {
+        val candidates = listOf(
+            BudgetCandidate(Categories.TRANSPORT, averageMinor = 23_812, suggestedMinor = 24_000, spentMinor = 81_600),
+            BudgetCandidate(Categories.EATING_OUT, averageMinor = 64_380, suggestedMinor = 65_000, spentMinor = 1_200),
+            BudgetCandidate(Categories.HEALTH, averageMinor = null, suggestedMinor = null, spentMinor = 8_000),
+            BudgetCandidate(Categories.EDUCATION, averageMinor = 0, suggestedMinor = null, spentMinor = 0),
+        )
+        compose.setContent { MyFinanceTheme { CandidateList(candidates, onPick = {}) } }
+        compose.onNodeWithText("81,600\u00A0RWF this month, usually 23,800").assertExists()
+        compose.onNodeWithText("About 64,400\u00A0RWF a month").assertExists()
+        compose.onNodeWithText("8,000\u00A0RWF this month").assertExists()
+        compose.onNodeWithText("Nothing spent recently").assertExists()
     }
 
     /** The sample's own months, with its salary in the plan and Home's total to start from. */
@@ -1370,13 +1467,18 @@ class ScreenshotTest {
         assertEquals(20, share)
     }
 
-    /** The home screen widget as Android draws it from its RemoteViews, on a made-up wallpaper. */
-    @Test fun widget() {
+    /** The home screen widget as Android draws it from its RemoteViews, on a made-up wallpaper. It goes by the phone. */
+    @Test fun widget() = drawWidget("14-widget")
+
+    @Test @Config(qualifiers = "w400dp-h880dp-night-xhdpi")
+    fun widgetDark() = drawWidget("14-widget-dark")
+
+    private fun drawWidget(name: String) {
         val home = homeState()
         val at = data.today.atTime(21, 49)
         val shown = WidgetContent.from(home, hideAmounts = false, at)
         val hidden = WidgetContent.from(home, hideAmounts = true, at)
-        still("14-widget") {
+        still(name) {
             Column(
                 Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B3A55), Color(0xFF16202F)))).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -1405,6 +1507,14 @@ class ScreenshotTest {
                 )
             }
         }
+    }
+}
+
+/** With -Pphone and -Ptext, every page as it is on another phone or with other text, whatever its test asks for. */
+class AnotherPhone : ExternalResource() {
+    override fun before() {
+        System.getProperty("screenshots.phone")?.let { RuntimeEnvironment.setQualifiers(it) }
+        System.getProperty("screenshots.text")?.let { RuntimeEnvironment.setFontScale(it.toFloat()) }
     }
 }
 

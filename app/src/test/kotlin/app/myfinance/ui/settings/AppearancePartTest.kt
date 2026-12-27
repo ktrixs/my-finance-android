@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
 /** Choosing between light, dark and as the phone is, in Settings. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h914dp-night-mdpi", application = Application::class)
-class AppearanceCardTest {
+class AppearancePartTest {
     @get:Rule
     val compose = createComposeRule()
 
@@ -36,7 +36,7 @@ class AppearanceCardTest {
 
     private fun show() = compose.setContent {
         MyFinanceTheme(chosen.isDark()) {
-            AppearanceCard(chosen) {
+            AppearancePart(chosen) {
                 chosen = it
                 asked++
             }

@@ -78,8 +78,11 @@ internal fun rememberScreens(): Screens {
 
 /** Adds the screens that can open over the tabs. */
 internal class OverTabs(private val graph: NavGraphBuilder, private val screens: Screens, private val openings: Openings) {
-    fun screen(route: String, arguments: List<NamedNavArgument> = emptyList(), content: @Composable (onBack: () -> Unit) -> Unit) {
-        graph.composable(route, arguments) { entry -> OpeningScreen(entry.id, openings) { content { screens.close(entry) } } }
+    /** Where a screen is, for one that has its [entry]'s arguments itself. The others leave them to their view models. */
+    class Place(val entry: NavBackStackEntry)
+
+    fun screen(route: String, arguments: List<NamedNavArgument> = emptyList(), content: @Composable Place.(onBack: () -> Unit) -> Unit) {
+        graph.composable(route, arguments) { entry -> OpeningScreen(entry.id, openings) { Place(entry).content { screens.close(entry) } } }
     }
 }
 

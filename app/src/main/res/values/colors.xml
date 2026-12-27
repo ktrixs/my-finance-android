@@ -1,13 +1,22 @@
 <resources>
-    <color name="window_background">#F3F6F4</color>
+    <color name="window_background">#FFFFFF</color>
 
-    <!-- The shortcuts on the app's icon, in the colours of the same buttons on Home. -->
-    <color name="shortcut_mtn_background">#FCF0D2</color>
-    <color name="shortcut_mtn_glyph">#A86F00</color>
-    <color name="shortcut_airtel_background">#FCE4E4</color>
-    <color name="shortcut_airtel_glyph">#CC3334</color>
-    <color name="shortcut_shop_background">#E0F2E3</color>
-    <color name="shortcut_shop_glyph">#0A8128</color>
-    <color name="shortcut_bank_background">#E3EEFC</color>
-    <color name="shortcut_bank_glyph">#2370CD</color>
+    <!-- Behind the app's mark on a notification. -->
+    <color name="notification">#121514</color>
+
+    <!-- The home screen widget: the app's page, its boxes and its inks. It goes by the phone. -->
+    <color name="widget_paper">#FFFFFF</color>
+    <color name="widget_box">#F3F4F1</color>
+    <color name="widget_ink">#0F1211</color>
+    <color name="widget_muted">#5D6461</color>
+
+    <!-- The shortcuts on the app's icon, in the colours of the same tiles on the Pay tab. -->
+    <color name="shortcut_mtn_background">#FFD84D</color>
+    <color name="shortcut_mtn_glyph">#1A1400</color>
+    <color name="shortcut_airtel_background">#FFA69A</color>
+    <color name="shortcut_airtel_glyph">#330500</color>
+    <color name="shortcut_shop_background">#E2E5E0</color>
+    <color name="shortcut_shop_glyph">#0F1211</color>
+    <color name="shortcut_bank_background">#AFD6FF</color>
+    <color name="shortcut_bank_glyph">#06182E</color>
 </resources>

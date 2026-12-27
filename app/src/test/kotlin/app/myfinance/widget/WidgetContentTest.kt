@@ -4,11 +4,11 @@ import app.myfinance.insights.Analytics
 import app.myfinance.insights.SafeToSpend
 import app.myfinance.insights.SetAside
 import app.myfinance.ui.home.HomeUiState
-import org.junit.Assert.assertEquals
-import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
+import org.junit.Assert.assertEquals
+import org.junit.Test
 
 class WidgetContentTest {
     private val now = LocalDateTime.of(2026, 12, 21, 21, 49)
@@ -33,7 +33,7 @@ class WidgetContentTest {
         assertEquals("Safe to spend", content.safeLabel)
         assertEquals("54,200 RWF", content.safeValue)
         assertEquals("a day to 20 Jan", content.safeNote)
-        assertEquals("54,200 RWF a day to 20 Jan", content.smallNote)
+        assertEquals("54,200 RWF a day", content.smallNote)
         assertEquals("Safe to spend a day", content.safeLabelAlone)
         assertEquals("Spent in December", content.spentLabel)
         assertEquals("1,091,870 RWF", content.spentValue)
@@ -59,6 +59,7 @@ class WidgetContentTest {
         assertEquals("135,000 RWF", short.safeValue)
         assertEquals("by 20 Jan", short.safeNote)
         assertEquals("Short before payday", short.safeLabelAlone)
+        assertEquals("Short by 135,000 RWF", short.smallNote)
     }
 
     @Test

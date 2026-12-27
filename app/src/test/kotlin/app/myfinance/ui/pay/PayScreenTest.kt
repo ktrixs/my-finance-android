@@ -255,7 +255,7 @@ class PayScreenTest {
 
         receive { "*165*S*5000 RWF transferred to Aline U. (2507XXXXXXXX) at $it .Fee: 100RWF. Balance: 7400RWF.Dial *182*1*3# and send money abroad *EN#" }
         waitFor("Paid")
-        compose.onNodeWithText("7,400 RWF").assertIsDisplayed()
+        compose.onNodeWithText("7,400\u00A0RWF").assertIsDisplayed()
         compose.onNodeWithText("to Aline U.").assertIsDisplayed()
         compose.onNodeWithText("Type less next time?").assertDoesNotExist()
         compose.onNodeWithText("Open the payment").performClick()
@@ -306,9 +306,9 @@ class PayScreenTest {
         fillIn(PayRoute.MOMO_NUMBER, "0780000001", "5000")
         compose.onNodeWithContentDescription("Back").performClick()
         waitFor("Next: how much")
-        compose.onNode(hasText("Number or name")).assertTextContains("0780000001")
+        compose.onNodeWithContentDescription("Number or name").assertTextContains("0780000001")
         assertEquals("still open", 0, closed)
-        compose.onNode(hasText("Number or name")).performTextReplacement("0780000002")
+        compose.onNodeWithContentDescription("Number or name").performTextReplacement("0780000002")
         waitFor("0780 000 002")
         goOn()
         waitFor("Pay 5,000 RWF")

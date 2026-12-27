@@ -1,8 +1,8 @@
 package app.myfinance.ui.detail
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,28 +11,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,9 +34,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
@@ -77,10 +70,13 @@ import app.myfinance.pay.PaymentsRepository
 import app.myfinance.ui.Format
 import app.myfinance.ui.TxText
 import app.myfinance.ui.binance.BinanceUi
-import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
+import app.myfinance.ui.components.AppDialog
+import app.myfinance.ui.components.AppSwitch
+import app.myfinance.ui.components.AppTextField
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingColumn
+import app.myfinance.ui.components.CardGap
 import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.CategoryPickerSheet
 import app.myfinance.ui.components.ChoicePill
@@ -88,18 +84,23 @@ import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.Company
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.LabelValueRow
+import app.myfinance.ui.components.LeadMark
+import app.myfinance.ui.components.PageLead
+import app.myfinance.ui.components.RollingAmount
+import app.myfinance.ui.components.RowLine
 import app.myfinance.ui.components.ScreenPadding
+import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.components.sourceText
 import app.myfinance.ui.components.toItem
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
-import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.pay.PayText
 import app.myfinance.ui.pay.TokenCard
 import app.myfinance.ui.pay.TokenUi
 import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.theme.Figures
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
@@ -267,7 +268,6 @@ fun TransactionScreen(
 /** One line of what is known about a transaction. The one that names an [account] of yours has its logo. */
 private class Detail(val label: String, val value: String?, val account: Wallet? = null)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionContent(
     detail: TransactionDetail?,
@@ -294,172 +294,81 @@ fun TransactionContent(
     var editingNote by remember { mutableStateOf(false) }
     var namingLoan by remember { mutableStateOf(false) }
 
+    val scroll = rememberScrollState()
     Scaffold(
         topBar = {
-            AppTopBar("", onBack = onBack, actions = {
+            AppTopBar("", onBack = onBack, over = scroll, actions = {
                 if (detail != null) {
-                    CircleIconButton(AppIcons.Delete, "Remove", { confirmRemove = true })
+                    CircleIconButton(AppIcons.Trash, "Remove", { confirmRemove = true })
                 }
             })
         },
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = AppTheme.colors.page,
     ) { padding ->
         val current = detail ?: return@Scaffold
         val tx = current.tx
         val row = current.row
-        val moneyIn = tx.direction == Direction.CREDIT
         val category = row?.categorized?.category
         ArrivingColumn(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding).padding(bottom = 24.dp),
+            Modifier.fillMaxSize().padding(padding).verticalScroll(scroll).padding(bottom = 24.dp),
+            gap = 0.dp,
         ) {
-            Column(Modifier.fillMaxWidth().arrives().padding(top = 4.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (category != null) CategoryAvatar(category, size = 64.dp) else HueAvatar(AppIcons.ReceiptLong, Hue.GRAY, size = 64.dp)
-                Spacer(Modifier.height(14.dp))
-                Text(row?.let(TxText::title) ?: TxText.title(tx), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(4.dp))
-                AmountText(
-                    if (moneyIn) tx.amountMinor else -tx.amountMinor,
-                    tx.currency,
-                    style = MaterialTheme.typography.displaySmall,
-                    signed = true,
-                    currencyScale = 0.5f,
-                    color = when {
-                        category?.type == CategoryType.TRANSFER || category?.type == CategoryType.LOAN ->
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        moneyIn -> AppTheme.colors.moneyIn
-                        else -> MaterialTheme.colorScheme.onSurface
-                    },
-                )
-                // What is on Binance counts in RWF, at the rate of its day.
-                row?.toItem(today)?.rwfMinor?.let {
-                    Text("≈ ${moneyText(it, LedgerRow.RWF)}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Lead(current, today, onPayAgain = { onPayAgain(tx.id) })
+            Column(Modifier.padding(horizontal = ScreenPadding), verticalArrangement = Arrangement.spacedBy(CardGap)) {
+                current.token?.let { TokenCard(it) }
+                if (row != null && category != null) {
+                    DetailBox(
+                        category.name,
+                        sourceText(row.categorized.source, TxText.payee(tx)),
+                        onClick = { picking = true },
+                        mark = { CategoryAvatar(category, size = MARK) },
+                        end = AppIcons.Pencil,
+                        endDescription = "Change category",
+                    ) {
+                        TxText.betting(row)?.let {
+                            Spacer(Modifier.height(10.dp))
+                            Text(moneyWords(it), style = MaterialTheme.typography.bodyMedium, color = AppTheme.colors.muted)
+                        }
+                    }
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    Format.shortDayTime(tx.occurredAt, tx.utcOffsetSeconds, today).let { if (it.startsWith("Today") || it.startsWith("Yesterday")) it else Format.dateTime(tx.occurredAt, tx.utcOffsetSeconds) },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                val fee = row?.feeMinor ?: tx.feeMinor
-                if (fee > 0) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        if (row != null && TxText.isInterest(row)) "${moneyText(fee, tx.currency)} of it was interest" else "+ ${moneyText(fee, tx.currency)} fee",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 5.dp),
+                if (category?.type == CategoryType.LOAN && row != null) {
+                    LoanBox(
+                        current.loan,
+                        row.categorized.txn.id,
+                        alwaysLoan = current.alwaysLoan.takeIf { tx.loanWith == null },
+                        onOpenLoans = onOpenLoans,
+                        onRename = { namingLoan = true },
+                        onAlwaysLoan = onAlwaysLoan,
                     )
                 }
-                current.payAgain?.let(PayText::again)?.let { again ->
-                    Spacer(Modifier.height(12.dp))
-                    FilledTonalButton(onClick = { onPayAgain(tx.id) }, modifier = Modifier.opensNext(20.dp)) {
-                        Icon(AppIcons.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(again)
-                    }
+                current.buy?.let { buy ->
+                    BuyBox(
+                        buy,
+                        isPayment = tx.id in buy.paymentIds,
+                        today = today,
+                        onOpenOther = { onOpenTransaction(if (tx.id in buy.paymentIds) buy.usdtTxId else buy.paymentId) },
+                        onOpenBinance = onOpenBinance,
+                        onUndo = { confirmUndoBuy = true },
+                    )
                 }
-            }
-
-            current.token?.let { TokenCard(it) }
-
-            if (row != null && category != null) {
-                AppCard(onClick = { picking = true }, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CategoryAvatar(category, size = 40.dp)
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Category", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(category.name, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                sourceText(row.categorized.source, TxText.payee(tx)),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Icon(AppIcons.Edit, contentDescription = "Change category", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                    }
-                    TxText.betting(row)?.let {
-                        Spacer(Modifier.height(12.dp))
-                        Text(moneyWords(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                if (current.buy == null && current.canRecordBuy) {
+                    RecordBuyBox(saved = category?.key == Categories.SAVINGS.key, onClick = { onBoughtUsdt(tx.id) })
                 }
-            }
-
-            if (category?.type == CategoryType.LOAN && row != null) {
-                LoanCard(
-                    current.loan,
-                    row.categorized.txn.id,
-                    alwaysLoan = current.alwaysLoan.takeIf { tx.loanWith == null },
-                    onOpenLoans = onOpenLoans,
-                    onRename = { namingLoan = true },
-                    onAlwaysLoan = onAlwaysLoan,
+                if (current.syncedBuyUnpaired) {
+                    PickPaymentBox(p2p = tx.isP2pOrder, saidNone = tx.conversionId == tx.id, onClick = { onPickPayment(tx.id) })
+                }
+                if (tx.direction == Direction.DEBIT && category?.type != CategoryType.TRANSFER && (current.planned != null || current.plannedOptions.isNotEmpty())) {
+                    PlannedBox(current, onClick = { pickingPlanned = true })
+                }
+                DetailBox(
+                    tx.note ?: "Add a note",
+                    if (tx.note != null) "Your note" else null,
+                    onClick = { editingNote = true },
+                    mark = { HueAvatar(AppIcons.Note, Hue.GRAY, size = MARK) },
+                    end = AppIcons.Pencil,
                 )
             }
-
-            current.buy?.let { buy ->
-                BuyCard(
-                    buy,
-                    isPayment = tx.id in buy.paymentIds,
-                    today = today,
-                    onOpenOther = { onOpenTransaction(if (tx.id in buy.paymentIds) buy.usdtTxId else buy.paymentId) },
-                    onOpenBinance = onOpenBinance,
-                    onUndo = { confirmUndoBuy = true },
-                )
-            }
-            if (current.buy == null && current.canRecordBuy) {
-                RecordBuyCard(saved = category?.key == Categories.SAVINGS.key, onClick = { onBoughtUsdt(tx.id) })
-            }
-            if (current.syncedBuyUnpaired) {
-                PickPaymentCard(p2p = tx.isP2pOrder, saidNone = tx.conversionId == tx.id, onClick = { onPickPayment(tx.id) })
-            }
-
-            if (tx.direction == Direction.DEBIT && category?.type != CategoryType.TRANSFER && (current.planned != null || current.plannedOptions.isNotEmpty())) {
-                PlannedCard(current, onClick = { pickingPlanned = true })
-            }
-
-            AppCard(onClick = { editingNote = true }, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    HueAvatar(AppIcons.EditNote, Hue.GRAY, size = 40.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Note", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            tx.note ?: "Add a note",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (tx.note == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
-
-            AppCard(contentPadding = PaddingValues(vertical = 8.dp)) {
-                SelectionContainer {
-                    Column {
-                        val details = buildList {
-                            add(Detail("Account", current.wallet?.displayName, account = current.wallet?.type))
-                            add(Detail("When", Format.dateTime(tx.occurredAt, tx.utcOffsetSeconds)))
-                            add(Detail("Kind", row?.let(TxText::kind) ?: TxText.kind(tx.kind)))
-                            row?.let(TxText::fee)?.let { (label, text) -> add(Detail(label, moneyWords(text))) }
-                            tx.balanceAfterMinor?.let { add(Detail("Balance after", moneyText(it, tx.currency))) }
-                            tx.overdraftAvailableMinor?.let { add(Detail("Overdraft still available", moneyText(it, tx.currency))) }
-                            add(Detail(if (moneyIn) "From" else "To", tx.counterparty))
-                            add(Detail("Phone", tx.counterpartyPhone))
-                            add(Detail("Bank", tx.counterpartyBank))
-                            tx.counterpartyWallet?.let { add(Detail("Your other account", TxText.wallet(it), account = it)) }
-                            add(Detail("Details", tx.description?.let { moneyWords(it) }))
-                            add(Detail("Reference", tx.externalId))
-                            add(Detail("Matching reference", tx.linkedExternalId?.takeIf { it != tx.externalId }))
-                            tx.valueDate?.let { add(Detail("Value date", runCatching { Format.date(LocalDate.parse(it)) }.getOrDefault(it))) }
-                            if (current.token == null) add(Detail("Token", tx.token))
-                            add(Detail("Read from", TxText.source(tx.source, current.wallet?.type)))
-                        }.filter { !it.value.isNullOrBlank() }
-                        details.forEachIndexed { i, detail ->
-                            if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = AppTheme.colors.grid)
-                            LabelValueRow(detail.label, detail.value!!, company = detail.account?.let(Company::of))
-                        }
-                    }
-                }
-            }
+            Details(current, today)
         }
 
         if (picking && row != null) {
@@ -513,7 +422,7 @@ fun TransactionContent(
     }
 
     if (confirmUndoBuy) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { confirmUndoBuy = false },
             title = { Text("Undo this buy?") },
             text = {
@@ -526,34 +435,160 @@ fun TransactionContent(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                SmallButton("Undo the buy", onClick = {
                     confirmUndoBuy = false
                     onUndoBuy()
-                }) { Text("Undo the buy") }
+                }, strong = true)
             },
-            dismissButton = { TextButton(onClick = { confirmUndoBuy = false }) { Text("Keep it") } },
+            dismissButton = { SmallButton("Keep it", onClick = { confirmUndoBuy = false }) },
         )
     }
 
     if (confirmRemove) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { confirmRemove = false },
             title = { Text("Remove this transaction?") },
             text = { Text("It disappears from your lists and totals. If the same alert arrives again it stays removed.") },
             confirmButton = {
-                TextButton(onClick = {
+                SmallButton("Remove", onClick = {
                     confirmRemove = false
                     onRemove()
-                }) { Text("Remove") }
+                }, strong = true)
             },
-            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
+            dismissButton = { SmallButton("Cancel", onClick = { confirmRemove = false }) },
         )
     }
 }
 
-/** A MoMo or I&M payment and the USDT it bought on Binance, seen from either side. */
+/** What it was, how much, when, and from or to which account. */
 @Composable
-private fun BuyCard(
+private fun Lead(detail: TransactionDetail, today: LocalDate, onPayAgain: () -> Unit) {
+    val tx = detail.tx
+    val row = detail.row
+    val colors = AppTheme.colors
+    val moneyIn = tx.direction == Direction.CREDIT
+    val category = row?.categorized?.category
+    PageLead(
+        mark = { if (category != null) CategoryAvatar(category, size = LeadMark) else HueAvatar(AppIcons.Receipt, Hue.GRAY, size = LeadMark) },
+        title = row?.let(TxText::title) ?: TxText.title(tx),
+        figure = {
+            RollingAmount(
+                if (moneyIn) tx.amountMinor else -tx.amountMinor,
+                tx.currency,
+                style = MaterialTheme.typography.displayLarge,
+                signed = true,
+                counts = false,
+                // Money between accounts, or lent and paid back, is neither earned nor spent.
+                color = if (moneyIn && category?.type != CategoryType.TRANSFER && category?.type != CategoryType.LOAN) colors.moneyIn else colors.ink,
+            )
+        },
+    ) {
+        // What is on Binance counts in RWF, at the rate of its day.
+        row?.toItem(today)?.rwfMinor?.let { Text("≈ ${moneyText(it, LedgerRow.RWF)}", style = Figures.row, color = colors.muted) }
+        Text(whenAndWhere(detail, today), style = MaterialTheme.typography.bodyLarge, color = colors.muted)
+        val fee = row?.feeMinor ?: tx.feeMinor
+        if (fee > 0) {
+            Text(
+                if (row != null && TxText.isInterest(row)) "${moneyText(fee, tx.currency)} of it was interest" else "+ ${moneyText(fee, tx.currency)} fee",
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.muted,
+            )
+        }
+        detail.payAgain?.let(PayText::again)?.let {
+            Spacer(Modifier.height(8.dp))
+            SmallButton(it, onPayAgain, icon = AppIcons.PaperPlane, strong = true)
+        }
+    }
+}
+
+/** "Today 21:49, from MoMo", "Mon 14 Dec 2026, 08:10, from I&M Bank to MoMo". */
+private fun whenAndWhere(detail: TransactionDetail, today: LocalDate): String {
+    val tx = detail.tx
+    val account = detail.wallet?.displayName
+    val other = tx.counterpartyWallet?.let(TxText::wallet)
+    val (from, to) = if (tx.direction == Direction.CREDIT) other to account else account to other
+    return listOfNotNull(
+        recently(tx, today) ?: Format.dateTime(tx.occurredAt, tx.utcOffsetSeconds),
+        listOfNotNull(from?.let { "from $it" }, to?.let { "to $it" }).joinToString(" ").ifEmpty { null },
+    ).joinToString(", ")
+}
+
+/** "Today 21:49" or "Yesterday 08:10"; null for one from longer ago, which has its date. */
+private fun recently(tx: TransactionEntity, today: LocalDate): String? =
+    Format.shortDayTime(tx.occurredAt, tx.utcOffsetSeconds, today).takeIf { it.startsWith("Today") || it.startsWith("Yesterday") }
+
+/** Everything else that is known, line by line; it can be selected to copy. */
+@Composable
+private fun Details(detail: TransactionDetail, today: LocalDate) {
+    val tx = detail.tx
+    val row = detail.row
+    val lines = buildList {
+        add(Detail("Account", detail.wallet?.displayName, account = detail.wallet?.type))
+        if (recently(tx, today) != null) add(Detail("When", Format.dateTime(tx.occurredAt, tx.utcOffsetSeconds)))
+        add(Detail("Kind", row?.let(TxText::kind) ?: TxText.kind(tx.kind)))
+        row?.let(TxText::fee)?.let { (label, text) -> add(Detail(label, moneyWords(text))) }
+        tx.balanceAfterMinor?.let { add(Detail("Balance after", moneyText(it, tx.currency))) }
+        tx.overdraftAvailableMinor?.let { add(Detail("Overdraft still available", moneyText(it, tx.currency))) }
+        add(Detail(if (tx.direction == Direction.CREDIT) "From" else "To", tx.counterparty))
+        add(Detail("Phone", tx.counterpartyPhone))
+        add(Detail("Bank", tx.counterpartyBank))
+        tx.counterpartyWallet?.let { add(Detail("Your other account", TxText.wallet(it), account = it)) }
+        add(Detail("Details", tx.description?.let { moneyWords(it) }))
+        add(Detail("Reference", tx.externalId))
+        add(Detail("Matching reference", tx.linkedExternalId?.takeIf { it != tx.externalId }))
+        tx.valueDate?.let { add(Detail("Value date", runCatching { Format.date(LocalDate.parse(it)) }.getOrDefault(it))) }
+        if (detail.token == null) add(Detail("Token", tx.token))
+        add(Detail("Read from", TxText.source(tx.source, detail.wallet?.type)))
+    }.filter { !it.value.isNullOrBlank() }
+    SelectionContainer(Modifier.arrives().padding(top = 14.dp)) {
+        Column {
+            lines.forEachIndexed { i, line ->
+                if (i > 0) RowLine()
+                LabelValueRow(line.label, line.value!!, company = line.account?.let(Company::of))
+            }
+        }
+    }
+}
+
+/** Something about this payment that can be changed or opened: what it is filed under, your note, what it paid. */
+@Composable
+private fun DetailBox(
+    title: String,
+    text: String?,
+    onClick: () -> Unit,
+    mark: @Composable () -> Unit,
+    end: ImageVector = AppIcons.CaretRight,
+    endDescription: String? = null,
+    below: @Composable ColumnScope.() -> Unit = {},
+) {
+    AppCard(onClick = onClick, contentPadding = PaddingValues(start = BOX_EDGE, end = 18.dp, top = BOX_EDGE, bottom = BOX_EDGE)) {
+        BoxLine(title, text, mark) {
+            Icon(end, contentDescription = endDescription, tint = AppTheme.colors.muted, modifier = Modifier.size(20.dp))
+        }
+        below()
+    }
+}
+
+@Composable
+private fun BoxLine(title: String, text: String?, mark: @Composable () -> Unit, end: (@Composable () -> Unit)? = null) {
+    Row(Modifier.heightIn(min = MARK), verticalAlignment = Alignment.CenterVertically) {
+        mark()
+        Spacer(Modifier.width(MARK_GAP))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            text?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.muted) }
+        }
+        if (end != null) {
+            Spacer(Modifier.width(10.dp))
+            end()
+        }
+    }
+}
+
+/** A MoMo or I&M payment and the USDT it bought on Binance, seen from either side. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BuyBox(
     buy: UsdtBuy,
     isPayment: Boolean,
     today: LocalDate,
@@ -561,129 +596,78 @@ private fun BuyCard(
     onOpenBinance: () -> Unit,
     onUndo: () -> Unit,
 ) {
-    val usdt = moneyText(buy.usdtMinor, BinanceBook.CURRENCY)
-    val rwf = moneyText(buy.rwfMinor, "RWF")
     val paidWith = if (buy.paidFrom == Wallet.IM_BANK) "I&M" else "MoMo"
-    AppCard(contentPadding = PaddingValues(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HueAvatar(AppIcons.CurrencyExchange, Hue.AQUA, size = 40.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (isPayment) "Bought USDT on Binance" else "Paid with $paidWith",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(if (isPayment) usdt else rwf, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "${BinanceUi.rateNumber(buy.rate)} RWF per USDT, ${BinanceUi.dayWords(buy.at.toLocalDate(), today)}. " +
-                        if (isPayment) "It counts as saved, not spent." else "That payment counts as saved, not spent.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+    val rate = "${BinanceUi.rateNumber(buy.rate)} RWF per USDT, ${BinanceUi.dayWords(buy.at.toLocalDate(), today)}. "
+    AppCard(contentPadding = PaddingValues(BOX_EDGE)) {
+        if (isPayment) {
+            BoxLine("Bought ${moneyText(buy.usdtMinor, BinanceBook.CURRENCY)}", "${rate}It counts as saved, not spent.", { UsdtMark() })
+        } else {
+            BoxLine("Paid ${moneyText(buy.rwfMinor, "RWF")} with $paidWith", "${rate}That payment counts as saved, not spent.", { UsdtMark() })
         }
-        Row(Modifier.fillMaxWidth().padding(start = 40.dp), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onUndo) { Text("Undo") }
-            TextButton(onClick = onOpenOther) { Text(if (isPayment) "The USDT entry" else "The payment") }
-            TextButton(onClick = onOpenBinance) { Text("Binance") }
+        FlowRow(Modifier.padding(start = MARK + MARK_GAP, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmallButton(if (isPayment) "USDT entry" else "The payment", onOpenOther)
+            SmallButton("Binance", onOpenBinance)
+            SmallButton("Undo", onUndo)
         }
     }
 }
+
+@Composable
+private fun UsdtMark() = HueAvatar(AppIcons.DollarCircle, Hue.AQUA, size = MARK)
 
 /** Asks whether this payment bought USDT, for payments a Binance P2P seller could have been paid with. */
 @Composable
-private fun RecordBuyCard(saved: Boolean, onClick: () -> Unit) {
-    AppCard(onClick = onClick, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HueAvatar(AppIcons.CurrencyExchange, Hue.AQUA, size = 40.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Binance", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Did this buy USDT?", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                Text(
-                    if (saved) {
-                        "Say how much USDT it bought, and your Binance balance and rate follow."
-                    } else {
-                        "Say how much USDT it bought: it counts as saved instead of spent, and adds to Binance."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Icon(AppIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
+private fun RecordBuyBox(saved: Boolean, onClick: () -> Unit) = DetailBox(
+    "Did this buy USDT?",
+    if (saved) {
+        "Say how much USDT it bought, and your Binance balance and rate follow."
+    } else {
+        "Say how much USDT it bought: it counts as saved instead of spent, and adds to Binance."
+    },
+    onClick,
+    mark = { UsdtMark() },
+)
 
 /** For USDT that came to Binance: which MoMo or I&M payment paid for it. A [p2p] buy was paid for; the rest may have been. */
 @Composable
-private fun PickPaymentCard(p2p: Boolean, saidNone: Boolean, onClick: () -> Unit) {
-    AppCard(onClick = onClick, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HueAvatar(AppIcons.CurrencyExchange, Hue.AQUA, size = 40.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Paid with", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    when {
-                        saidNone -> "Not from MoMo or I&M"
-                        p2p -> "Which payment paid for this?"
-                        else -> "Did you buy this USDT?"
-                    },
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (saidNone) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    when {
-                        saidNone -> "You said no MoMo or I&M payment went with it. Tap to pick one after all."
-                        p2p -> "No MoMo or I&M payment of that amount came near it. Pick it, and it counts as saved, not spent."
-                        else -> "If you paid for it from MoMo or I&M, pick that payment, and it counts as saved, not spent."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Icon(AppIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
+private fun PickPaymentBox(p2p: Boolean, saidNone: Boolean, onClick: () -> Unit) = DetailBox(
+    when {
+        saidNone -> "Not paid from MoMo or I&M"
+        p2p -> "Which payment paid for this?"
+        else -> "Did you buy this USDT?"
+    },
+    when {
+        saidNone -> "You said no MoMo or I&M payment went with it. Tap to pick one after all."
+        p2p -> "No MoMo or I&M payment of that amount came near it. Pick it, and it counts as saved, not spent."
+        else -> "If you paid for it from MoMo or I&M, pick that payment, and it counts as saved, not spent."
+    },
+    onClick,
+    mark = { UsdtMark() },
+)
 
 /** Which payment to make this pays: school fees, a loan, or none of them. */
 @Composable
-private fun PlannedCard(detail: TransactionDetail, onClick: () -> Unit) {
+private fun PlannedBox(detail: TransactionDetail, onClick: () -> Unit) {
     val planned = detail.planned
     val notPlanned = detail.tx.plannedPaymentId == PlannedPayments.NONE
-    AppCard(onClick = onClick, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HueAvatar(AppIcons.Payments, Hue.YELLOW, size = 40.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Payment to make", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    planned?.name ?: if (notPlanned) "None" else "Is this one of them?",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (planned == null && !notPlanned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    when {
-                        planned != null && detail.plannedByYou -> "You linked it, so it stays out of your budgets."
-                        planned != null -> "Same amount as planned, so it was linked. It stays out of your budgets."
-                        notPlanned -> "You said it isn't one of your payments to make."
-                        else -> "Link it to " + detail.plannedOptions.joinToString(" or ") { it.name } + ", and it stays out of your budgets."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Icon(AppIcons.Edit, contentDescription = "Change the payment to make", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-        }
-    }
+    DetailBox(
+        planned?.name ?: if (notPlanned) "Not a payment to make" else "Is this a payment to make?",
+        when {
+            planned != null && detail.plannedByYou -> "A payment to make that you linked, so it stays out of your budgets."
+            planned != null -> "A payment to make of the same amount, so it was linked. It stays out of your budgets."
+            notPlanned -> "You said so, and it counts in your budgets."
+            else -> "Link it to " + detail.plannedOptions.joinToString(" or ") { it.name } + ", and it stays out of your budgets."
+        },
+        onClick,
+        mark = { HueAvatar(AppIcons.Banknote, Hue.YELLOW, size = MARK) },
+        end = AppIcons.Pencil,
+        endDescription = "Change the payment to make",
+    )
 }
 
 @Composable
 private fun PlannedDialog(options: List<PlannedPayment>, current: Long?, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text("Which payment is this?") },
         text = {
@@ -696,7 +680,7 @@ private fun PlannedDialog(options: List<PlannedPayment>, current: Long?, onDismi
                 PlannedOption("None of these", "It stays in your budgets.", current == PlannedPayments.NONE) { onPick(PlannedPayments.NONE) }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { SmallButton("Cancel", onDismiss) },
     )
 }
 
@@ -709,8 +693,8 @@ private fun PlannedOption(title: String, subtitle: String, selected: Boolean, on
         RadioButton(selected = selected, onClick = null)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = AppTheme.colors.ink)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.muted)
         }
     }
 }
@@ -718,20 +702,19 @@ private fun PlannedOption(title: String, subtitle: String, selected: Boolean, on
 @Composable
 private fun NoteDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var text by remember { mutableStateOf(initial) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text("Note") },
         text = {
-            OutlinedTextField(
+            AppTextField(
                 value = text,
                 onValueChange = { text = it.take(300) },
-                placeholder = { Text("What was it for?") },
-                shape = RoundedCornerShape(16.dp),
+                hint = "What was it for?",
                 modifier = Modifier.fillMaxWidth(),
             )
         },
-        confirmButton = { TextButton(onClick = { onSave(text) }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { SmallButton("Save", onClick = { onSave(text) }, strong = true) },
+        dismissButton = { SmallButton("Cancel", onDismiss) },
     )
 }
 
@@ -740,7 +723,7 @@ private fun NoteDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
  * makes everything with that person a loan.
  */
 @Composable
-private fun LoanCard(
+private fun LoanBox(
     loan: LoanAccount?,
     txnId: Long,
     alwaysLoan: Boolean?,
@@ -749,42 +732,39 @@ private fun LoanCard(
     onAlwaysLoan: (Boolean) -> Unit,
 ) {
     val entry = loan?.entries?.firstOrNull { it.txnId == txnId }
-    AppCard(onClick = onOpenLoans, contentPadding = PaddingValues(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HueAvatar(AppIcons.Person, Hue.GREEN, size = 40.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Loan with", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(loan?.name ?: "Someone", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    when {
-                        loan == null -> ""
-                        loan.balanceMinor > 0 -> "Owes you ${moneyText(loan.balanceMinor, loan.currency)} now"
-                        loan.balanceMinor < 0 -> "You owe ${moneyText(-loan.balanceMinor, loan.currency)} now"
-                        else -> "All paid back"
-                    } + if (entry?.matched == true) " · matched by the app" else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            IconButton(onClick = onRename) {
-                Icon(AppIcons.Edit, contentDescription = "Change who this loan is with", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-            }
+    val state = when {
+        loan == null -> null
+        loan.balanceMinor > 0 -> "Owes you ${moneyText(loan.balanceMinor, loan.currency)} now"
+        loan.balanceMinor < 0 -> "You owe ${moneyText(-loan.balanceMinor, loan.currency)} now"
+        else -> "All paid back"
+    }
+    AppCard(onClick = onOpenLoans, contentPadding = PaddingValues(start = BOX_EDGE, end = 12.dp, top = BOX_EDGE, bottom = BOX_EDGE)) {
+        BoxLine(
+            "Loan with ${loan?.name ?: "someone"}",
+            listOfNotNull(state, "matched by the app".takeIf { entry?.matched == true }).joinToString(" · ").ifEmpty { null },
+            { HueAvatar(AppIcons.Person, Hue.GREEN, size = MARK) },
+        ) {
+            CircleIconButton(AppIcons.Pencil, "Change who this loan is with", onRename)
         }
         if (alwaysLoan != null) {
-            // Lined up with the text above, past the avatar.
-            HorizontalDivider(Modifier.padding(start = 54.dp, top = 10.dp, end = 12.dp, bottom = 6.dp), color = AppTheme.colors.grid)
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 54.dp, end = 8.dp)) {
+            // Lined up with the words above, past the tile.
+            HorizontalDivider(Modifier.padding(start = MARK + MARK_GAP, top = 10.dp, end = 4.dp), color = AppTheme.colors.line)
+            Row(
+                Modifier.fillMaxWidth()
+                    .toggleable(alwaysLoan, role = Role.Switch, onValueChange = onAlwaysLoan)
+                    .padding(start = MARK + MARK_GAP, top = 10.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Always a loan", style = MaterialTheme.typography.titleSmall)
+                    Text("Always a loan", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "Everything to and from ${loan?.name ?: "them"}, past and future",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = AppTheme.colors.muted,
                     )
                 }
                 Spacer(Modifier.width(12.dp))
-                Switch(checked = alwaysLoan, onCheckedChange = onAlwaysLoan)
+                AppSwitch(alwaysLoan, onCheckedChange = null)
             }
         }
     }
@@ -795,23 +775,18 @@ private fun LoanCard(
 @Composable
 private fun LoanPersonDialog(current: String, payee: String?, people: List<String>, onDismiss: () -> Unit, onSave: (String?) -> Unit) {
     var text by remember { mutableStateOf(current) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text("Who is this loan with?") },
         text = {
             Column {
-                Text(
-                    "Their payments back are matched by this name.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text("Their payments back are matched by this name.", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
+                AppTextField(
                     value = text,
                     onValueChange = { text = it.take(60) },
-                    placeholder = { Text("Name, as MoMo shows it") },
+                    hint = "Name, as MoMo shows it",
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 val suggestions = (listOfNotNull(payee) + people).distinct().filter { it != text }.take(6)
@@ -823,9 +798,12 @@ private fun LoanPersonDialog(current: String, payee: String?, people: List<Strin
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = { onSave(text.trim().takeIf { it.isNotEmpty() && it != payee }) }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { SmallButton("Save", onClick = { onSave(text.trim().takeIf { it.isNotEmpty() && it != payee }) }, strong = true) },
+        dismissButton = { SmallButton("Cancel", onDismiss) },
     )
 }
+
+/** Every box has its tile at the same place, and its words start on one line. */
+private val BOX_EDGE = 14.dp
+private val MARK = 40.dp
+private val MARK_GAP = 14.dp

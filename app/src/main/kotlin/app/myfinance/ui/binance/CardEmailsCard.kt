@@ -2,15 +2,13 @@ package app.myfinance.ui.binance
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -22,10 +20,13 @@ import app.myfinance.data.BinanceState
 import app.myfinance.insights.Hue
 import app.myfinance.parser.Template
 import app.myfinance.ui.components.AppCard
+import app.myfinance.ui.components.AppSwitch
 import app.myfinance.ui.components.HueAvatar
+import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.StatusLine
 import app.myfinance.ui.home.HomeStateBuilder
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.theme.AppTheme
 import java.time.LocalDate
 
 /** Whether Binance's emails about card payments are read, and how that goes. */
@@ -65,7 +66,7 @@ data class CardEmailsUi(
 /** Offers to count card payments from Binance's emails about them, and says how that goes once it is on. */
 @Composable
 internal fun CardEmailsCard(state: CardEmailsUi, onChange: (Boolean) -> Unit, onConnectGmail: () -> Unit, modifier: Modifier = Modifier) {
-    AppCard(modifier) {
+    AppCard(modifier, contentPadding = PaddingValues(16.dp)) {
         val counted = state.on && state.gmail
         Row(
             Modifier.toggleable(value = counted, enabled = state.gmail, role = Role.Switch, onValueChange = onChange),
@@ -73,22 +74,19 @@ internal fun CardEmailsCard(state: CardEmailsUi, onChange: (Boolean) -> Unit, on
         ) {
             HueAvatar(AppIcons.CreditCard, Hue.ORANGE, size = 40.dp)
             Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Count my card payments", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "Binance emails you about each payment with its card. The app reads those emails and adds what you paid to your spending.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text("Count my card payments", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.width(12.dp))
-            Switch(checked = counted, onCheckedChange = null, enabled = state.gmail)
+            AppSwitch(checked = counted, onCheckedChange = null, enabled = state.gmail)
         }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Binance emails you about each payment with its card. The app reads those emails and adds what you paid to your spending.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = AppTheme.colors.muted,
+        )
         if (!state.gmail) {
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                OutlinedButton(onClick = onConnectGmail) { Text("Connect your Gmail first") }
-            }
+            SmallButton("Connect your Gmail first", onConnectGmail)
             return@AppCard
         }
         if (!state.on) return@AppCard

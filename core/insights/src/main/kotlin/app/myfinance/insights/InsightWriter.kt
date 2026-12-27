@@ -20,8 +20,13 @@ data class Insight(
 data class Comparison(
     /** Rounded percentage change; negative when you spent less. */
     val percent: Int,
-    val text: String,
-)
+    /** "29% more", or "About the same". */
+    val change: String,
+    /** What that is measured against: "than at this point last month". */
+    val against: String,
+) {
+    val text: String get() = "$change $against"
+}
 
 /** Turns a month's figures into short sentences. [money] formats an amount in the month's currency. */
 class InsightWriter(private val money: (Long) -> String) {
@@ -31,12 +36,11 @@ class InsightWriter(private val money: (Long) -> String) {
         val change = (summary.spentMinor - before).toDouble() / before
         val percent = (change * 100).roundToInt()
         val reference = if (summary.isCurrent) "at this point last month" else monthName(summary.month.minusMonths(1))
-        val text = when {
-            abs(percent) < 3 -> "About the same as $reference"
-            percent < 0 -> "${-percent}% less than $reference"
-            else -> "$percent% more than $reference"
+        return when {
+            abs(percent) < 3 -> Comparison(percent, "About the same", "as $reference")
+            percent < 0 -> Comparison(percent, "${-percent}% less", "than $reference")
+            else -> Comparison(percent, "$percent% more", "than $reference")
         }
-        return Comparison(percent, text)
     }
 
     fun write(summary: MonthSummary, budgets: List<BudgetStatus> = emptyList()): List<Insight> = buildList {

@@ -69,15 +69,27 @@ for it.
 
 ## How it looks and moves
 
-A few rules hold on every page, so that new ones fit in (`ui/motion`, `ui/components`):
+Money is drawn as printed notes. Light is the day print and dark is the same notes at night. Each was chosen for itself
+(`ui/theme/Theme.kt`): neither is the other one turned around.
 
-- **One gesture moves everything that belongs to it.** Home is a deck of cards, one for all the money and one for each
-  account (`HomeDeck`). A swipe turns the card. What is under it goes with the finger, and that account's comes in.
-- **What you tap becomes the next page.** A page grows out of the row, button or card that was touched, and folds back into
+A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/motion`):
+
+- **The page is plain, and one thing leads it.** It is white, or near-black in the dark, without boxes around its parts.
+  One figure or one note is much larger than all the rest (`PageLead`, `RollingAmount`). What only has to be read stands
+  straight on the page, its rows from one side to the other (`PagePart`). A soft box is for what is pressed or filled in
+  (`AppCard`).
+- **Every colour has one job.** Words are ink, and so is what can be pressed and what is chosen. Green is money that came
+  in, red is trouble. An account has the colour of its note, a category that of its tile. Everything reads at 4.5:1 or more
+  on what it is printed on, and no colour says something alone: there is a sign, an icon or a word with it.
+- **A note stands for money** (`PrintedNote`): the accounts on Home, a payment that went through, an electricity token. Its
+  print is after [imigongo](https://en.wikipedia.org/wiki/Imigongo), Rwanda's art of zigzags, diamonds and spirals in
+  raised bands, a different one for each account (`Pattern`). The app's own icon is an M of the same bands.
+- **What you tap becomes the next page.** A page grows out of the note, row or button that was touched, and folds back into
   it (`Opening`). `Modifier.opensNext` marks the part it grows out of.
 - **Things change where you can see it.** While a page lies over Home, Home keeps what it showed (`collectWhenSeen`). So a
   payment comes off the balance and lands in the list once you are back.
-- **One large button says what comes next** (`MainButton`): grey while something is missing, in words that name it.
+- **One large button says what comes next** (`MainButton`): grey while something is missing, in words that name it. Beside
+  the thing it is about, a button is small (`SmallButton`).
 - **Figures follow the hand.** The app has its own number keys (`KeyPad`), typed digits come into their places
   (`TypedNumber`), and a percentage is dragged on a ruler (`PercentRuler`) while everything that depends on it moves along.
 - **A logo says whose account or number it is** (`Company`), always next to its name and never for the app itself. See
@@ -87,8 +99,25 @@ A few rules hold on every page, so that new ones fit in (`ui/motion`, `ui/compon
   changes every page over and compares. Android 12 and later are told too (`tellAndroid`), so that the screen Android shows
   while the app starts has the same colours. The widget goes by the phone, like the rest of the home screen.
 
-All of it stands still where Android's animations are off, a screen reader hears figures as words, and pages must hold at
-the largest text size and on a phone on its side.
+- **Nothing important is cut.** With large text or on a narrow phone a figure goes under its name (`WordsAndEnd`), names get
+  a second line (`RowName`), a line that has to stay one gets smaller (`Shrinking`), and so do words side by side, all by
+  the same amount (`rememberFitting`). In a sentence no line ends between an amount and its currency (`moneyText`).
+
+All of it stands still where Android's animations are off, and a screen reader hears figures as words.
+
+The app says that it was programmed by AI: on the page that asks for the PIN, where the setup starts and in Settings
+(`ByAi`).
+
+### The typeface
+
+Words and figures are set in [Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex) (SIL Open Font License).
+It is one font that can be drawn at any weight, width and size. The app holds eight still cuts of it (`res/font/sans_*.ttf`,
+`ui/theme/Type.kt`) with only the letters it writes: four for reading, a heavier one for titles, and three narrow ones for
+figures, so that seven digits stay large on a phone. Its digits have equal widths, which lines amounts up in a list and
+keeps them in place while they turn. `tools/cut_typeface.py` makes the cuts again and says how to get the font.
+
+The icons are from [Phosphor](https://phosphoricons.com) (MIT licence), as paths in `ui/icons/AppIcons.kt`: filled where one
+stands for a thing, in thick lines where it is something to press. Both licences are in `src/main/assets/licenses`.
 
 ## Paying from the app
 
@@ -184,7 +213,9 @@ Only release builds say anything about speed: a debug build starts and scrolls s
 
 Two extras for the unit tests, off by default:
 
-- `-Pscreenshots` writes every screen, light and dark, to `app/build/screenshots/`.
+- `-Pscreenshots` writes every screen, light and dark, to `app/build/screenshots/`. Add `-Pphone=w360dp-h592dp-xhdpi` for
+  another phone and `-Ptext=2.0` for another text size: a page has to hold on a small one, on its side and with large text.
+  A few of the tests look for something that is further down on such a phone, and fail there; their pictures are written.
 - `-Pfilm` writes the motion frame by frame to `app/build/film/` (`MotionFilm`), to look at what a still can't show.
 
 Test data lives in `core/parser/src/test/resources/fixtures/`. The I&M fixtures copy the

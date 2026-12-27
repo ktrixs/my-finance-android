@@ -3,7 +3,10 @@ package app.myfinance.ui.pay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -21,8 +24,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.myfinance.ui.components.CardGap
 import app.myfinance.ui.components.MainButton
+import app.myfinance.ui.components.NoticeCard
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.theme.AppTheme
 
 /** A payment that only waits for you to read what comes next. */
 @Immutable
@@ -36,35 +41,36 @@ data class ReadyUi(
 /** What to do in MTN's window, before it opens and covers this. Shown the first time, not with every payment. */
 @Composable
 fun ReadyContent(ready: ReadyUi, onOpen: () -> Unit = {}, onBack: () -> Unit = {}) {
+    val scroll = rememberScrollState()
     Scaffold(
-        topBar = { PaymentTopBar(ready.payment, onBack) },
+        topBar = { PaymentTopBar(ready.payment, onBack, scroll) },
         bottomBar = {
             MainButton(
                 "Open MTN's window",
                 onOpen,
-                Modifier.background(MaterialTheme.colorScheme.background).navigationBarsPadding()
+                Modifier.background(AppTheme.colors.page).navigationBarsPadding()
                     .padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 12.dp),
             )
         },
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = AppTheme.colors.page,
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            Modifier.fillMaxSize().padding(padding).verticalScroll(scroll).padding(top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(CardGap),
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 WaitingMark(waiting = false)
                 Text(
                     "What to do in MTN's window",
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.headlineSmall,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.semantics { heading() },
                 )
+                Spacer(Modifier.height(10.dp))
             }
-            StepsCard(ready.payment, showCode = false)
+            Steps(ready.payment, showCode = false)
             if (ready.asksForCalls) {
-                Note("Android asks something first", PayText.asksForCalls(ready.severalSims), AppIcons.Smartphone)
+                NoticeCard("Android asks something first", PayText.asksForCalls(ready.severalSims), Modifier.padding(horizontal = ScreenPadding), AppIcons.Phone)
             }
         }
     }

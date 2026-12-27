@@ -36,7 +36,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -48,8 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.myfinance.data.settings.Appearance
-import app.myfinance.insights.Hue
-import app.myfinance.ui.components.SectionCard
+import app.myfinance.ui.components.PageWords
 import app.myfinance.ui.components.rememberFitting
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.Motion
@@ -62,8 +60,8 @@ import app.myfinance.ui.theme.isDark
 
 /** Light, dark or as the phone is: three small pictures of the app to choose from, with a ring around the chosen one. */
 @Composable
-fun AppearanceCard(chosen: Appearance, onChoose: (Appearance) -> Unit) {
-    SectionCard("Light and dark mode") {
+fun AppearancePart(chosen: Appearance, onChoose: (Appearance) -> Unit) {
+    PageWords("Light and dark mode") {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             // The longest name has two lines where it doesn't fit on one. Large text gets no larger than leaves it that.
             val room = minOf(maxWidth, WIDEST) / CHOICES.size - RING_ROOM * 2
@@ -168,40 +166,35 @@ private val OtherHalf = GenericShape { size, _ ->
     close()
 }
 
-/** A picture of Home about as large as a thumb: the greeting, the card with the total, a list and the bar with the tabs. */
+/** A picture of Home about as large as a thumb: the date, the total, the accounts' notes and the bar with the tabs. */
 @Composable
 private fun SmallHome(modifier: Modifier) {
-    val scheme = MaterialTheme.colorScheme
     val colors = AppTheme.colors
-    val dots = listOf(colors.hue(Hue.YELLOW), colors.hue(Hue.BLUE))
     Canvas(modifier.fillMaxSize()) {
         val w = size.width
-        drawRect(scheme.background)
-        bar(scheme.onBackground.copy(alpha = 0.8f), 0.09f, 0.115f, 0.34f, 0.05f)
-        drawCircle(scheme.surfaceContainerHighest, 0.045f * w, Offset(0.865f * w, 0.14f * w))
+        drawRect(colors.page)
+        bar(colors.ink, 0.09f, 0.12f, 0.24f, 0.045f)
+        drawCircle(colors.boxDeep, 0.05f * w, Offset(0.86f * w, 0.143f * w))
 
-        val card = Size(0.84f * w, 0.36f * w)
-        val at = Offset(0.08f * w, 0.24f * w)
-        val fill = Brush.linearGradient(listOf(colors.hero.start, colors.hero.end), at, at + Offset(card.width, card.height))
-        drawRoundRect(fill, at, card, CornerRadius(0.07f * w))
-        bar(colors.onHeroMuted, 0.15f, 0.31f, 0.2f, 0.035f)
-        bar(colors.onHero, 0.15f, 0.39f, 0.46f, 0.075f)
-        bar(colors.onHeroMuted, 0.15f, 0.52f, 0.3f, 0.03f)
+        bar(colors.faint, 0.09f, 0.29f, 0.2f, 0.03f)
+        bar(colors.ink, 0.09f, 0.36f, 0.56f, 0.09f)
 
-        drawRoundRect(colors.card, Offset(0.08f * w, 0.67f * w), Size(0.84f * w, 0.4f * w), CornerRadius(0.07f * w))
-        dots.forEachIndexed { row, hue ->
-            val y = 0.78f + row * 0.18f
-            drawCircle(hue.content, 0.045f * w, Offset(0.18f * w, y * w))
-            bar(scheme.onSurface.copy(alpha = 0.75f), 0.27f, y - 0.02f, if (row == 0) 0.26f else 0.32f, 0.04f)
-            bar(if (row == 0) colors.moneyIn else scheme.onSurface.copy(alpha = 0.75f), 0.69f, y - 0.02f, 0.16f, 0.04f)
+        // Each lies on the foot of the one before it, as they do on Home.
+        listOf(colors.momo, colors.bank, colors.mokash).forEachIndexed { i, note ->
+            val top = (0.55f + i * 0.155f) * w
+            val high = (if (i == 2) 0.2f else 0.24f) * w
+            drawRoundRect(note.paper, Offset(0.07f * w, top), Size(0.86f * w, high), CornerRadius(0.07f * w))
+            val middle = 0.55f + i * 0.155f + 0.08f
+            drawRoundRect(note.ink, Offset(0.13f * w, (middle - 0.035f) * w), Size(0.07f * w, 0.07f * w), CornerRadius(0.02f * w))
+            bar(note.ink, 0.24f, middle - 0.017f, if (i == 1) 0.14f else 0.2f, 0.034f)
+            bar(note.ink, if (i == 1) 0.63f else 0.68f, middle - 0.02f, if (i == 1) 0.24f else 0.19f, 0.04f)
         }
 
         val high = 0.13f * w
-        val bottom = Offset(0.17f * w, size.height - high - 0.06f * w)
-        drawRoundRect(scheme.surfaceBright, bottom, Size(0.66f * w, high), CornerRadius(high / 2))
-        drawRoundRect(scheme.outlineVariant, bottom, Size(0.66f * w, high), CornerRadius(high / 2), style = Stroke(0.008f * w))
+        val at = Offset(0.17f * w, size.height - high - 0.05f * w)
+        drawRoundRect(colors.bar, at, Size(0.66f * w, high), CornerRadius(high / 2))
         repeat(5) { tab ->
-            drawCircle(if (tab == 0) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.55f), 0.022f * w, Offset((0.26f + tab * 0.12f) * w, bottom.y + high / 2))
+            drawCircle(if (tab == 0) colors.barInk else colors.barMuted.copy(alpha = 0.6f), 0.021f * w, Offset((0.26f + tab * 0.12f) * w, at.y + high / 2))
         }
     }
 }

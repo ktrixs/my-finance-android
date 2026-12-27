@@ -1,17 +1,14 @@
 package app.myfinance.ui.sort
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -26,9 +23,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -45,17 +39,18 @@ import app.myfinance.ui.TxText
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
-import app.myfinance.ui.components.CardGap
 import app.myfinance.ui.components.CategoryPickerSheet
 import app.myfinance.ui.components.EmptyState
 import app.myfinance.ui.components.HueAvatar
-import app.myfinance.ui.components.ScreenPadding
-import app.myfinance.ui.components.partOfCard
-import app.myfinance.ui.components.rememberBarOver
+import app.myfinance.ui.components.PageEdge
+import app.myfinance.ui.components.RowName
+import app.myfinance.ui.components.WordsAndEnd
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
-import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.theme.Figures
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.LocalDate
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -64,8 +59,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import javax.inject.Inject
 
 /** A payee the app could not put in a category, with what went to it. */
 data class UnsortedPayee(
@@ -123,7 +116,6 @@ fun SortScreen(onBack: () -> Unit, viewModel: SortViewModel = hiltViewModel()) {
     SortContent(state, onBack, viewModel::sort, viewModel::undo)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SortContent(
     state: SortUiState,
@@ -132,13 +124,11 @@ fun SortContent(
     onUndo: (UnsortedPayee) -> Unit = {},
 ) {
     val list = rememberLazyListState()
-    val scroll = rememberBarOver(list)
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var picking by remember { mutableStateOf<UnsortedPayee?>(null) }
     Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        topBar = { AppTopBar("Sort your spending", onBack = onBack, scrollBehavior = scroll) },
+        topBar = { AppTopBar("Sort your spending", onBack = onBack, over = list) },
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
@@ -163,20 +153,14 @@ fun SortContent(
                     Text(
                         "The app couldn't tell what these payees are. Pick a category once for each and all their payments, " +
                             "past and future, follow it.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.arrives().padding(start = ScreenPadding + 4.dp, end = ScreenPadding + 4.dp, bottom = CardGap),
+                        modifier = Modifier.arrives().padding(horizontal = PageEdge).padding(bottom = 12.dp),
                     )
                 }
                 // Rows of their own, so one that has been sorted leaves and the others close up behind it.
-                itemsIndexed(state.payees, key = { _, payee -> payee.matchKey + payee.currency }) { i, payee ->
-                    Column(
-                        Modifier.animateItem().arrives().padding(horizontal = ScreenPadding)
-                            .partOfCard(first = i == 0, last = i == state.payees.lastIndex),
-                    ) {
-                        if (i > 0) HorizontalDivider(Modifier.padding(start = 72.dp, end = 20.dp), color = AppTheme.colors.grid)
-                        PayeeRow(payee, onClick = { picking = payee })
-                    }
+                items(state.payees, key = { payee -> payee.matchKey + payee.currency }) { payee ->
+                    PayeeRow(payee, onClick = { picking = payee }, Modifier.animateItem().arrives())
                 }
             }
         }
@@ -203,22 +187,20 @@ fun SortContent(
 }
 
 @Composable
-private fun PayeeRow(payee: UnsortedPayee, onClick: () -> Unit) {
+private fun PayeeRow(payee: UnsortedPayee, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
+        modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = PageEdge, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        HueAvatar(AppIcons.Storefront, Hue.GRAY, size = 40.dp)
+        HueAvatar(AppIcons.Storefront, Hue.GRAY)
         Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(payee.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        WordsAndEnd(end = { AmountText(payee.totalMinor, payee.currency, style = Figures.row, tabular = true, currencyScale = 0.72f) }) {
+            RowName(payee.label)
             Text(
                 "${if (payee.count == 1) "1 payment" else "${payee.count} payments"} · last ${Format.dayMonth(payee.lastDate)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Spacer(Modifier.width(8.dp))
-        AmountText(payee.totalMinor, payee.currency, style = MaterialTheme.typography.titleSmall, tabular = true, currencyScale = 0.72f)
     }
 }

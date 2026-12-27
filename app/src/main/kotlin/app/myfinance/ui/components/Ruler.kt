@@ -41,13 +41,13 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
  * A percentage picked by dragging a ruler under a mark that stays in the middle, so the finger never lies on what
@@ -141,7 +141,7 @@ fun PercentRuler(
                     drawLine(lines, Offset(x, top + tall - high), Offset(x, top + tall), 1.5.dp.toPx(), StrokeCap.Round, alpha = strength * if (label != null) 0.75f else 0.38f)
                     if (label != null) drawText(label, lines, Offset(x - label.size.width / 2f, top + tall + 6.dp.toPx()), alpha = strength)
                 }
-                drawLine(mark, Offset(middle, 2.dp.toPx()), Offset(middle, top + tall + 1.dp.toPx()), 3.5.dp.toPx(), StrokeCap.Round)
+                drawLine(mark, Offset(middle, 2.dp.toPx()), Offset(middle, top + tall + 1.dp.toPx()), 4.dp.toPx(), StrokeCap.Round)
             },
     )
 }

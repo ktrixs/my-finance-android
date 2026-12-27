@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,32 +13,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -59,33 +52,51 @@ import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
+import app.myfinance.ui.components.AppDialog
+import app.myfinance.ui.components.AppTextField
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.LocalHideAmounts
+import app.myfinance.ui.components.NoteButton
+import app.myfinance.ui.components.NoteHead
+import app.myfinance.ui.components.NoticeCard
+import app.myfinance.ui.components.PageEdge
+import app.myfinance.ui.components.PagePart
+import app.myfinance.ui.components.Pattern
+import app.myfinance.ui.components.PictureButton
+import app.myfinance.ui.components.PrintedNote
 import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
-import app.myfinance.ui.components.SectionHeader
+import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.StatusLine
 import app.myfinance.ui.components.TransactionRow
 import app.myfinance.ui.components.TxItem
+import app.myfinance.ui.components.WordsAndEnd
+import app.myfinance.ui.components.linesOf
+import app.myfinance.ui.components.moneyText
+import app.myfinance.ui.components.nameLines
+import app.myfinance.ui.components.quietInk
+import app.myfinance.ui.components.rememberFitting
+import app.myfinance.ui.components.roomBeside
 import app.myfinance.ui.components.toItem
 import app.myfinance.ui.home.HomeStateBuilder
 import app.myfinance.ui.icons.AppIcons
-import app.myfinance.ui.motion.shines
+import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.unbroken
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.LocalDate
+import java.time.YearMonth
+import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.math.BigDecimal
-import java.math.RoundingMode
-import java.time.LocalDate
-import java.time.YearMonth
-import javax.inject.Inject
 
 /** One line of the Binance history: something you recorded, or a balance you read in the Binance app. */
 @Immutable
@@ -158,7 +169,7 @@ object BinanceUi {
         }
         val buysByUsdtTx = state.buys.associateBy { it.usdtTxId }
         val entries = state.entries.map { row ->
-            val item = row.toItem(today)
+            val item = row.toItem(today, within = Wallet.BINANCE)
             val buy = buysByUsdtTx[row.id]
             BinanceLine.Entry(
                 item = when {
@@ -222,7 +233,7 @@ object BinanceUi {
     fun dayWords(day: LocalDate, today: LocalDate): String = when (day) {
         today -> "today"
         today.minusDays(1) -> "yesterday"
-        else -> "on " + Format.dayMonth(day)
+        else -> "on " + Format.dayMonth(day).unbroken()
     }
 
     fun walletWord(type: Wallet) = when (type) {
@@ -327,17 +338,17 @@ fun BinanceScreen(actions: BinanceActions, viewModel: BinanceViewModel = hiltVie
         )
     }
     removeCheck?.let { id ->
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { removeCheck = null },
             title = { Text("Remove this balance check?") },
             text = { Text("The balance goes back to the check before it, plus what you recorded since.") },
             confirmButton = {
-                TextButton(onClick = {
+                SmallButton("Remove", onClick = {
                     viewModel.removeCheck(id)
                     removeCheck = null
-                }) { Text("Remove") }
+                }, strong = true)
             },
-            dismissButton = { TextButton(onClick = { removeCheck = null }) { Text("Keep") } },
+            dismissButton = { SmallButton("Keep", onClick = { removeCheck = null }) },
         )
     }
 }
@@ -352,26 +363,36 @@ fun BinanceContent(
     onSyncNow: () -> Unit = {},
     onCardEmails: (Boolean) -> Unit = {},
 ) {
+    val list = rememberLazyListState()
+    val noteGone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
     Scaffold(
         topBar = {
-            AppTopBar("Binance", subtitle = if (state.connected) "USDT, synced with Binance" else "USDT, typed in by you", onBack = actions.onBack)
+            // The note says what the page is about, until it is scrolled away.
+            AppTopBar(
+                title = if (noteGone) "Binance" else "",
+                subtitle = state.usdtMinor.takeIf { noteGone }?.let { moneyText(it, BinanceBook.CURRENCY) },
+                onBack = actions.onBack,
+                over = list,
+            )
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         ArrivingList(
             ready = !state.loading,
+            list = list,
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
         ) {
             item("hero") {
-                BinanceHero(state, if (state.connected) onSyncNow else onUpdateBalance, Modifier.padding(horizontal = ScreenPadding))
+                BalanceNote(state, if (state.connected) onSyncNow else onUpdateBalance, Modifier.padding(horizontal = ScreenPadding))
             }
             state.syncError?.let { error ->
                 item("sync-error") {
-                    AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 6.dp)) {
+                    AppCard(Modifier.padding(horizontal = ScreenPadding).fillMaxWidth()) {
                         StatusLine(false, error)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = actions.onConnect) { Text("Change key") }
-                            TextButton(onClick = onSyncNow, enabled = !state.syncing) { Text("Try again") }
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SmallButton("Try again", onSyncNow, enabled = !state.syncing, strong = true)
+                            SmallButton("Change key", actions.onConnect)
                         }
                     }
                 }
@@ -379,12 +400,12 @@ fun BinanceContent(
             item("actions") {
                 QuickActions(
                     listOf(
-                        QuickAction(AppIcons.Savings, "Bought USDT") { actions.onBuy(null) },
-                        QuickAction(AppIcons.CreditCard, "Spent") { actions.onAdd(EntryType.SPENT) },
-                        QuickAction(AppIcons.CallMade, "Sold") { actions.onAdd(EntryType.MOVED_OUT) },
-                        QuickAction(AppIcons.MoreHoriz, "More") { actions.onAdd(null) },
+                        QuickAction(AppIcons.PiggyBank, "Bought USDT", Hue.AQUA) { actions.onBuy(null) },
+                        QuickAction(AppIcons.CreditCard, "Spent", Hue.ORANGE) { actions.onAdd(EntryType.SPENT) },
+                        QuickAction(AppIcons.ArrowOut, "Sold", Hue.BLUE) { actions.onAdd(EntryType.MOVED_OUT) },
+                        QuickAction(AppIcons.Dots, "More", Hue.GRAY) { actions.onAdd(null) },
                     ),
-                    Modifier.padding(horizontal = ScreenPadding),
+                    Modifier.padding(horizontal = 8.dp).padding(top = 6.dp),
                 )
             }
             if (!state.connected) {
@@ -396,60 +417,48 @@ fun BinanceContent(
             }
             if (state.unmatched.isNotEmpty()) {
                 item("unmatched") {
-                    AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 14.dp)) {
-                        SectionHeader(
-                            "Which payment paid for these?",
-                            Modifier.padding(horizontal = 20.dp),
-                            subtitle = "P2P buys from Binance with no MoMo or I&M payment of that amount near them. Tap one to pick it.",
-                        )
-                        Spacer(Modifier.height(4.dp))
+                    PagePart(
+                        "Which payment paid for these?",
+                        subtitle = "P2P buys from Binance with no MoMo or I&M payment of that amount near them. Tap one to pick it.",
+                    ) {
                         state.unmatched.forEach { item -> TransactionRow(item, onClick = { actions.onPickPayment(item.id) }) }
                     }
                 }
             }
             if (state.waiting.isNotEmpty()) {
                 item("waiting") {
-                    AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 14.dp)) {
-                        SectionHeader(
-                            "Did these buy USDT?",
-                            Modifier.padding(horizontal = 20.dp),
-                            subtitle = "Filed under Savings & crypto, with no USDT recorded. Tap one to add what you got.",
-                        )
-                        Spacer(Modifier.height(4.dp))
+                    PagePart("Did these buy USDT?", subtitle = "Filed under Savings & crypto, with no USDT recorded. Tap one to add what you got.") {
                         state.waiting.forEach { item -> TransactionRow(item, onClick = { actions.onBuy(item.id) }) }
                     }
                 }
             }
             if (state.month.isNotEmpty()) {
-                item("month") { BinanceMonthCard(state.month, Modifier.padding(horizontal = ScreenPadding)) }
+                item("month") { BinanceMonthPart(state.month) }
             }
             item("rate") { RateCard(state, onEditRate, Modifier.padding(horizontal = ScreenPadding)) }
             if (state.cards.on) {
                 item("card-emails") { CardEmailsCard(state.cards, onCardEmails, actions.onConnectGmail, Modifier.padding(horizontal = ScreenPadding)) }
             }
             item("history") {
-                AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 14.dp)) {
-                    SectionHeader(
-                        "History",
-                        Modifier.padding(horizontal = 20.dp),
-                        subtitle = state.syncInfo
-                            ?: if (state.connected) "What Binance told the app, and what you recorded" else "What you recorded, and the balances you checked",
-                    )
+                PagePart(
+                    "History",
+                    subtitle = state.syncInfo
+                        ?: if (state.connected) "What Binance told the app, and what you recorded" else "What you recorded, and the balances you checked",
+                ) {
                     state.movesError?.let {
                         Text(
                             it,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = PageEdge).padding(bottom = 8.dp),
                         )
                     }
-                    Spacer(Modifier.height(4.dp))
                     if (state.history.isEmpty()) {
                         Text(
                             "Nothing yet. Start with your balance: tap Update balance and type the USDT the Binance app shows.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = PageEdge),
                         )
                     }
                     state.history.forEach { line ->
@@ -470,103 +479,66 @@ private fun amountOrDots(minor: Long, currency: String): String =
 
 /** Offers to let Binance update itself, for a wallet still typed in by hand. */
 @Composable
-private fun ConnectCard(onConnect: () -> Unit, modifier: Modifier = Modifier) {
-    AppCard(modifier, onClick = onConnect) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HueAvatar(AppIcons.Autorenew, Hue.ORANGE, size = 40.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Let Binance update itself", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "Connect a read-only key: your balance, P2P buys, transfers and Binance Pay come in by themselves.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Text("Connect", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        }
-    }
-}
+private fun ConnectCard(onConnect: () -> Unit, modifier: Modifier = Modifier) = NoticeCard(
+    "Let Binance update itself",
+    "Connect a read-only key: your balance, P2P buys, transfers and Binance Pay come in by themselves.",
+    "Connect",
+    onConnect,
+    modifier,
+    icon = AppIcons.Repeat,
+    hue = Hue.ORANGE,
+)
 
-/** The balance in USDT, what it is worth in RWF, and how fresh it is, in the colours of Binance's card on Home. */
+/** The balance in USDT, what it is worth in RWF, and how fresh it is, on Binance's note. */
 @Composable
-private fun BinanceHero(state: BinanceUiState, onUpdateBalance: () -> Unit, modifier: Modifier = Modifier) {
-    val (start, end) = AppTheme.colors.binanceCard
-    val muted = Color.White.copy(alpha = 0.74f)
-    Column(
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(Brush.linearGradient(listOf(start, end)))
-            .shines(once = !state.loading)
-            .padding(20.dp),
-    ) {
-        Text("On Binance", style = MaterialTheme.typography.labelLarge, color = muted)
-        Spacer(Modifier.height(2.dp))
-        RollingAmount(state.usdtMinor.takeIf { !state.loading }, BinanceBook.CURRENCY, color = Color.White, currencyScale = 0.45f)
+private fun BalanceNote(state: BinanceUiState, onUpdateBalance: () -> Unit, modifier: Modifier = Modifier) {
+    val note = AppTheme.colors.binance
+    PrintedNote(note, Pattern.CHEVRONS, modifier) {
+        NoteHead("Binance", state.freshness, Wallet.BINANCE, note, style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(16.dp))
+        RollingAmount(state.usdtMinor.takeIf { !state.loading }, BinanceBook.CURRENCY, color = note.ink, currencyScale = 0.4f)
         val worth = when {
             state.rwfMinor != null -> "≈ ${amountOrDots(state.rwfMinor, "RWF")}"
             state.usdtMinor != 0L -> "Set the USDT rate to see it in RWF"
             else -> null
         }
-        worth?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = Color.White) }
+        worth?.let { Text(it, style = MaterialTheme.typography.titleLarge, color = note.ink) }
         state.walletsLine?.let {
-            Spacer(Modifier.height(4.dp))
-            Text(if (LocalHideAmounts.current) "•••" else it, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(state.freshness, style = MaterialTheme.typography.bodySmall, color = muted)
-        Spacer(Modifier.height(14.dp))
-        FilledTonalButton(
-            onClick = onUpdateBalance,
-            enabled = !state.syncing,
-            colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = Color.White,
-                contentColor = start,
-                disabledContainerColor = Color.White.copy(alpha = 0.7f),
-                disabledContentColor = start,
-            ),
-        ) {
-            Icon(AppIcons.Autorenew, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
-                when {
-                    state.syncing -> "Syncing…"
-                    state.connected -> "Sync now"
-                    else -> "Update balance"
-                },
+                if (LocalHideAmounts.current) "•••" else it,
+                style = MaterialTheme.typography.bodySmall,
+                color = note.quietInk(),
             )
         }
+        Spacer(Modifier.height(16.dp))
+        NoteButton(
+            when {
+                state.syncing -> "Syncing…"
+                state.connected -> "Sync now"
+                else -> "Update balance"
+            },
+            onUpdateBalance,
+            note,
+            icon = AppIcons.Repeat,
+            enabled = !state.syncing,
+        )
     }
 }
 
-private data class QuickAction(val icon: ImageVector, val label: String, val onClick: () -> Unit)
+private data class QuickAction(val icon: ImageVector, val label: String, val hue: Hue, val onClick: () -> Unit)
 
 /** The things you record most, one tap each; your balance has its own button above. */
 @Composable
 private fun QuickActions(items: List<QuickAction>, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val style = rememberFitting(linesOf(items.map { it.label }), MaterialTheme.typography.labelMedium, roomBeside(items.size))
+    Row(modifier.fillMaxWidth().arrives()) {
         items.forEach { action ->
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(AppTheme.colors.card)
-                    .clickable(onClick = action.onClick)
-                    .padding(vertical = 14.dp, horizontal = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                HueAvatar(action.icon, Hue.ORANGE, size = 40.dp)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    action.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            PictureButton(
+                onClick = action.onClick,
+                picture = { HueAvatar(action.icon, action.hue, size = 54.dp) },
+                modifier = Modifier.weight(1f),
+            ) { Text(action.label, style = style, textAlign = TextAlign.Center, maxLines = nameLines()) }
         }
     }
 }
@@ -574,9 +546,9 @@ private fun QuickActions(items: List<QuickAction>, modifier: Modifier = Modifier
 /** The rate the RWF figures use, where it comes from, and a way to change it. */
 @Composable
 private fun RateCard(state: BinanceUiState, onEdit: () -> Unit, modifier: Modifier = Modifier) {
-    AppCard(modifier, onClick = onEdit) {
+    AppCard(modifier, onClick = onEdit, contentPadding = PaddingValues(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            HueAvatar(AppIcons.CurrencyExchange, Hue.ORANGE, size = 40.dp)
+            HueAvatar(AppIcons.DollarCircle, Hue.YELLOW)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(state.rateText ?: "No USDT rate yet", style = MaterialTheme.typography.titleSmall)
@@ -588,7 +560,12 @@ private fun RateCard(state: BinanceUiState, onEdit: () -> Unit, modifier: Modifi
                 )
             }
             Spacer(Modifier.width(8.dp))
-            Text(if (state.rateText == null) "Set" else "Change", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Icon(
+                AppIcons.CaretRight,
+                contentDescription = if (state.rateText == null) "Set it" else "Change it",
+                tint = AppTheme.colors.muted,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
@@ -597,23 +574,20 @@ private fun RateCard(state: BinanceUiState, onEdit: () -> Unit, modifier: Modifi
 @Composable
 private fun CheckRow(line: BinanceLine.Check, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = PageEdge, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        HueAvatar(AppIcons.Check, Hue.GRAY, size = 42.dp)
+        HueAvatar(AppIcons.Check, Hue.GRAY)
         Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Balance checked", style = MaterialTheme.typography.bodyLarge, maxLines = 1)
-            Text(
-                "What the Binance app showed",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            AmountText(line.usdtMinor, BinanceBook.CURRENCY, style = MaterialTheme.typography.bodyLarge, tabular = true, currencyScale = 0.75f)
-            Text(line.time, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+        WordsAndEnd(
+            end = {
+                AmountText(line.usdtMinor, BinanceBook.CURRENCY, style = MaterialTheme.typography.bodyLarge, tabular = true, currencyScale = 0.75f)
+                Text(line.time, style = MaterialTheme.typography.bodySmall, color = quiet)
+            },
+        ) {
+            Text("Balance checked", style = MaterialTheme.typography.bodyLarge)
+            Text("What the Binance app showed", style = MaterialTheme.typography.bodySmall, color = quiet)
         }
     }
 }
@@ -630,12 +604,12 @@ private fun NumberDialog(
 ) {
     var value by remember { mutableStateOf(initial) }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { fields(value, { value = it; error = null }, error) },
-        confirmButton = { TextButton(onClick = { error = onSave(value) }, enabled = value.isNotBlank()) { Text(confirm) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { SmallButton(confirm, onClick = { error = onSave(value) }, enabled = value.isNotBlank(), strong = true) },
+        dismissButton = { SmallButton("Cancel", onDismiss) },
     )
 }
 
@@ -648,7 +622,7 @@ fun BalanceFields(value: String, onValue: (String) -> Unit, error: String?) {
                 "balance starts from it, and what you record afterwards adds to it or takes from it.",
             style = MaterialTheme.typography.bodyMedium,
         )
-        OutlinedTextField(
+        AppTextField(
             value = value,
             onValueChange = onValue,
             label = { Text("USDT on Binance now") },
@@ -670,7 +644,7 @@ fun RateFields(value: String, onValue: (String) -> Unit, error: String?, source:
                 "Each buy you record sets it again.",
             style = MaterialTheme.typography.bodyMedium,
         )
-        OutlinedTextField(
+        AppTextField(
             value = value,
             onValueChange = onValue,
             label = { Text("RWF for 1 USDT") },

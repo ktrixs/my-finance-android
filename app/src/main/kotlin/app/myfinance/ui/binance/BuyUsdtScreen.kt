@@ -1,18 +1,19 @@
 package app.myfinance.ui.binance
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -21,6 +22,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,6 +41,7 @@ import app.myfinance.data.Money
 import app.myfinance.data.db.isP2pOrder
 import app.myfinance.insights.BinanceBook
 import app.myfinance.insights.Categories
+import app.myfinance.insights.Hue
 import app.myfinance.insights.Names
 import app.myfinance.parser.Direction
 import app.myfinance.parser.TxKind
@@ -46,15 +49,33 @@ import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
 import app.myfinance.ui.TxText
 import app.myfinance.ui.components.AmountText
-import app.myfinance.ui.components.AppCard
+import app.myfinance.ui.components.AppTextField
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.CategoryAvatar
+import app.myfinance.ui.components.HueAvatar
+import app.myfinance.ui.components.LeadMark
 import app.myfinance.ui.components.MainButton
+import app.myfinance.ui.components.PageEdge
+import app.myfinance.ui.components.PageLead
+import app.myfinance.ui.components.PartTitle
+import app.myfinance.ui.components.RowName
 import app.myfinance.ui.components.ScreenPadding
-import app.myfinance.ui.components.SectionHeader
+import app.myfinance.ui.components.SwitchRow
+import app.myfinance.ui.components.WordsAndEnd
 import app.myfinance.ui.components.moneyWords
+import app.myfinance.ui.components.nameLines
+import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.motion.arrives
+import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.theme.Figures
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import javax.inject.Inject
+import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -63,12 +84,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.math.BigDecimal
-import java.math.RoundingMode
-import java.time.LocalDate
-import java.time.OffsetDateTime
-import javax.inject.Inject
-import kotlin.math.abs
 
 /** A MoMo or I&M payment that may have bought the USDT. */
 @Immutable
@@ -136,7 +151,7 @@ object BuyUi {
             PaymentChoice(
                 id = e.id,
                 title = TxText.title(row),
-                subtitle = Format.rowTime(e.occurredAt, e.utcOffsetSeconds, today) + " · " + row.wallet.displayName + " · " + TxText.categoryLabel(row),
+                subtitle = Format.rowTime(e.occurredAt, e.utcOffsetSeconds, today) + " · " + row.wallet.displayName,
                 rwfMinor = e.amountMinor,
                 row = row,
                 payee = e.counterparty?.takeIf { it.isNotBlank() },
@@ -279,150 +294,150 @@ fun BuyUsdtContent(
     onSave: () -> Unit,
 ) {
     val linking = state.linking
+    val list = rememberLazyListState()
     Scaffold(
         topBar = {
             if (linking != null) {
-                AppTopBar("Paid with", subtitle = if (linking.p2p) "A P2P buy from Binance" else "USDT that came to Binance", onBack = onBack)
+                AppTopBar("Paid with", subtitle = if (linking.p2p) "A P2P buy from Binance" else "USDT that came to Binance", onBack = onBack, over = list)
             } else {
-                AppTopBar("Bought USDT", subtitle = "Savings, not spending", onBack = onBack)
+                AppTopBar("Bought USDT", subtitle = "Savings, not spending", onBack = onBack, over = list)
             }
         },
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = AppTheme.colors.page,
     ) { padding ->
         ArrivingList(
             ready = true,
+            list = list,
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+            gap = 0.dp,
         ) {
             if (linking != null) {
-                item("synced") { SyncedBuyCard(state, linking, onAlways, onSave) }
+                item("synced") { SyncedBuy(state, linking, onAlways, onSave) }
             } else {
-                item("amount") {
-                    AppCard(Modifier.padding(horizontal = ScreenPadding)) {
-                        Text("USDT you got", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = state.form.usdt,
-                            onValueChange = onUsdt,
-                            label = { Text("USDT that arrived on Binance") },
-                            singleLine = true,
-                            isError = state.form.error != null,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        val implied = state.impliedRate
-                        val note = when {
-                            state.form.error != null -> state.form.error
-                            implied != null -> "That's 1 USDT = ${BinanceUi.rateNumber(implied)} RWF. It becomes your rate."
-                            state.choice != null && state.rate == null -> "Type what arrived on Binance: the app works out your rate from it."
-                            else -> null
-                        }
-                        note?.let {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (state.form.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        val payee = state.choice?.payee
-                        if (payee != null) {
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                Modifier.fillMaxWidth().clickable { onAlways(!state.form.always) },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(checked = state.form.always, onCheckedChange = onAlways)
-                                Text(
-                                    "Payments to ${Names.display(payee)} always buy USDT",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        MainButton("Save the buy", onSave, enabled = !state.form.saving)
-                    }
-                }
+                item("amount") { TypedBuy(state, onUsdt, onAlways, onSave) }
             }
             item("payments") {
-                AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 14.dp)) {
-                    SectionHeader(
-                        if (linking != null) "Payments near that time" else "Paid with",
-                        Modifier.padding(horizontal = 20.dp),
-                        subtitle = "The MoMo or I&M payment to the seller. It then counts as saved, not spent.",
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    state.payments.forEach { choice ->
-                        PaymentRow(choice, selected = state.form.selected == choice.id, onClick = { onSelect(choice.id) })
-                    }
-                    NotLinkedRow(selected = state.form.selected == BuyUiState.NOT_LINKED, onClick = { onSelect(BuyUiState.NOT_LINKED) })
-                }
+                PartTitle(
+                    if (linking != null) "Payments near that time" else "Paid with",
+                    Modifier.arrives().padding(bottom = 8.dp),
+                    subtitle = "The MoMo or I&M payment to the seller. It then counts as saved, not spent.",
+                )
+            }
+            items(state.payments, key = { it.id }) { choice ->
+                PaymentRow(choice, selected = state.form.selected == choice.id, onClick = { onSelect(choice.id) })
+            }
+            item("none") {
+                NotLinkedRow(selected = state.form.selected == BuyUiState.NOT_LINKED, onClick = { onSelect(BuyUiState.NOT_LINKED) })
             }
         }
+    }
+}
+
+/** The USDT that arrived, typed in, and the rate it works out at. */
+@Composable
+private fun TypedBuy(state: BuyUiState, onUsdt: (String) -> Unit, onAlways: (Boolean) -> Unit, onSave: () -> Unit) {
+    val error = state.form.error
+    Column(Modifier.fillMaxWidth().arrives()) {
+        AppTextField(
+            value = state.form.usdt,
+            onValueChange = onUsdt,
+            label = { Text("USDT that arrived on Binance") },
+            singleLine = true,
+            isError = error != null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding),
+        )
+        val implied = state.impliedRate
+        val note = when {
+            error != null -> error
+            implied != null -> "That's 1 USDT = ${BinanceUi.rateNumber(implied)} RWF. It becomes your rate."
+            state.choice != null && state.rate == null -> "Type what arrived on Binance: the app works out your rate from it."
+            else -> null
+        }
+        note?.let {
+            Text(
+                it,
+                Modifier.padding(horizontal = PageEdge).padding(top = 10.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (error != null) AppTheme.colors.bad else AppTheme.colors.muted,
+            )
+        }
+        AlwaysRow(state, onAlways)
+        Spacer(Modifier.height(16.dp))
+        MainButton("Save the buy", onSave, Modifier.padding(horizontal = ScreenPadding), enabled = !state.form.saving)
     }
 }
 
 /** The USDT Binance told the app about, and the button that saves the payment you pick for it. */
 @Composable
-private fun SyncedBuyCard(state: BuyUiState, target: LinkTarget, onAlways: (Boolean) -> Unit, onSave: () -> Unit) {
-    AppCard(Modifier.padding(horizontal = ScreenPadding)) {
-        Text(if (target.p2p) "Bought on P2P" else "Came to Binance", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        AmountText(target.usdtMinor, BinanceBook.CURRENCY, style = MaterialTheme.typography.headlineSmall, currencyScale = 0.55f)
-        Text(moneyWords(target.subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        target.details?.let { Text(moneyWords(it), style = MaterialTheme.typography.bodyMedium) }
-        state.form.error?.let {
-            Spacer(Modifier.height(6.dp))
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }
-        val payee = state.choice?.payee
-        if (payee != null) {
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth().clickable { onAlways(!state.form.always) }, verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = state.form.always, onCheckedChange = onAlways)
-                Text("Payments to ${Names.display(payee)} always buy USDT", style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        MainButton(
-            if (state.form.selected == BuyUiState.NOT_LINKED) "Save: not from MoMo or I&M" else "Save the payment",
-            onSave,
-            enabled = !state.form.saving && state.form.selected != null,
-        )
+private fun SyncedBuy(state: BuyUiState, target: LinkTarget, onAlways: (Boolean) -> Unit, onSave: () -> Unit) {
+    val muted = AppTheme.colors.muted
+    PageLead(
+        mark = { HueAvatar(AppIcons.DollarCircle, Hue.AQUA, size = LeadMark) },
+        title = if (target.p2p) "Bought on P2P" else "Came to Binance",
+        figure = { AmountText(target.usdtMinor, BinanceBook.CURRENCY, style = MaterialTheme.typography.displayLarge, currencyScale = 0.38f) },
+    ) {
+        Text(moneyWords(target.subtitle), style = MaterialTheme.typography.bodyLarge, color = muted)
+        target.details?.let { Text(moneyWords(it), style = MaterialTheme.typography.bodyLarge, color = muted) }
     }
+    AlwaysRow(state, onAlways)
+    state.form.error?.let {
+        Text(it, Modifier.padding(horizontal = PageEdge).padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = AppTheme.colors.bad)
+    }
+    Spacer(Modifier.height(14.dp))
+    MainButton(
+        if (state.form.selected == BuyUiState.NOT_LINKED) "Save: not from MoMo or I&M" else "Save the payment",
+        onSave,
+        Modifier.padding(horizontal = ScreenPadding),
+        enabled = !state.form.saving && state.form.selected != null,
+    )
+}
+
+/** Whether every payment to whoever got this one buys USDT; nothing when the message names no one. */
+@Composable
+private fun AlwaysRow(state: BuyUiState, onAlways: (Boolean) -> Unit) {
+    val payee = state.choice?.payee ?: return
+    SwitchRow("Payments to ${Names.display(payee)} always buy USDT", null, state.form.always, onAlways, Modifier.padding(top = 6.dp))
 }
 
 @Composable
 private fun PaymentRow(choice: PaymentChoice, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 8.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = onClick)
-        CategoryAvatar(choice.row.categorized.category, size = 36.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(choice.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(choice.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    ChoiceRow(selected, onClick) {
+        CategoryAvatar(choice.row.categorized.category)
+        Spacer(Modifier.width(14.dp))
+        WordsAndEnd(end = { AmountText(-choice.rwfMinor, "RWF", style = Figures.row, signed = true, showCurrency = false) }) {
+            // The button in front takes some of its room.
+            RowName(choice.title, lines = 2)
+            Text(choice.subtitle, style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.muted, maxLines = nameLines(), overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.width(8.dp))
-        AmountText(-choice.rwfMinor, "RWF", style = MaterialTheme.typography.bodyLarge, signed = true, tabular = true, currencyScale = 0.7f)
     }
 }
 
 @Composable
 private fun NotLinkedRow(selected: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 8.dp, end = 20.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = onClick)
-        Spacer(Modifier.width(4.dp))
+    ChoiceRow(selected, onClick) {
         Column(Modifier.weight(1f)) {
-            Text("Not paid from MoMo or I&M", style = MaterialTheme.typography.bodyLarge)
+            Text("Not paid from MoMo or I&M", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Cash, or money already on Binance: the USDT is just added",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = AppTheme.colors.muted,
             )
         }
+    }
+}
+
+/** One of several to choose from; the whole line chooses it. */
+@Composable
+private fun ChoiceRow(selected: Boolean, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().arrives()
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .padding(start = PageEdge, end = PageEdge, top = 9.dp, bottom = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected, onClick = null)
+        Spacer(Modifier.width(14.dp))
+        content()
     }
 }

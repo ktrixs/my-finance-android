@@ -20,8 +20,13 @@ data class WidgetContent(
     val spentValue: String,
     val spentNote: String,
 ) {
-    /** The one line under the total on the small widget: "54,200 RWF a day to 20 Jan". */
-    val smallNote: String get() = if (safeValue == "—") safeNote else "$safeValue $safeNote"
+    /** The one line under the total on the small widget: "54,200 RWF a day", or "Short by 12,000 RWF". */
+    val smallNote: String
+        get() = when {
+            safeValue == "—" -> safeNote
+            safeLabel == SAFE -> "$safeValue a day"
+            else -> "Short by $safeValue"
+        }
 
     /** [safeLabel] for where [safeNote] doesn't fit: the figure is still for one day. */
     val safeLabelAlone: String get() = if (safeLabel == SAFE) "$SAFE a day" else safeLabel

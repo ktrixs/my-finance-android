@@ -10,13 +10,13 @@ import app.myfinance.ui.binance.BinanceUi
 import app.myfinance.ui.binance.BuyUi
 import app.myfinance.ui.home.BankLink
 import app.myfinance.ui.home.HomeStateBuilder
+import java.math.BigDecimal
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.math.BigDecimal
-import kotlin.math.roundToInt
 
 /** The Binance wallet and the one total, on the made-up half year the screenshots use. */
 class BinanceStateTest {
@@ -83,11 +83,11 @@ class BinanceStateTest {
         val momo = data.summaries.first { it.wallet.type == Wallet.MOMO }.balanceMinor!!
         val im = data.summaries.first { it.wallet.type == Wallet.IM_BANK }.balanceMinor!!
         assertEquals(momo + im + 421_823L, home.totalMinor)
-        assertEquals(listOf(Wallet.MOMO, Wallet.IM_BANK, Wallet.BINANCE), home.shares.map { it.type })
+        assertEquals(listOf(Wallet.MOMO, Wallet.IM_BANK, Wallet.BINANCE), home.accounts.map { it.card.type })
         val binanceCard = home.wallets.first { it.type == Wallet.BINANCE }
         assertEquals((421_823 * 100.0 / (momo + im + 421_823)).roundToInt(), binanceCard.sharePercent)
         assertEquals(100, home.wallets.mapNotNull { it.sharePercent }.sum())
-        assertTrue(home.totalNote, home.totalNote.startsWith("MoMo + I&M + Binance"))
+        assertNull("all of them are in it", home.totalNote)
     }
 
     @Test
@@ -100,7 +100,7 @@ class BinanceStateTest {
         val momo = data.summaries.first { it.wallet.type == Wallet.MOMO }.balanceMinor!!
         val im = data.summaries.first { it.wallet.type == Wallet.IM_BANK }.balanceMinor!!
         assertEquals(momo + im, home.totalMinor)
-        assertTrue(home.totalNote, home.totalNote.contains("Binance needs a rate"))
+        assertEquals("Binance needs a rate", home.totalNote)
         assertNull(home.wallets.first { it.type == Wallet.BINANCE }.sharePercent)
         assertEquals("Tap to set the USDT rate", home.wallets.first { it.type == Wallet.BINANCE }.note)
     }
@@ -113,7 +113,7 @@ class BinanceStateTest {
         val bank = BankLink("sample.owner@example.com", lastSyncMs = 0, error = null, missingDetails = 197)
         assertEquals("Reading your alerts again for the balance…", note(bank))
         assertEquals("Your alerts don't state a balance yet", note(bank.copy(detailsReread = true)))
-        assertTrue(HomeStateBuilder.build(summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset, bank = bank, binance = state).totalNote.contains("I&M not in yet"))
+        assertEquals("I&M not in yet", HomeStateBuilder.build(summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset, bank = bank, binance = state).totalNote)
     }
 
     @Test
@@ -134,7 +134,7 @@ class BinanceStateTest {
         assertTrue(ui.connected)
         assertEquals("Synced with Binance today 10:32", ui.freshness)
         assertEquals("Funding 280.12 · Spot 8.80 · Earn 7.48", ui.walletsLine)
-        assertEquals("From your P2P order on 19 Dec", ui.rateSource)
+        assertEquals("From your P2P order on 19\u00A0Dec", ui.rateSource)
         assertEquals("The last sync read 3 P2P orders: 2 went with a MoMo or I&M payment.", ui.syncInfo)
         assertEquals(listOf(data.syncedBuy.id), ui.unmatched.map { it.id })
     }

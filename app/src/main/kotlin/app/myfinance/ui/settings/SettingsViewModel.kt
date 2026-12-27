@@ -20,6 +20,7 @@ import app.myfinance.sms.SmsFeature
 import app.myfinance.ui.components.GmailStatus
 import app.myfinance.ui.components.SmsImportStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,11 +31,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import javax.inject.Inject
 
 /** What is being typed on the Settings screen, before it is saved. */
 data class SettingsForm(
-    val name: String? = null,
     val gmailEmail: String? = null,
     val gmail: GmailStatus = GmailStatus.Idle,
     val smsImport: SmsImportStatus = SmsImportStatus.Idle,
@@ -73,14 +72,8 @@ class SettingsViewModel @Inject constructor(
     private val _form = MutableStateFlow(SettingsForm())
     val form: StateFlow<SettingsForm> = _form.asStateFlow()
 
-    fun setName(value: String) = _form.update { it.copy(name = value) }
-
-    fun saveName() {
-        val name = _form.value.name ?: return
-        viewModelScope.launch {
-            settingsRepository.setOwnerName(name)
-            _form.update { it.copy(name = null) }
-        }
+    fun saveName(name: String) {
+        viewModelScope.launch { settingsRepository.setOwnerName(name) }
     }
 
     fun setFareGuess(on: Boolean) {
@@ -143,16 +136,14 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun setBudgetAlerts(on: Boolean) {
-        viewModelScope.launch { settingsRepository.setBudgetAlerts(on) }
-    }
-
-    fun setBillReminders(on: Boolean) {
-        viewModelScope.launch { settingsRepository.setBillReminders(on) }
-    }
-
-    fun setMonthReview(on: Boolean) {
-        viewModelScope.launch { settingsRepository.setMonthReview(on) }
+    fun setNotify(kind: Notify, on: Boolean) {
+        viewModelScope.launch {
+            when (kind) {
+                Notify.BUDGETS -> settingsRepository.setBudgetAlerts(on)
+                Notify.BILLS -> settingsRepository.setBillReminders(on)
+                Notify.MONTH -> settingsRepository.setMonthReview(on)
+            }
+        }
     }
 
     fun setHideAmounts(on: Boolean) {

@@ -14,7 +14,6 @@ import app.myfinance.insights.Analytics
 import app.myfinance.insights.BettingTotal
 import app.myfinance.insights.Categories
 import app.myfinance.insights.CategorySource
-import app.myfinance.insights.MonthFlow
 import app.myfinance.parser.Direction
 import app.myfinance.screenshots.SampleData
 import app.myfinance.ui.TxText
@@ -23,6 +22,8 @@ import app.myfinance.ui.insights.InsightsActions
 import app.myfinance.ui.insights.InsightsContent
 import app.myfinance.ui.insights.InsightsStateBuilder
 import app.myfinance.ui.theme.MyFinanceTheme
+import java.time.LocalDate
+import java.time.YearMonth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -30,8 +31,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.time.LocalDate
-import java.time.YearMonth
 
 /** Betting runs both ways: its page, the month's figures around it and the words on a payment, on the made-up half year. */
 @RunWith(RobolectricTestRunner::class)
@@ -72,15 +71,15 @@ class BettingPageTest {
     fun `a month that cost something says what, and how the one before it ended`() {
         show(december)
         shown("Cost you this month")
-        shown("3 payments, 2 payouts. November ended 43,000 RWF ahead.")
+        shown("3 payments, 2 payouts. November ended 43,000\u00A0RWF ahead.")
         shown("Since 4 Jul 2026")
         shown("Put in, 12 payments")
         shown("Came back, 6 payouts")
         compose.onNodeWithText("Cost you").assertIsDisplayed()
         // The one of the two companies that paid back more than it got is ahead by itself.
         shown("Company by company")
-        shown("2 payments · 2,000 RWF back")
-        shown("+1,500 RWF")
+        shown("2 payments · 2,000\u00A0RWF back")
+        shown("+1,500")
         // A limit is yours to set, without a word on how much would be right.
         shown("Get a warning before you spend too much here.")
     }
@@ -89,7 +88,7 @@ class BettingPageTest {
     fun `a month you came out ahead says so, and so does the next month's page`() {
         show(november)
         shown("Ahead in November 2026")
-        shown("2 payments, 2 payouts. October cost you 12,000 RWF.")
+        shown("2 payments, 2 payouts. October cost you 12,000\u00A0RWF.")
     }
 
     @Test

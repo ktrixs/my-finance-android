@@ -33,6 +33,8 @@ import app.myfinance.ui.budgets.BudgetsScreen
 import app.myfinance.ui.category.CategoryScreen
 import app.myfinance.ui.components.LocalHideAmounts
 import app.myfinance.ui.detail.TransactionScreen
+import app.myfinance.ui.home.AccountActions
+import app.myfinance.ui.home.AccountScreen
 import app.myfinance.ui.home.HomeActions
 import app.myfinance.ui.home.HomeScreen
 import app.myfinance.ui.home.HomeViewModel
@@ -47,6 +49,8 @@ import app.myfinance.ui.pay.TokensScreen
 import app.myfinance.ui.plan.PlanScreen
 import app.myfinance.ui.review.ReviewScreen
 import app.myfinance.ui.rules.RulesScreen
+import app.myfinance.ui.settings.AccountSettingsScreen
+import app.myfinance.ui.settings.SettingsActions
 import app.myfinance.ui.settings.SettingsScreen
 import app.myfinance.ui.sort.SortScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -69,6 +73,7 @@ object Routes {
     const val BUY_USDT = "buy-usdt?payment={payment}&usdt={usdt}"
     const val BINANCE_CONNECT = "binance-connect"
     const val SETTINGS = "settings"
+    const val ACCOUNT_SETTINGS = "settings/{wallet}"
     const val REVIEW = "review"
     const val SORT = "sort"
     const val RULES = "rules"
@@ -77,6 +82,13 @@ object Routes {
     const val INDEPENDENCE = "independence?share={share}"
     const val PAY = "pay/{kind}?tx={tx}&loan={loan}&to={to}"
     const val TOKENS = "tokens"
+    const val ACCOUNT = "account/{wallet}"
+
+    /** One account's own page. Binance has a page of its own kind. */
+    fun account(wallet: Wallet) = "account/${wallet.name}"
+
+    /** How one account's messages reach the app, and whether it is shown. */
+    fun accountSettings(wallet: Wallet) = "settings/${wallet.name}"
 
     fun transaction(id: Long) = "tx/$id"
 
@@ -155,18 +167,19 @@ fun MainNavigation(
                         onToggleHide = viewModel::toggleHideAmounts,
                         onOpenReview = { screens.open(Routes.REVIEW) },
                         onOpenSettings = { screens.open(Routes.SETTINGS) },
+                        onConnectBank = { screens.open(Routes.accountSettings(Wallet.IM_BANK)) },
                         onOpenTransaction = { screens.open(Routes.transaction(it)) },
                         onOpenCategory = { screens.open(Routes.category(it)) },
                         onOpenInsights = { chosen = Tab.INSIGHTS },
-                        onOpenActivity = { account ->
-                            activity.showAllOf(account)
+                        onOpenActivity = {
+                            activity.showAllOf(null)
                             chosen = Tab.ACTIVITY
                         },
+                        onOpenAccount = { screens.open(Routes.account(it)) },
                         onOpenBudgets = { chosen = Tab.BUDGETS },
                         onOpenSort = { screens.open(Routes.SORT) },
                         onOpenLoans = { screens.open(Routes.LOANS) },
                         onOpenBinance = { screens.open(Routes.BINANCE) },
-                        onPay = { screens.open(Routes.pay(it)) },
                     ),
                 )
                 Tab.ACTIVITY -> ActivityScreen(
@@ -189,7 +202,13 @@ fun MainNavigation(
                 )
                 Tab.BUDGETS -> BudgetsScreen(onOpenPlan = { screens.open(Routes.PLAN) })
             }
-        }) { mainScreens(screens, onPaid = { home.bringForward(Wallet.MOMO) }) }
+        }) {
+            mainScreens(screens, home, onOpenActivity = { account ->
+                activity.showAllOf(account)
+                chosen = Tab.ACTIVITY
+                screens.closeAll()
+            })
+        }
     }
 }
 
@@ -215,11 +234,23 @@ private fun madeTabs(tabs: List<Tab>, current: Tab, touched: LastTouched, home: 
     return made
 }
 
-/**
- * Every screen that opens over the tabs. [onPaid] is for when a payment went through on its page: back on Home, MoMo's
- * card is in front then, and counts down.
- */
-private fun OverTabs.mainScreens(screens: Screens, onPaid: () -> Unit) {
+/** Every screen that opens over the tabs. [onOpenActivity] shows everything on one account, in its tab. */
+private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenActivity: (Wallet) -> Unit) {
+    screen(Routes.ACCOUNT, listOf(WALLET)) { onBack ->
+        // What the page shows is part of what Home knows.
+        val wallet = wallet()
+        AccountScreen(
+            wallet,
+            AccountActions(
+                onBack = onBack,
+                onOpenSettings = { screens.open(Routes.accountSettings(wallet)) },
+                onOpenTransaction = { screens.open(Routes.transaction(it)) },
+                onOpenActivity = { onOpenActivity(wallet) },
+                onPay = { screens.open(Routes.pay(it)) },
+            ),
+            home,
+        )
+    }
     screen(Routes.TRANSACTION, listOf(navArgument("id") { type = NavType.LongType })) { onBack ->
         TransactionScreen(
             onBack = onBack,
@@ -254,8 +285,8 @@ private fun OverTabs.mainScreens(screens: Screens, onPaid: () -> Unit) {
         PayScreen(
             onBack = onBack,
             onOpenTransaction = { screens.open(Routes.transaction(it)) },
-            onOpenSettings = { screens.open(Routes.SETTINGS) },
-            onPaid = onPaid,
+            onOpenSettings = { screens.open(Routes.accountSettings(Wallet.MOMO)) },
+            onPaid = home::paid,
         )
     }
     screen(Routes.TOKENS) { onBack -> TokensScreen(onBack, onOpenTransaction = { screens.open(Routes.transaction(it)) }) }
@@ -283,7 +314,7 @@ private fun OverTabs.mainScreens(screens: Screens, onPaid: () -> Unit) {
                 onOpenTransaction = { screens.open(Routes.transaction(it)) },
                 onConnect = { screens.open(Routes.BINANCE_CONNECT) },
                 onPickPayment = { screens.open(Routes.payForUsdt(it)) },
-                onConnectGmail = { screens.open(Routes.SETTINGS) },
+                onConnectGmail = { screens.open(Routes.accountSettings(Wallet.IM_BANK)) },
             ),
         )
     }
@@ -313,13 +344,18 @@ private fun OverTabs.mainScreens(screens: Screens, onPaid: () -> Unit) {
     ) { onBack -> BuyUsdtScreen(onDone = onBack) }
     screen(Routes.SETTINGS) { onBack ->
         SettingsScreen(
-            onBack = onBack,
-            onOpenReview = { screens.open(Routes.REVIEW) },
-            onOpenRules = { screens.open(Routes.RULES) },
-            onOpenSort = { screens.open(Routes.SORT) },
-            onOpenLoans = { screens.open(Routes.LOANS) },
-            onConnectBinance = { screens.open(Routes.BINANCE_CONNECT) },
+            SettingsActions(
+                onBack = onBack,
+                onOpenAccount = { screens.open(Routes.accountSettings(it)) },
+                onOpenReview = { screens.open(Routes.REVIEW) },
+                onOpenRules = { screens.open(Routes.RULES) },
+                onOpenSort = { screens.open(Routes.SORT) },
+                onOpenLoans = { screens.open(Routes.LOANS) },
+            ),
         )
+    }
+    screen(Routes.ACCOUNT_SETTINGS, listOf(WALLET)) { onBack ->
+        AccountSettingsScreen(wallet(), onBack, onConnectBinance = { screens.open(Routes.BINANCE_CONNECT) })
     }
     screen(Routes.REVIEW) { onBack -> ReviewScreen(onBack = onBack) }
     screen(Routes.SORT) { onBack -> SortScreen(onBack = onBack) }
@@ -355,6 +391,11 @@ private fun OverTabs.mainScreens(screens: Screens, onPaid: () -> Unit) {
         )
     }
 }
+
+private val WALLET = navArgument("wallet") { type = NavType.StringType }
+
+/** Which account a page is of. */
+private fun OverTabs.Place.wallet() = Wallet.valueOf(checkNotNull(entry.arguments?.getString("wallet")))
 
 /** Long enough for Home to finish coming in. */
 private const val HOME_FIRST_MS = 1_300L

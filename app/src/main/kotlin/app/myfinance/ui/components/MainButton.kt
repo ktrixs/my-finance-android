@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.myfinance.ui.motion.Sinks
+import app.myfinance.ui.theme.AppTheme
 
 /**
  * The one thing to do next on a page, as wide as the page allows, in words that say what it will do. While there is
@@ -44,19 +45,18 @@ fun MainButton(
     icon: ImageVector? = null,
     step: Any = text,
 ) {
-    val scheme = MaterialTheme.colorScheme
     val press = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
         colors = ButtonDefaults.buttonColors(
-            disabledContainerColor = scheme.surfaceContainerHighest,
-            disabledContentColor = scheme.onSurfaceVariant,
+            disabledContainerColor = AppTheme.colors.boxDeep,
+            disabledContentColor = AppTheme.colors.muted,
         ),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
         interactionSource = press,
-        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).indication(press, Sinks),
+        modifier = modifier.fillMaxWidth().heightIn(min = 60.dp).indication(press, Sinks),
     ) {
         AnimatedContent(
             Words(text, icon, step),
@@ -70,8 +70,8 @@ fun MainButton(
             label = "words",
         ) { shown ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(shown.text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                shown.icon?.let { Icon(it, contentDescription = null, modifier = Modifier.size(20.dp)) }
+                Text(shown.text, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+                shown.icon?.let { Icon(it, contentDescription = null, modifier = Modifier.size(22.dp)) }
             }
         }
     }

@@ -22,16 +22,17 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:fontFamily="sans-serif-medium"
             android:maxLines="1"
             android:text="@string/widget_title"
-            android:textColor="#E6FFFFFF"
+            android:textColor="@color/widget_ink"
             android:textSize="13sp" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="08:00"
-            android:textColor="#B3FFFFFF"
+            android:textColor="@color/widget_muted"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -45,7 +46,7 @@
         android:gravity="center_vertical"
         android:maxLines="1"
         android:text="1,250,000 RWF"
-        android:textColor="#FFFFFFFF"
+        android:textColor="@color/widget_ink"
         android:textStyle="bold" />
 
     <LinearLayout
@@ -73,7 +74,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="@string/widget_safe"
-                android:textColor="#E6FFFFFF"
+                android:textColor="@color/widget_muted"
                 android:textSize="11sp" />
 
             <TextView
@@ -82,7 +83,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="25,000 RWF"
-                android:textColor="#FFFFFFFF"
+                android:textColor="@color/widget_ink"
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
@@ -92,7 +93,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="a day to 25 Jan"
-                android:textColor="#B3FFFFFF"
+                android:textColor="@color/widget_muted"
                 android:textSize="11sp" />
         </LinearLayout>
 
@@ -114,7 +115,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="@string/widget_spent"
-                android:textColor="#E6FFFFFF"
+                android:textColor="@color/widget_muted"
                 android:textSize="11sp" />
 
             <TextView
@@ -123,7 +124,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="480,000 RWF"
-                android:textColor="#FFFFFFFF"
+                android:textColor="@color/widget_ink"
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
@@ -133,7 +134,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="12% less than Nov"
-                android:textColor="#B3FFFFFF"
+                android:textColor="@color/widget_muted"
                 android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>

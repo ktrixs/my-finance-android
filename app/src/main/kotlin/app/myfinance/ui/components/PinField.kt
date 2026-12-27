@@ -4,7 +4,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.maxLengthReject
-import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -17,7 +16,7 @@ private val PinInput = InputTransformation {
 
 @Composable
 fun PinField(state: TextFieldState, label: String, modifier: Modifier = Modifier, error: String? = null) {
-    OutlinedSecureTextField(
+    AppSecretField(
         state = state,
         label = { Text(label) },
         inputTransformation = PinInput,
