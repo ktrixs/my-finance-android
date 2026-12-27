@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.theme.NoteColors
@@ -61,7 +62,8 @@ fun Modifier.diamondsBehind(color: Color, below: Density.() -> Float, gone: Dens
     val end = gone()
     val ink = Brush.verticalGradient(0f to color, 0.6f to color, 1f to color.copy(alpha = 0f), startY = 0f, endY = end)
     val print = obtainGraphicsLayer().apply { compositingStrategy = CompositingStrategy.Offscreen }
-    print.record { drawPath(bands, ink) }
+    // The picture is only as high as they show, not as high as the page: it is the first thing the app draws.
+    print.record(size = IntSize(ceil(size.width).toInt(), ceil(minOf(end, size.height)).toInt())) { drawPath(bands, ink) }
     onDrawBehind { drawLayer(print) }
 }
 
