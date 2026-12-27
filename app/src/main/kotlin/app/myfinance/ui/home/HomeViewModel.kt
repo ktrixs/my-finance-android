@@ -7,6 +7,7 @@ import app.myfinance.data.BinanceRepository
 import app.myfinance.data.LedgerRepository
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.ingest.imap.GmailConnection
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.KnownPayees
 import app.myfinance.pay.PayeeKind
@@ -36,6 +37,7 @@ class HomeViewModel @Inject constructor(
     binance: BinanceRepository,
     reviewItems: ReviewItemDao,
     payments: PaymentsRepository,
+    gmail: GmailConnection,
     private val settings: SettingsRepository,
     val sms: SmsFeature,
 ) : ViewModel() {
@@ -52,6 +54,7 @@ class HomeViewModel @Inject constructor(
             summaries, book, budgets, reviewCount, LocalDate.now(), bank = bank, binance = binanceState, plan = plan, payAccounts = payAccounts,
         )
     }
+        .combine(gmail.state, HomeUiState::with)
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
