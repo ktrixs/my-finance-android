@@ -53,7 +53,7 @@ class BankNoticeTest {
     fun `the total says so as well while it may still change`() {
         val home = home()
         assertTrue(home.totalNote, home.totalNote.startsWith("MoMo + I&M"))
-        assertEquals(home.totalNote.substringBeforeLast(" · ") + " · checking I&M…", home.with(GmailState.LOOKING).totalNote)
+        assertEquals(home.totalNote.substringBeforeLast(" · ") + " · checking…", home.with(GmailState.LOOKING).totalNote)
         assertEquals(home.totalNote, home.with(GmailState.WATCHING).totalNote)
 
         // Without I&M in it nothing is said.

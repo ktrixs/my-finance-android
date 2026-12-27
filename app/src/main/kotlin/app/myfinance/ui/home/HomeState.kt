@@ -290,7 +290,7 @@ object HomeStateBuilder {
             today = today,
             totalMinor = total.totalMinor,
             totalNote = totalNote,
-            totalNoteChecking = if (withBank) "$totalOf · checking I&M…" else totalNote,
+            totalNoteChecking = if (withBank) "$totalOf · checking…" else totalNote,
             shares = shares,
             trend = trend(ledger, binance?.takeIf { binanceShown }, today),
             wallets = wallets,

@@ -41,6 +41,7 @@ import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.MomoSections
 import app.myfinance.ui.components.PinField
 import app.myfinance.ui.components.SectionCard
+import app.myfinance.ui.components.StatusLine
 import app.myfinance.ui.components.WalletMark
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.SystemSettings
@@ -154,7 +155,9 @@ private fun GmailStep(state: OnboardingUiState, viewModel: OnboardingViewModel) 
         onEmailChange = viewModel::setGmailEmail,
         status = state.gmail,
         onConnect = viewModel::connectGmail,
-    )
+    ) {
+        (state.gmail as? GmailStatus.Connected)?.let { StatusLine(true, "Connected to ${it.email}. Alerts are being fetched.") }
+    }
     Text(
         "You can skip this and connect Gmail later in Settings.",
         style = MaterialTheme.typography.bodySmall,
