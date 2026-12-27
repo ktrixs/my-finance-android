@@ -31,7 +31,9 @@ I&M's balance is only as new as its last alert email, so those are read as soon 
 
 - `GmailWatch` works while the app is open. It connects as the app opens, reads what is new and stays connected; Gmail then
   says when an email has come in (IMAP's IDLE), and a look every 20 seconds makes up for one it didn't tell of. Leaving
-  the app hangs up. `SyncScheduler` covers the time in between, and looks a little after a MoMo message about the bank.
+  the app hangs up.
+- `SyncScheduler` plans the looks for when the app is closed (`GmailLookIn`): two minutes after you left it, two minutes
+  after a MoMo message about the bank, and every 15 minutes. There is one at a time, and it ends when the app is opened.
 - Every question to Gmail costs a trip there and back, so `AlertMailbox` asks for all it needs at once and `ReadEmails`
   remembers what has been read. When there is a lot to read, the newest come first (`AlertEmails.batches`), because they
   have the balance of now.

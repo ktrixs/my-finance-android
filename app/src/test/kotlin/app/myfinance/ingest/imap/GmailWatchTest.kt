@@ -3,7 +3,6 @@ package app.myfinance.ingest.imap
 import android.app.Application
 import app.myfinance.data.TestLedger
 import app.myfinance.data.settings.AppSettings
-import app.myfinance.ingest.binance.CardEmailSync
 import app.myfinance.parser.BinanceCardEmail
 import app.myfinance.parser.Wallet
 import kotlinx.coroutines.CoroutineScope
@@ -56,11 +55,7 @@ class GmailWatchTest {
     ) = mailbox.use {
         runBlocking {
             app.settings.setImapEmail(email)
-            val cards = CardEmailSync(
-                app.settings, app.ingestor, app.analytics, { _, _ -> null }, app.db.transactions(), app.db.wallets(), app.budgets, app.widgets,
-            )
-            val alerts = GmailSync(app.settings, ImapAlertClient(mailbox.server), app.ingestor)
-            val watch = GmailWatch(app.settings, { "app password" }, alerts, cards, network, { left += it }, pace)
+            val watch = GmailWatch(app.settings, { "app password" }, app.alerts(mailbox), app.cardEmails, network, { left += it }, pace)
             val job = launch(Dispatchers.Default) { watch.follow(inFront) }
             try {
                 block(watch)
