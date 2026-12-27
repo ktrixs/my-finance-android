@@ -1,9 +1,9 @@
 package app.myfinance.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -11,16 +11,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.myfinance.data.LedgerRow
@@ -34,6 +31,7 @@ import app.myfinance.ui.TxText
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.theme.Figures
 import java.time.LocalDate
 
 /** One transaction as a list shows it. [signedMinor] is negative for money out. */
@@ -130,55 +128,67 @@ fun LedgerRow.toItem(today: LocalDate? = null, within: Wallet? = null): TxItem {
 @Composable
 fun TransactionRow(item: TxItem, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().opensNext().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
+        modifier.fillMaxWidth().opensNext().clickable(onClick = onClick).padding(horizontal = PageEdge, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CategoryAvatar(item.category, size = 42.dp)
+        CategoryAvatar(item.category)
         Spacer(Modifier.width(14.dp))
-        // Each line shares its own room: a long worth in RWF under the amount takes nothing from the name above it.
         Column(Modifier.weight(1f)) {
-            TwoSided {
-                Text(
-                    item.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                AmountText(
-                    item.signedMinor,
-                    item.currency,
-                    style = MaterialTheme.typography.titleSmall,
-                    signed = true,
-                    tabular = true,
-                    currencyScale = 0.72f,
-                    color = when {
-                        item.transfer -> MaterialTheme.colorScheme.onSurfaceVariant
-                        item.signedMinor > 0 -> AppTheme.colors.moneyIn
-                        else -> MaterialTheme.colorScheme.onSurface
-                    },
-                )
-            }
-            TwoSided {
-                Text(
-                    moneyWords(item.subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    (item.rwfMinor?.let { moneyText(it, LedgerRow.RWF) + " · " } ?: "") + item.time,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+            if (tightRows()) {
+                RowName(item.title)
+                Filed(item)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    Amount(item)
+                    WorthAndTime(item)
+                }
+            } else {
+                // Each line shares its own room: a long worth in RWF under the amount takes nothing from the name above it.
+                TwoSided {
+                    RowName(item.title, Modifier.weight(1f))
+                    Amount(item)
+                }
+                TwoSided {
+                    Filed(item, Modifier.weight(1f))
+                    WorthAndTime(item)
+                }
             }
         }
     }
 }
+
+@Composable
+private fun Amount(item: TxItem) = AmountText(
+    item.signedMinor,
+    item.currency,
+    style = Figures.row,
+    signed = true,
+    // RWF goes without saying: nearly everything is in it, and the page says so at its top.
+    showCurrency = item.currency != LedgerRow.RWF,
+    color = when {
+        item.transfer -> MaterialTheme.colorScheme.onSurfaceVariant
+        item.signedMinor > 0 -> AppTheme.colors.moneyIn
+        else -> MaterialTheme.colorScheme.onSurface
+    },
+)
+
+/** What it counts as, and which account it is from. */
+@Composable
+private fun Filed(item: TxItem, modifier: Modifier = Modifier) =
+    Small(moneyWords(item.subtitle), modifier, maxLines = if (tightRows()) 2 else 1)
+
+@Composable
+private fun WorthAndTime(item: TxItem) =
+    Small((item.rwfMinor?.let { moneyText(it, LedgerRow.RWF) + " · " } ?: "") + item.time)
+
+@Composable
+private fun Small(text: String, modifier: Modifier = Modifier, maxLines: Int = 1) = Text(
+    text,
+    modifier,
+    style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    maxLines = maxLines,
+    overflow = TextOverflow.Ellipsis,
+)
 
 /** One line of a row, with something at either end of it. */
 @Composable
@@ -188,46 +198,23 @@ private fun TwoSided(content: @Composable RowScope.() -> Unit) =
 /** A day heading in a list: "Today" on the left, what went out that day on the right. */
 @Composable
 fun DayHeader(title: String, spentMinor: Long, currency: String, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+    Row(modifier.fillMaxWidth().padding(start = PageEdge, end = PageEdge, top = 22.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
         if (spentMinor > 0) {
-            AmountText(
-                -spentMinor,
-                currency,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                signed = true,
-                tabular = true,
-            )
+            AmountText(-spentMinor, currency, style = Figures.small, color = MaterialTheme.colorScheme.onSurfaceVariant, signed = true, showCurrency = currency != LedgerRow.RWF)
         }
     }
 }
 
 /**
- * Each day under its heading, its transactions on one card. Every row is an item of its own, so a long day is put
- * together as it scrolls into view instead of all at once.
+ * Each day under its heading, its transactions straight on the page. Every row is an item of its own, so a long day is
+ * put together as it scrolls into view instead of all at once.
  */
 fun LazyListScope.transactionDays(days: List<DayGroup>, currency: String, onOpen: (Long) -> Unit) {
     days.forEach { day ->
         item("h-${day.date}", "day") { DayHeader(day.title, day.spentMinor, currency, Modifier.animateItem().arrives()) }
-        itemsIndexed(day.items, key = { _, item -> item.id }, contentType = { _, _ -> "transaction" }) { i, item ->
-            TransactionRow(
-                item,
-                onClick = { onOpen(item.id) },
-                Modifier.animateItem().arrives().padding(horizontal = ScreenPadding).partOfCard(first = i == 0, last = i == day.items.lastIndex),
-            )
+        items(day.items, key = { item -> item.id }, contentType = { "transaction" }) { item ->
+            TransactionRow(item, onClick = { onOpen(item.id) }, Modifier.animateItem().arrives())
         }
     }
-}
-
-/** A row of a card whose rows are separate items. The first and last have the card's round corners. */
-@Composable
-internal fun Modifier.partOfCard(first: Boolean, last: Boolean): Modifier {
-    val color = AppTheme.colors.card
-    if (!first && !last) return background(color)
-    val top = if (first) CARD_CORNER else 0.dp
-    val bottom = if (last) CARD_CORNER else 0.dp
-    return clip(RoundedCornerShape(top, top, bottom, bottom))
-        .background(color)
-        .padding(top = if (first) 6.dp else 0.dp, bottom = if (last) 6.dp else 0.dp)
 }

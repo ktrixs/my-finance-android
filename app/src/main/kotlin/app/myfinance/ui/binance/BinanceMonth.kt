@@ -1,11 +1,8 @@
 package app.myfinance.ui.binance
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -26,21 +23,23 @@ import app.myfinance.insights.CategoryType
 import app.myfinance.insights.Hue
 import app.myfinance.parser.Direction
 import app.myfinance.ui.components.AmountText
-import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.HueAvatar
-import app.myfinance.ui.components.SectionHeader
+import app.myfinance.ui.components.PageEdge
+import app.myfinance.ui.components.PagePart
+import app.myfinance.ui.components.WordsAndEnd
 import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.theme.Figures
 import java.time.YearMonth
 
 /** The ways USDT comes to Binance and leaves it, by what they count as. */
-enum class MoveKind(val label: String, val icon: ImageVector) {
-    BOUGHT("Bought", AppIcons.Savings),
-    RECEIVED("Received", AppIcons.CallReceived),
-    CAME_IN("From other wallets", AppIcons.ArrowDownward),
-    PAID("Paid", AppIcons.CreditCard),
-    SOLD("Sold", AppIcons.CallMade),
-    WENT_OUT("To other wallets", AppIcons.ArrowUpward),
+enum class MoveKind(val label: String, val icon: ImageVector, val hue: Hue) {
+    BOUGHT("Bought", AppIcons.PiggyBank, Hue.AQUA),
+    RECEIVED("Received", AppIcons.ArrowIn, Hue.GREEN),
+    CAME_IN("From other wallets", AppIcons.ArrowDown, Hue.GRAY),
+    PAID("Paid", AppIcons.CreditCard, Hue.ORANGE),
+    SOLD("Sold", AppIcons.ArrowOut, Hue.BLUE),
+    WENT_OUT("To other wallets", AppIcons.ArrowUp, Hue.GRAY),
 }
 
 /** One of those ways in one month: what it did to the balance, and what became of it in your spending, income and savings. */
@@ -104,27 +103,27 @@ object BinanceMonth {
 
 /** What moved on Binance this month, and what each part of it counts as. */
 @Composable
-internal fun BinanceMonthCard(lines: List<MoveLine>, modifier: Modifier = Modifier) {
-    AppCard(modifier, contentPadding = PaddingValues(vertical = 14.dp)) {
-        SectionHeader("This month", Modifier.padding(horizontal = 20.dp), subtitle = "What came to Binance and left it, and what it counts as")
-        Spacer(Modifier.height(4.dp))
+internal fun BinanceMonthPart(lines: List<MoveLine>, modifier: Modifier = Modifier) {
+    PagePart("This month", modifier, subtitle = "What came to Binance and left it, and what it counts as") {
         lines.forEach { line ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                HueAvatar(line.kind.icon, Hue.ORANGE, size = 36.dp)
+            Row(Modifier.fillMaxWidth().padding(horizontal = PageEdge, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                HueAvatar(line.kind.icon, line.kind.hue)
                 Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(line.kind.label, style = MaterialTheme.typography.bodyLarge)
+                WordsAndEnd(
+                    end = {
+                        AmountText(
+                            line.signedUsdtMinor,
+                            BinanceBook.CURRENCY,
+                            style = Figures.row,
+                            signed = true,
+                            tabular = true,
+                            currencyScale = 0.75f,
+                        )
+                    },
+                ) {
+                    Text(line.kind.label, style = MaterialTheme.typography.titleMedium)
                     Text(moneyWords(line.detail), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Spacer(Modifier.width(8.dp))
-                AmountText(
-                    line.signedUsdtMinor,
-                    BinanceBook.CURRENCY,
-                    style = MaterialTheme.typography.bodyLarge,
-                    signed = true,
-                    tabular = true,
-                    currencyScale = 0.75f,
-                )
             }
         }
         if (lines.any { it.kind == MoveKind.CAME_IN || it.kind == MoveKind.WENT_OUT }) {
@@ -132,7 +131,7 @@ internal fun BinanceMonthCard(lines: List<MoveLine>, modifier: Modifier = Modifi
                 "The app can't tell whose the other wallets are. If one of these paid someone, or paid you, open it in the history and pick what it was.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = PageEdge, vertical = 8.dp),
             )
         }
     }

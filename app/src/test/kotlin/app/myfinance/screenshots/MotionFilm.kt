@@ -6,9 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -31,7 +29,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import app.myfinance.data.db.PaymentStatus
+import app.myfinance.data.settings.AppSettings
 import app.myfinance.data.settings.Appearance
 import app.myfinance.insights.Categories
 import app.myfinance.parser.Wallet
@@ -51,12 +52,11 @@ import app.myfinance.ui.budgets.BudgetsContent
 import app.myfinance.ui.budgets.BudgetsStateBuilder
 import app.myfinance.ui.category.CategoryContent
 import app.myfinance.ui.category.CategoryStateBuilder
-import app.myfinance.ui.components.AppTopBar
-import app.myfinance.ui.components.ArrivingColumn
 import app.myfinance.ui.components.LocalHideAmounts
-import app.myfinance.ui.components.SectionCard
 import app.myfinance.ui.detail.TransactionContent
 import app.myfinance.ui.detail.TransactionDetail
+import app.myfinance.ui.home.AccountActions
+import app.myfinance.ui.home.AccountContent
 import app.myfinance.ui.home.BankLink
 import app.myfinance.ui.home.HomeActions
 import app.myfinance.ui.home.HomeContent
@@ -69,7 +69,6 @@ import app.myfinance.ui.insights.InsightsStateBuilder
 import app.myfinance.ui.motion.ColourChange
 import app.myfinance.ui.motion.LastTouched
 import app.myfinance.ui.motion.collectWhenSeen
-import app.myfinance.ui.onboarding.SwitchRow
 import app.myfinance.ui.pay.BoughtToken
 import app.myfinance.ui.pay.PayActions
 import app.myfinance.ui.pay.PayContent
@@ -88,11 +87,14 @@ import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanContent
 import app.myfinance.ui.plan.PlanStateBuilder
 import app.myfinance.ui.rememberScreens
-import app.myfinance.ui.settings.AppearanceCard
-import app.myfinance.ui.settings.DataStatus
-import app.myfinance.ui.settings.YourDataCard
+import app.myfinance.ui.settings.SettingsActions
+import app.myfinance.ui.settings.SettingsChanges
+import app.myfinance.ui.settings.SettingsContent
+import app.myfinance.ui.settings.SettingsFacts
 import app.myfinance.ui.theme.MyFinanceTheme
 import app.myfinance.ui.theme.isDark
+import java.io.File
+import java.time.YearMonth
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -101,9 +103,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.time.LocalTime
-import java.time.YearMonth
 
 /**
  * Films a walk through the app with made-up data, every frame of it, so movement can be looked at without a phone.
@@ -124,7 +123,6 @@ class MotionFilm {
     private var finger: Offset? = null
 
     private val home = MutableStateFlow(HomeUiState(today = data.today))
-    private var bring by mutableStateOf<Wallet?>(null)
     private val payTab = MutableStateFlow(PayTab.build(data.payData(), data.payAt))
     private var form by mutableStateOf(PayForm())
     private var payment by mutableStateOf<StartedUi?>(null)
@@ -209,7 +207,8 @@ class MotionFilm {
         scene("budgets")
         tap(tab(Tab.BUDGETS))
         roll(1_250)
-        tap(text("Your plan"))
+        // The one for the budget of the month comes first, then the one for the plan.
+        tap(text("Change"))
         roll(1_200)
         swipe(ruler(), ruler() - Offset(70f, 0f), 700)
         roll(700)
@@ -220,15 +219,13 @@ class MotionFilm {
     }
 
     private fun Camera.paying() {
-        scene("cards")
-        repeat(3) {
-            swipe(Offset(290f, 180f), Offset(90f, 180f), 240)
-            roll(1_150)
-        }
-        repeat(3) {
-            swipe(Offset(90f, 180f), Offset(290f, 180f), 200)
-            roll(if (it == 2) 700 else 250)
-        }
+        scene("account")
+        tap(text("MoMo"))
+        roll(1_300)
+        swipe(Offset(300f, 190f), Offset(90f, 190f), 1_100)
+        roll(500)
+        tap(back())
+        roll(900)
 
         scene("pay")
         tap(tab(Tab.PAY))
@@ -251,7 +248,6 @@ class MotionFilm {
             status = PaymentStatus.PAID,
             paid = StartedUi.Paid(PAID_ID, amountMinor = 10_000, feeMinor = 0, balanceMinor = 592_300, name = null, category = Categories.UTILITIES, token = token),
         )
-        bring = Wallet.MOMO
         val at = data.today.atTime(21, 58).toInstant(data.offset).toEpochMilli()
         home.value = paidHome(home.value)
         val (meter, others) = payTab.value.again.partition { it.payee.digits == "12345678901" }
@@ -297,6 +293,7 @@ class MotionFilm {
         return before.copy(
             totalMinor = before.totalMinor!! - 10_000,
             recent = listOf(row.copy(subtitle = "${row.subtitle} · MoMo")) + before.recent.dropLast(1),
+            wallets = before.wallets.map { if (it.type == Wallet.MOMO) card else it },
             accounts = before.accounts.map { if (it === momo) it.copy(card = card, recent = listOf(row) + it.recent.dropLast(1)) else it },
         )
     }
@@ -328,10 +325,11 @@ class MotionFilm {
                             HomeContent(
                                 shown,
                                 momoAlertsOff = false,
-                                HomeActions(onToggleHide = { hidden = !hidden }, onPay = { screens.open(PAY) }, onOpenSettings = { screens.open(Routes.SETTINGS) }),
-                                now = LocalTime.of(21, 57),
-                                bring = bring,
-                                onBrought = { bring = null },
+                                HomeActions(
+                                    onToggleHide = { hidden = !hidden },
+                                    onOpenSettings = { screens.open(Routes.SETTINGS) },
+                                    onOpenAccount = { screens.open(Routes.account(it)) },
+                                ),
                             )
                         }
                         Tab.ACTIVITY -> ActivityContent(activity, query = "", onOpenTransaction = { screens.open(Routes.transaction(it)) })
@@ -370,18 +368,20 @@ class MotionFilm {
             PlanContent(remember(saved) { PlanStateBuilder.build(basis, "865000", saved, true) }, onSavePercent = { saved = it }, onBack = onBack)
         }
         screen(PAY) { onBack -> Payment(onBack) }
-        screen(Routes.SETTINGS) { onBack -> Settings(onBack) }
-    }
-
-    /** The upper part of Settings. */
-    @Composable
-    private fun Settings(onBack: () -> Unit) {
-        Scaffold(topBar = { AppTopBar("Settings", onBack = onBack) }, containerColor = MaterialTheme.colorScheme.background) { padding ->
-            ArrivingColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp), gap = 16.dp) {
-                AppearanceCard(appearance) { appearance = it }
-                SectionCard("Privacy") { SwitchRow("Hide amounts", "Dots instead of figures, until you tap the eye on Home", hidden) { hidden = it } }
-                YourDataCard(lastBackupMs = null, status = DataStatus.Idle, onBackUp = {}, onRestore = {}, onExport = {})
-            }
+        screen(Routes.ACCOUNT, listOf(navArgument("wallet") { type = NavType.StringType })) { onBack ->
+            val shown by home.collectWhenSeen { it.loading }
+            AccountContent(shown, Wallet.valueOf(entry.arguments!!.getString("wallet")!!), AccountActions(onBack = onBack))
+        }
+        screen(Routes.SETTINGS) { onBack ->
+            SettingsContent(
+                AppSettings(appearance = appearance, hideAmounts = hidden, ownerName = "Sample Owner"),
+                SettingsFacts(
+                    listOf(Wallet.MOMO to "Reads MoMo's SMS as they arrive", Wallet.IM_BANK to "Checked just now", Wallet.BINANCE to "Synced 19 Dec 2026, 21:40"),
+                    rules = 3, fingerprint = true,
+                ),
+                SettingsActions(onBack = onBack),
+                SettingsChanges(onAppearance = { appearance = it }, onHideAmounts = { hidden = it }),
+            )
         }
     }
 

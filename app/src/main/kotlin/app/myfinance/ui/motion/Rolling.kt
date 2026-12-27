@@ -37,10 +37,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.util.lerp
-import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlinx.coroutines.flow.first
 
 /**
  * A number whose digits turn like the wheels of a counter when it changes, and count up from nought the first
@@ -229,9 +230,12 @@ private class Face(private val measurer: TextMeasurer, private val style: TextSt
 
     fun glyph(char: Char): TextLayoutResult = glyphs.getOrPut(char) { measurer.measure(char.toString(), style, maxLines = 1, softWrap = false) }
 
+    /** The dots of a hidden number go by the size of what follows them: as large as digits they would outshine it. */
+    private val dots = suffixStyle.fontSize.let { SpanStyle(fontSize = if (it.isSpecified) it * 1.25f else it) }
+
     fun layOut(number: String): TextLayoutResult = measurer.measure(
         buildAnnotatedString {
-            append(number)
+            if (number.isHidden()) withStyle(dots) { append(number) } else append(number)
             withStyle(suffixStyle) { append(suffixText) }
         },
         style,

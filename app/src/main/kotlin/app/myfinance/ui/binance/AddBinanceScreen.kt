@@ -2,7 +2,6 @@ package app.myfinance.ui.binance
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,19 +14,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,9 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.SavedStateHandle
@@ -59,22 +55,20 @@ import app.myfinance.parser.Direction
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
-import app.myfinance.ui.components.AppCard
+import app.myfinance.ui.components.AppDateDialog
+import app.myfinance.ui.components.AppTextField
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingColumn
+import app.myfinance.ui.components.ChoicePill
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.MainButton
+import app.myfinance.ui.components.PageEdge
+import app.myfinance.ui.components.PagePart
 import app.myfinance.ui.components.ScreenPadding
+import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -82,10 +76,17 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /** What the entry is, in words a person picks from. */
 enum class EntryType(val label: String, val hint: String, val direction: Direction, val kind: TxKind) {
-    SPENT("Spent", "Paid with your Binance card or Binance Pay", Direction.DEBIT, TxKind.EXPENSE),
+    SPENT("Spent", "With its card or Binance Pay", Direction.DEBIT, TxKind.EXPENSE),
     RECEIVED("Received", "Someone paid you in USDT", Direction.CREDIT, TxKind.INCOME),
     MOVED_OUT("Sold or moved out", "To your MoMo or bank, through P2P", Direction.DEBIT, TxKind.INTERNAL_TRANSFER),
     MOVED_IN("Moved in", "From your MoMo or bank", Direction.CREDIT, TxKind.INTERNAL_TRANSFER),
@@ -94,9 +95,9 @@ enum class EntryType(val label: String, val hint: String, val direction: Directi
 
 private fun EntryType.icon(): ImageVector = when (this) {
     EntryType.SPENT -> AppIcons.CreditCard
-    EntryType.RECEIVED -> AppIcons.CallReceived
-    EntryType.MOVED_OUT -> AppIcons.CallMade
-    EntryType.MOVED_IN -> AppIcons.SwapHoriz
+    EntryType.RECEIVED -> AppIcons.ArrowIn
+    EntryType.MOVED_OUT -> AppIcons.ArrowOut
+    EntryType.MOVED_IN -> AppIcons.Swap
     EntryType.REFUND -> AppIcons.Undo
 }
 
@@ -120,7 +121,7 @@ data class AddBinanceUiState(
     /** Card payments come in by themselves, from Binance's emails. */
     val cardsRead: Boolean = false,
 ) {
-    /** "≈ 18,250 RWF" under the amount, when there is a rate and a number. */
+    /** What the amount is worth, when there is a rate and a number. */
     val rwfMinor: Long?
         get() {
             val r = rate ?: return null
@@ -202,17 +203,17 @@ fun AddBinanceScreen(onDone: () -> Unit, viewModel: AddBinanceViewModel = hiltVi
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = state.date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
         )
-        DatePickerDialog(
+        AppDateDialog(
             onDismissRequest = { pickDate = false },
             confirmButton = {
-                TextButton(onClick = {
+                SmallButton("OK", onClick = {
                     pickerState.selectedDateMillis?.let {
                         viewModel.setDate(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate())
                     }
                     pickDate = false
-                }) { Text("OK") }
+                }, strong = true)
             },
-            dismissButton = { TextButton(onClick = { pickDate = false }) { Text("Cancel") } },
+            dismissButton = { SmallButton("Cancel", onClick = { pickDate = false }) },
         ) {
             DatePicker(state = pickerState)
         }
@@ -232,108 +233,110 @@ fun AddBinanceContent(
     onPickDate: () -> Unit = {},
     onSave: () -> Unit = {},
 ) {
+    val scroll = rememberScrollState()
     Scaffold(
-        topBar = { AppTopBar("Binance entry", subtitle = "Something your balance should know", onBack = onBack) },
+        topBar = { AppTopBar("Binance entry", subtitle = "Something your balance should know", onBack = onBack, over = scroll) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
-        ArrivingColumn(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = ScreenPadding, vertical = 4.dp),
-            gap = 12.dp,
-        ) {
-            AppCard {
-                Text("What happened", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(10.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ArrivingColumn(Modifier.fillMaxSize().padding(padding).verticalScroll(scroll), gap = 0.dp) {
+            PagePart("What happened") {
+                Column(Modifier.padding(horizontal = ScreenPadding).selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     EntryType.entries.forEach { type -> TypeRow(type, selected = state.type == type, onClick = { onType(type) }) }
                 }
                 if (state.cardsRead && state.type == EntryType.SPENT) {
-                    Spacer(Modifier.height(10.dp))
                     Text(
                         "Card payments come in by themselves from Binance's emails. Type one in only if it's missing.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = PageEdge).padding(top = 10.dp),
                     )
                 }
             }
-            AppCard {
-                OutlinedTextField(
-                    value = state.amount,
-                    onValueChange = onAmount,
-                    label = { Text("Amount (USDT)") },
-                    singleLine = true,
-                    isError = state.error != null,
-                    supportingText = {
-                        val rwf = state.rwfMinor
-                        Text(state.error ?: if (rwf != null) "≈ ${Money.format(rwf, "RWF")} at your rate" else "Set a rate on the Binance screen to see RWF")
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = state.fee,
-                    onValueChange = onFee,
-                    label = { Text("Fee (USDT, optional)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = state.note,
-                    onValueChange = onNote,
-                    label = { Text(if (state.type == EntryType.SPENT) "Where or what for (optional)" else "Note (optional)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = onPickDate) { Text("Date: " + Format.date(state.date)) }
+            PagePart("How much") {
+                Column(Modifier.padding(horizontal = ScreenPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppTextField(
+                        value = state.amount,
+                        onValueChange = onAmount,
+                        label = { Text("Amount (USDT)") },
+                        singleLine = true,
+                        isError = state.error != null,
+                        supportingText = {
+                            Text(state.error ?: worth(state))
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    AppTextField(
+                        value = state.fee,
+                        onValueChange = onFee,
+                        label = { Text("Fee (USDT, optional)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    AppTextField(
+                        value = state.note,
+                        onValueChange = onNote,
+                        label = { Text(if (state.type == EntryType.SPENT) "Where or what for (optional)" else "Note (optional)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    SmallButton("Date: " + Format.date(state.date), onPickDate, icon = AppIcons.CalendarCheck)
+                }
             }
             if (state.type == EntryType.SPENT) {
-                AppCard(Modifier.fillMaxWidth()) {
-                    Text("Category", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "So it lands in your spending and budgets with the rest.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                PagePart("Category", subtitle = "So it lands in your spending and budgets with the rest.") {
+                    FlowRow(
+                        Modifier.padding(horizontal = ScreenPadding),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         SPENT_CATEGORIES.filter { it.type == CategoryType.SPENDING }.forEach { category ->
-                            FilterChip(
+                            ChoicePill(
+                                category.name,
                                 selected = state.categoryKey == category.key,
                                 onClick = { onCategory(if (state.categoryKey == category.key) null else category.key) },
-                                label = { Text(category.name) },
                             )
                         }
                     }
                 }
             }
-            MainButton("Save the entry", onSave, enabled = !state.saving)
+            Spacer(Modifier.height(24.dp))
+            MainButton("Save the entry", onSave, Modifier.padding(horizontal = ScreenPadding), enabled = !state.saving)
             Spacer(Modifier.height(16.dp))
         }
     }
 }
 
+/** "≈ 18,250 RWF at your rate" under the amount, or before there is one what a USDT is worth. */
+private fun worth(state: AddBinanceUiState): String {
+    val rwf = state.rwfMinor
+    return when {
+        rwf != null -> "≈ ${Money.format(rwf, "RWF")} at your rate"
+        state.rate != null -> "1 USDT = ${BinanceUi.rateNumber(state.rate)} RWF"
+        else -> "Set a rate on the Binance screen to see RWF"
+    }
+}
+
 @Composable
 private fun TypeRow(type: EntryType, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    val border = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    val shape = RoundedCornerShape(18.dp)
     Row(
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .border(if (selected) 2.dp else 1.dp, border, shape)
-            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.06f) else AppTheme.colors.card)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .background(AppTheme.colors.box)
+            .then(if (selected) Modifier.border(2.dp, AppTheme.colors.ink, shape) else Modifier)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        HueAvatar(type.icon(), if (type.direction == Direction.DEBIT) Hue.ORANGE else Hue.AQUA, size = 36.dp)
+        HueAvatar(type.icon(), if (type.direction == Direction.DEBIT) Hue.ORANGE else Hue.AQUA, size = 40.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(type.label, style = MaterialTheme.typography.bodyLarge)
-            Text(type.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(type.label, style = MaterialTheme.typography.titleMedium)
+            Text(type.hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -22,6 +22,11 @@ import app.myfinance.ui.activity.FlowFilter
 import app.myfinance.ui.activity.WalletFilter
 import app.myfinance.ui.home.BankLink
 import app.myfinance.ui.home.HomeStateBuilder
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.YearMonth
+import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,11 +42,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.OffsetDateTime
-import java.time.YearMonth
-import java.time.ZoneOffset
 
 /** Savings on MoKash, from MoMo's and MoKash's messages about them to the figures on screen. All made up. */
 @RunWith(RobolectricTestRunner::class)
@@ -118,7 +118,7 @@ class MokashTest {
         assertEquals(listOf(64_000L, 8_040L), home.wallets.map { it.amountMinor })
         assertEquals(listOf(89, 11), home.wallets.map { it.sharePercent })
         assertEquals(72_040L, home.totalMinor)
-        assertTrue(home.totalNote, home.totalNote.startsWith("MoMo + MoKash"))
+        assertNull("nothing to say about it", home.totalNote)
         assertEquals(72_040L, home.trend.last())
         assertEquals(64_000L, home.safe?.availableMinor)
     }

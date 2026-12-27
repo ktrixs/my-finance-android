@@ -32,7 +32,7 @@ class HomeAccountsTest {
         val rows = data.binanceLedger.rows
         accounts().forEach { account ->
             val own = rows.filter { it.wallet.type == account.card.type || it.wallet.type == Wallet.MOMO_ADVANCE && account.card.type == Wallet.MOMO }
-            assertEquals(own.take(7).map { it.id }, account.recent.map { it.id })
+            assertEquals(own.take(10).map { it.id }, account.recent.map { it.id })
             assertFalse(account.recent.any { account.card.name in it.subtitle })
         }
     }

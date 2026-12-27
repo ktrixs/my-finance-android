@@ -7,13 +7,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -28,9 +24,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -45,18 +38,21 @@ import app.myfinance.insights.CategorySource
 import app.myfinance.insights.CategoryType
 import app.myfinance.insights.PersonNames
 import app.myfinance.parser.Direction
-import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.CategoryPickerSheet
+import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.EmptyState
+import app.myfinance.ui.components.PageEdge
+import app.myfinance.ui.components.RowName
 import app.myfinance.ui.components.ScreenPadding
-import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.unbroken
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -65,9 +61,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
-/** "Everything to this payee is that category", with how many transactions it covers. */
 /** A rule and how many transactions it files. [person] rules cover every spelling of someone's name. */
 data class RuleUi(val rule: CategoryRuleEntity, val category: Category, val count: Int, val person: Boolean = false)
 
@@ -120,7 +114,6 @@ fun RulesScreen(onBack: () -> Unit, viewModel: RulesViewModel = hiltViewModel())
     RulesContent(state, onBack, viewModel::change, viewModel::remove, viewModel::restore)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RulesContent(
     state: RulesUiState,
@@ -130,71 +123,45 @@ fun RulesContent(
     onRestore: (CategoryRuleEntity) -> Unit = {},
 ) {
     val list = rememberLazyListState()
-    val scroll = rememberBarOver(list)
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<RuleUi?>(null) }
     Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        topBar = { AppTopBar("Category rules", onBack = onBack, scrollBehavior = scroll) },
+        topBar = { AppTopBar("Category rules", onBack = onBack, over = list) },
         snackbarHost = { SnackbarHost(snackbar) },
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = AppTheme.colors.page,
     ) { padding ->
         ArrivingList(
             ready = !state.loading,
             list = list,
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+            gap = 0.dp,
         ) {
             item("intro") {
                 Text(
                     "When you change a transaction's category and keep \"Every payment\" on, the app remembers it here. " +
                         "Tap a rule to change it.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.arrives().padding(horizontal = ScreenPadding + 4.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = AppTheme.colors.muted,
+                    modifier = Modifier.arrives().padding(horizontal = PageEdge).padding(bottom = 12.dp),
                 )
             }
             if (!state.loading && state.rules.isEmpty()) {
-                item("empty") { EmptyState(AppIcons.Label, "No rules yet", "Change a transaction's category and the app makes one.") }
+                item("empty") { EmptyState(AppIcons.Tag, "No rules yet", "Change a transaction's category and the app makes one.") }
             }
-            if (state.rules.isNotEmpty()) {
-                item("list") {
-                    AppCard(Modifier.padding(horizontal = ScreenPadding), contentPadding = PaddingValues(vertical = 6.dp)) {
-                        state.rules.forEachIndexed { i, rule ->
-                            if (i > 0) HorizontalDivider(Modifier.padding(start = 72.dp, end = 20.dp), color = AppTheme.colors.grid)
-                            Row(
-                                Modifier.fillMaxWidth().clickable { editing = rule }.padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                CategoryAvatar(rule.category, size = 40.dp)
-                                Spacer(Modifier.width(14.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(rule.rule.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        "${rule.category.name}${if (rule.person) " · to and from them" else ""} · " +
-                                            if (rule.count == 1) "1 transaction" else "${rule.count} transactions",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                IconButton(onClick = {
-                                    onRemove(rule.rule)
-                                    scope.launch {
-                                        val result = snackbar.showSnackbar("Rule for ${rule.rule.label} removed", actionLabel = "Undo", withDismissAction = true)
-                                        if (result == SnackbarResult.ActionPerformed) onRestore(rule.rule)
-                                    }
-                                }) {
-                                    Icon(
-                                        AppIcons.Delete,
-                                        contentDescription = "Remove rule for ${rule.rule.label}",
-                                        modifier = Modifier.size(20.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
+            items(state.rules, key = { it.rule.matchKey }) { rule ->
+                RuleRow(
+                    rule,
+                    onChange = { editing = rule },
+                    onRemove = {
+                        onRemove(rule.rule)
+                        scope.launch {
+                            val result = snackbar.showSnackbar("Rule for ${rule.rule.label} removed", actionLabel = "Undo", withDismissAction = true)
+                            if (result == SnackbarResult.ActionPerformed) onRestore(rule.rule)
                         }
-                    }
-                }
+                    },
+                    Modifier.animateItem(),
+                )
             }
         }
     }
@@ -211,5 +178,29 @@ fun RulesContent(
             },
             onDismiss = { editing = null },
         )
+    }
+}
+
+@Composable
+private fun RuleRow(rule: RuleUi, onChange: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().arrives()
+            .clickable(onClickLabel = "Change the category", onClick = onChange)
+            .padding(start = PageEdge, end = ScreenPadding, top = 9.dp, bottom = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CategoryAvatar(rule.category)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            RowName(rule.rule.label)
+            Text(
+                "${rule.category.name}${if (rule.person) " · to and from them" else ""} · " +
+                    (if (rule.count == 1) "1 transaction" else "${rule.count} transactions").unbroken(),
+                style = MaterialTheme.typography.bodySmall,
+                color = AppTheme.colors.muted,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        CircleIconButton(AppIcons.Trash, "Remove rule for ${rule.rule.label}", onRemove)
     }
 }

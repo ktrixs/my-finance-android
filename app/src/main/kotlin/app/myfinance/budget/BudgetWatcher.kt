@@ -102,10 +102,10 @@ class BudgetWatcher @Inject constructor(
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_wallet)
+            .setSmallIcon(R.drawable.ic_stat_app)
             .setContentTitle(title)
             .setContentText(text)
-            .setColor(0xFF0B6E4F.toInt())
+            .setColor(context.getColor(R.color.notification))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)

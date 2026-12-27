@@ -8,8 +8,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
@@ -30,11 +30,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -68,16 +67,19 @@ import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.Sim
 import app.myfinance.pay.SimCard
+import app.myfinance.ui.components.AppDialog
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.CategoryPickerSheet
 import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.ScreenPadding
+import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.home.HomeStateBuilder
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.Arriving
 import app.myfinance.ui.system.SystemSettings
 import app.myfinance.ui.system.findFragmentActivity
+import app.myfinance.ui.theme.AppTheme
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -290,22 +292,27 @@ fun PayContent(
     var forgetting by remember { mutableStateOf<KnownPayee?>(null) }
     var choosingCategory by remember { mutableStateOf(false) }
     var changingSim by rememberSaveable { mutableStateOf(false) }
+    val scrolls = PayStep.entries.associateWith { rememberScrollState() }
     Scaffold(
         topBar = {
             AppTopBar(
                 Bills.of(state.kind)?.title ?: if (state.step == PayStep.WHO) "Pay" else "How much?",
                 subtitle = momoHad(state.momoMinor, state.momoAt, today, zone),
                 onBack = actions.onBack,
+                over = scrolls[state.step],
             )
         },
         bottomBar = { NextBar(form, state, actions) },
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = AppTheme.colors.page,
     ) { padding ->
         Arriving(ready = !state.loading) {
             Steps(form, state, Modifier.fillMaxSize().padding(padding)) { shownForm, shown ->
+                val scroll = scrolls.getValue(shown.step)
                 when (shown.step) {
-                    PayStep.WHO -> WhoStep(shownForm, shown, actions, sim, contactProblem, onForget = { forgetting = it }, onChangeSim = { changingSim = true })
-                    PayStep.HOW_MUCH -> HowMuchStep(shownForm, shown, actions, sim, onChangeSim = { changingSim = true }, onCategory = { choosingCategory = true })
+                    PayStep.WHO ->
+                        WhoStep(shownForm, shown, actions, sim, contactProblem, scroll, onForget = { forgetting = it }, onChangeSim = { changingSim = true })
+                    PayStep.HOW_MUCH ->
+                        HowMuchStep(shownForm, shown, actions, sim, scroll, onChangeSim = { changingSim = true }, onCategory = { choosingCategory = true })
                 }
             }
         }
@@ -412,14 +419,14 @@ private fun NextBar(form: PayForm, state: PayUiState, actions: PayActions) {
         state.loading -> Next("", enabled = false)
         form.kind == PayeeKind.BANK && addsYours(form, state) -> Next("Save account", enabled = BankAccounts.clean(form.digits) != null, go = actions.onSaveAccount)
         state.step == PayStep.WHO && PayRoute.of(state.kind).asksHowMuch && (state.missing == null || state.missing == Missing.AMOUNT) ->
-            Next("Next: how much", icon = AppIcons.ArrowForward, go = actions.onNext)
+            Next("Next: how much", icon = AppIcons.ArrowRight, go = actions.onNext)
         missing != null -> Next(missing, enabled = false)
         else -> Next(PayText.button(state, form.amountMinor), step = "pay", go = actions.onPay)
     }
     MainButton(
         next.text,
         next.go,
-        Modifier.background(MaterialTheme.colorScheme.background).imePadding().navigationBarsPadding()
+        Modifier.background(AppTheme.colors.page).imePadding().navigationBarsPadding()
             .padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 12.dp),
         next.enabled,
         next.icon,
@@ -433,11 +440,11 @@ internal fun addsYours(form: PayForm, state: PayUiState): Boolean =
 
 @Composable
 private fun SimDialog(sim: MomoSim, onChoose: (SimCard) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text(WHICH_SIM) },
         text = { SimsToPickFrom(sim, onChoose) },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { SmallButton("Close", onDismiss) },
     )
 }
 
@@ -450,7 +457,7 @@ internal fun SimsToPickFrom(sim: MomoSim, onChoose: (SimCard) -> Unit) = Column 
 
 @Composable
 private fun ForgetDialog(payee: KnownPayee, onForget: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text("Forget ${payee.name}?") },
         text = {
@@ -462,7 +469,7 @@ private fun ForgetDialog(payee: KnownPayee, onForget: () -> Unit, onDismiss: () 
                 },
             )
         },
-        confirmButton = { TextButton(onClick = onForget) { Text("Forget") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep") } },
+        confirmButton = { SmallButton("Forget", onForget, strong = true) },
+        dismissButton = { SmallButton("Keep", onDismiss) },
     )
 }

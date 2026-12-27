@@ -3,23 +3,14 @@ package app.myfinance.ui.plan
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -28,10 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.myfinance.data.Ledger
 import app.myfinance.insights.Hue
@@ -40,13 +29,24 @@ import app.myfinance.insights.PlannedPayments
 import app.myfinance.insights.PlannedStatus
 import app.myfinance.ui.Format
 import app.myfinance.ui.TxText
-import app.myfinance.ui.components.AppCard
+import app.myfinance.ui.components.AmountText
+import app.myfinance.ui.components.AppDialog
+import app.myfinance.ui.components.AppSwitch
+import app.myfinance.ui.components.AppTextField
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.NoticeCard
+import app.myfinance.ui.components.PageEdge
+import app.myfinance.ui.components.PagePart
+import app.myfinance.ui.components.RowName
+import app.myfinance.ui.components.ScreenPadding
+import app.myfinance.ui.components.SmallButton
+import app.myfinance.ui.components.StateLabel
 import app.myfinance.ui.components.ThousandsSeparators
+import app.myfinance.ui.components.WordsAndEnd
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.theme.Figures
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -55,20 +55,14 @@ fun paymentCaption(status: PlannedStatus): String =
     (if (status.payment.monthly) "Every month" else "Once") +
         (status.lastPaid?.let { " · paid on ${Format.dayMonth(it)}" } ?: "")
 
-/** Paid, part paid or still to pay: an icon and words, never colour alone. */
+/** Paid, part paid or still to pay. */
 @Composable
 fun PaymentStateLabel(status: PlannedStatus, modifier: Modifier = Modifier) {
     val colors = AppTheme.colors
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val (icon, text, tint) = when {
-        status.paid -> Triple(AppIcons.CheckCircle, "Paid", if (colors.dark) Color(0xFF6FD69A) else Color(0xFF0E7A44))
-        status.paidMinor > 0 -> Triple(AppIcons.Schedule, "${moneyText(status.leftMinor, "RWF")} to go", muted)
-        else -> Triple(AppIcons.Schedule, "To pay", muted)
-    }
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(text, style = MaterialTheme.typography.labelMedium, color = tint)
+    when {
+        status.paid -> StateLabel(AppIcons.CheckCircle, "Paid", colors.moneyIn, modifier)
+        status.paidMinor > 0 -> StateLabel(AppIcons.Clock, "${moneyText(status.leftMinor, "RWF")} to go", colors.muted, modifier)
+        else -> StateLabel(AppIcons.Clock, "To pay", colors.muted, modifier)
     }
 }
 
@@ -107,58 +101,49 @@ fun MaybePaidCard(maybe: MaybePaid, onAnswer: (MaybePaid, yes: Boolean) -> Unit,
         onAction = { onAnswer(maybe, true) },
         refusal = "No",
         onRefuse = { onAnswer(maybe, false) },
-        icon = AppIcons.Payments,
+        icon = AppIcons.Banknote,
         modifier = modifier,
     )
 }
 
 /** School fees, a loan: what the salary must pay before anything is spent. */
 @Composable
-fun PaymentsCard(payments: List<PlannedStatus>, onAdd: () -> Unit, onEdit: (PlannedPayment) -> Unit, modifier: Modifier = Modifier) {
-    AppCard(modifier.fillMaxWidth(), contentPadding = PaddingValues(top = 16.dp, bottom = 6.dp)) {
-        Column(Modifier.padding(horizontal = 20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Payments to make", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                if (payments.isNotEmpty()) Text(moneyText(payments.sumOf { it.dueMinor }, "RWF"), style = MaterialTheme.typography.titleSmall)
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                if (payments.isEmpty()) {
-                    "Money the salary must pay first, like school fees or a loan. The plan sets it aside and shares out the rest."
-                } else {
-                    "Set aside before spending. A payment of the same amount is linked by itself, and stays out of your budgets."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        payments.forEachIndexed { i, status ->
-            if (i > 0) HorizontalDivider(Modifier.padding(start = 74.dp, end = 20.dp), color = AppTheme.colors.grid)
+fun PaymentsPart(payments: List<PlannedStatus>, onAdd: () -> Unit, onEdit: (PlannedPayment) -> Unit, modifier: Modifier = Modifier) {
+    PagePart(
+        "Payments to make",
+        modifier,
+        subtitle = if (payments.isEmpty()) {
+            "Money the salary must pay first, like school fees or a loan. The plan sets it aside and shares out the rest."
+        } else {
+            "${moneyText(payments.sumOf { it.dueMinor }, "RWF")}, set aside before spending. A payment of the same amount is linked by itself, and stays out of your budgets."
+        },
+    ) {
+        payments.forEach { status ->
             Row(
                 Modifier.fillMaxWidth()
                     .clickable(onClickLabel = "Change ${status.payment.name}") { onEdit(status.payment) }
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = PageEdge, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HueAvatar(AppIcons.Payments, Hue.YELLOW, size = 40.dp)
+                HueAvatar(AppIcons.Banknote, Hue.YELLOW)
                 Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(status.payment.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(paymentCaption(status), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Spacer(Modifier.width(8.dp))
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(moneyText(status.dueMinor, "RWF"), style = MaterialTheme.typography.titleSmall)
-                    PaymentStateLabel(status)
+                WordsAndEnd(
+                    end = {
+                        AmountText(status.dueMinor, "RWF", style = Figures.row, showCurrency = false)
+                        PaymentStateLabel(status)
+                    },
+                ) {
+                    RowName(status.payment.name)
+                    Text(paymentCaption(status), style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.muted)
                 }
             }
         }
-        TextButton(onClick = onAdd, modifier = Modifier.padding(horizontal = 8.dp)) {
-            Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(if (payments.isEmpty()) "Add a payment" else "Add another")
-        }
+        SmallButton(
+            if (payments.isEmpty()) "Add a payment" else "Add another",
+            onAdd,
+            Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp),
+            icon = AppIcons.Plus,
+        )
     }
 }
 
@@ -190,20 +175,22 @@ fun PaymentDialog(
     onRemove: () -> Unit = {},
 ) {
     var draft by remember { mutableStateOf(PaymentDraft.of(initial)) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Add a payment to make" else "Change this payment") },
         text = { PaymentFields(draft, onChange = { draft = it }) },
         confirmButton = {
-            TextButton(
+            SmallButton(
+                if (initial == null) "Add" else "Save",
                 onClick = { draft.amountMinor?.let { onSave(draft.name.trim(), it, draft.monthly) } },
+                strong = true,
                 enabled = draft.ready,
-            ) { Text(if (initial == null) "Add" else "Save") }
+            )
         },
         dismissButton = {
-            Row {
-                if (initial != null) TextButton(onClick = onRemove) { Text("Remove") }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (initial != null) SmallButton("Remove", onRemove)
+                SmallButton("Cancel", onDismiss)
             }
         },
     )
@@ -213,16 +200,16 @@ fun PaymentDialog(
 @Composable
 fun PaymentFields(draft: PaymentDraft, onChange: (PaymentDraft) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(
+        AppTextField(
             value = draft.name,
             onValueChange = { onChange(draft.withName(it)) },
             label = { Text("What it's for") },
-            placeholder = { Text("School fees") },
+            hint = "School fees",
             singleLine = true,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        AppTextField(
             value = draft.amountText,
             onValueChange = { onChange(draft.withAmount(it)) },
             label = { Text("Amount") },
@@ -234,15 +221,15 @@ fun PaymentFields(draft: PaymentDraft, onChange: (PaymentDraft) -> Unit, modifie
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Every month", style = MaterialTheme.typography.bodyLarge)
+                Text("Every month", style = MaterialTheme.typography.titleMedium, color = AppTheme.colors.ink)
                 Text(
                     if (draft.monthly) "Set aside every month, like a loan paid back monthly." else "Once, like this term's school fees.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = AppTheme.colors.muted,
                 )
             }
             Spacer(Modifier.width(12.dp))
-            Switch(checked = draft.monthly, onCheckedChange = { onChange(draft.copy(monthly = it)) })
+            AppSwitch(draft.monthly, onCheckedChange = { onChange(draft.copy(monthly = it)) })
         }
     }
 }

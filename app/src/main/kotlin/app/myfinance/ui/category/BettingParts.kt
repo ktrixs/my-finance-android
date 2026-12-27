@@ -1,105 +1,90 @@
 package app.myfinance.ui.category
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.myfinance.insights.BettingTotal
 import app.myfinance.insights.Categories
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.AmountLine
-import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.FlowsCard
+import app.myfinance.ui.components.LeadMark
 import app.myfinance.ui.components.MONTH
 import app.myfinance.ui.components.MiniStat
+import app.myfinance.ui.components.PageLead
+import app.myfinance.ui.components.PagePart
 import app.myfinance.ui.components.RollingAmount
-import app.myfinance.ui.components.SectionHeader
+import app.myfinance.ui.components.RowLine
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.theme.AppTheme
 import java.time.format.TextStyle
 import java.util.Locale
 
 /** The top of Betting's page: the month, the last six and all of it, each with what went in and what came back. */
-internal fun LazyListScope.bettingCards(betting: BettingUi, state: CategoryUiState, card: Modifier) {
-    item("header") { MonthCard(betting, state, card) }
+internal fun LazyListScope.bettingParts(betting: BettingUi, state: CategoryUiState) {
+    item("month") { BettingMonth(betting, state) }
     if (betting.flows.count { it.incomeMinor > 0 || it.spentMinor > 0 } > 1) {
         item("flows") {
-            FlowsCard("Month by month", betting.flows, state.currency, card, inName = "Came back", outName = "Put in", netName = "Result")
+            FlowsCard("Month by month", betting.flows, state.currency, inName = "Came back", outName = "Put in", netName = "Result")
         }
     }
-    // With one month of it, the first card has said it all.
-    if (betting.ever != betting.month) item("ever") { EverCard(betting, state.currency, card) }
+    // With one month of it, the first part has said it all.
+    if (betting.ever != betting.month) item("ever") { BettingEver(betting, state.currency) }
 }
 
 @Composable
-private fun MonthCard(betting: BettingUi, state: CategoryUiState, modifier: Modifier) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+private fun BettingMonth(betting: BettingUi, state: CategoryUiState) {
+    val colors = AppTheme.colors
     val cost = betting.month.costMinor
     val ahead = cost < 0
-    val now = state.month == state.currentMonth
-    AppCard(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CategoryAvatar(Categories.BETTING, size = 48.dp)
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text(
-                    when {
-                        ahead -> "Ahead"
-                        cost > 0 -> "Cost you"
-                        else -> "Betting"
-                    } + if (now) " this month" else " in ${state.month.format(MONTH)}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = muted,
-                )
-                RollingAmount(
-                    if (ahead) -cost else cost,
-                    state.currency,
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = if (ahead) AppTheme.colors.moneyIn else Color.Unspecified,
-                    signed = ahead,
-                    currencyScale = 0.55f,
-                )
-            }
-        }
+    val result = when {
+        ahead -> "Ahead"
+        cost > 0 -> "Cost you"
+        else -> "Betting"
+    }
+    PageLead(
+        mark = { CategoryAvatar(Categories.BETTING, size = LeadMark) },
+        title = result + if (state.month == state.currentMonth) " this month" else " in ${state.month.format(MONTH)}",
+        figure = {
+            RollingAmount(
+                if (ahead) -cost else cost,
+                state.currency,
+                style = MaterialTheme.typography.displayLarge,
+                color = if (ahead) colors.moneyIn else colors.ink,
+                signed = ahead,
+            )
+        },
+    ) {
+        Text(monthWords(betting, state), style = MaterialTheme.typography.bodyLarge, color = colors.muted)
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MiniStat("You put in", betting.month.putInMinor, state.currency, Modifier.weight(1f))
             MiniStat("Came back", betting.month.cameBackMinor, state.currency, Modifier.weight(1f))
         }
-        Spacer(Modifier.height(14.dp))
-        Text(monthWords(betting, state), style = MaterialTheme.typography.bodyMedium, color = muted)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(12.dp))
         Text(
             "What comes back is taken off what you put in that month. In a month you are ahead, what is on top counts as income.",
-            style = MaterialTheme.typography.bodySmall,
-            color = muted,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.muted,
         )
     }
 }
 
 @Composable
-private fun EverCard(betting: BettingUi, currency: String, modifier: Modifier) {
+private fun BettingEver(betting: BettingUi, currency: String) {
     val ever = betting.ever
-    AppCard(modifier, contentPadding = PaddingValues(vertical = 14.dp)) {
-        SectionHeader("Since ${Format.date(betting.since)}", Modifier.padding(horizontal = 20.dp), subtitle = "All the betting the app knows of")
-        Spacer(Modifier.height(4.dp))
+    PagePart("Since ${Format.date(betting.since)}", subtitle = "All the betting the app knows of") {
         AmountLine("Put in, ${payments(ever)}", ever.putInMinor, currency)
         AmountLine("Came back, ${payouts(ever)}", ever.cameBackMinor, currency)
-        HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), color = AppTheme.colors.grid)
+        RowLine()
         AmountLine(if (ever.costMinor < 0) "Ahead" else "Cost you", ever.costMinor, currency, strong = true)
     }
 }

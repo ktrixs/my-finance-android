@@ -5,25 +5,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedSecureTextField
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,32 +38,55 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import app.myfinance.ingest.IngestSummary
 import app.myfinance.ingest.imap.GmailConnection
 import app.myfinance.sms.SmsFeature
+import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.SystemSettings
-import app.myfinance.ui.theme.moneyInColor
+import app.myfinance.ui.theme.AppTheme
 
-/** A titled block of settings or setup text. */
+/** A part of a page that is words, fields and buttons, with none that goes from one side of the screen to the other. */
 @Composable
-fun SectionCard(title: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    AppCard(modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            content()
-        }
+fun PageWords(title: String, modifier: Modifier = Modifier, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) = PagePart(title, modifier, subtitle) {
+    Column(Modifier.padding(horizontal = PageEdge), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+}
+
+/** Whether something works, and what there is to say about it. */
+@Composable
+fun StatusLine(ok: Boolean, text: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Icon(
+            if (ok) AppIcons.CheckCircle else AppIcons.WarningCircle,
+            contentDescription = null,
+            tint = if (ok) AppTheme.colors.moneyIn else AppTheme.colors.bad,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
     }
 }
 
+/** The same while it isn't known yet. */
 @Composable
-fun StatusLine(ok: Boolean, text: String) {
+fun BusyLine(text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            if (ok) Icons.Filled.CheckCircle else Icons.Filled.Warning,
-            contentDescription = null,
-            tint = if (ok) moneyInColor() else MaterialTheme.colorScheme.error,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.width(8.dp))
+        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.5.dp)
+        Spacer(Modifier.width(12.dp))
         Text(text, style = MaterialTheme.typography.bodyMedium)
     }
+}
+
+/** What Android lets the app read MoMo's messages from. */
+data class MomoAccess(val sms: Boolean, val notifications: Boolean)
+
+/** Looked at again whenever you come back, since both are turned on outside the app. */
+@Composable
+fun rememberMomoAccess(sms: SmsFeature): MomoAccess {
+    val context = LocalContext.current
+    fun look() = MomoAccess(
+        sms = sms.available && sms.permissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED },
+        notifications = SystemSettings.notificationAccessGranted(context),
+    )
+    var access by remember { mutableStateOf(look()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { access = look() }
+    return access
 }
 
 /**
@@ -77,33 +95,25 @@ fun StatusLine(ok: Boolean, text: String) {
  */
 @Composable
 fun MomoSections(sms: SmsFeature, importStatus: SmsImportStatus, onImport: () -> Unit) {
-    val context = LocalContext.current
-    fun smsAllowed() = sms.available &&
-        sms.permissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
-    var smsGranted by remember { mutableStateOf(smsAllowed()) }
-    var accessGranted by remember { mutableStateOf(SystemSettings.notificationAccessGranted(context)) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        smsGranted = smsAllowed()
-        accessGranted = SystemSettings.notificationAccessGranted(context)
-    }
-
+    val access = rememberMomoAccess(sms)
     if (sms.available) {
-        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { smsGranted = smsAllowed() }
+        // Android's question covers the app, so its answer is seen on coming back.
+        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
         SmsSection(
-            permissionGranted = smsGranted,
+            permissionGranted = access.sms,
             onRequestPermission = { launcher.launch(sms.permissions.toTypedArray()) },
             importStatus = importStatus,
             onImport = onImport,
         )
     }
-    if (!smsGranted || accessGranted) MomoAccessSection(accessGranted, otherWay = sms.available)
+    if (!access.sms || access.notifications) MomoAccessSection(access.notifications, otherWay = sms.available)
 }
 
 /** Notification access, which lets the app read MoMo's SMS as they arrive. */
 @Composable
 private fun MomoAccessSection(granted: Boolean, otherWay: Boolean) {
     val context = LocalContext.current
-    SectionCard(if (otherWay) "MoMo from notifications" else "MoMo alerts") {
+    PageWords(if (otherWay) "MoMo from notifications" else "MoMo alerts") {
         Text(
             (if (otherWay) "Without SMS reading, My Finance can read" else "My Finance reads") +
                 " MoMo's SMS from your messages app's notifications. It looks only at messages " +
@@ -112,12 +122,7 @@ private fun MomoAccessSection(granted: Boolean, otherWay: Boolean) {
         )
         if (granted || !otherWay) StatusLine(granted, if (granted) "Notification access is on" else "Notification access is off")
         if (!granted) {
-            val turnOn = { SystemSettings.openNotificationAccess(context) }
-            if (otherWay) {
-                OutlinedButton(onClick = turnOn) { Text("Turn on notification access") }
-            } else {
-                Button(onClick = turnOn) { Text("Turn on notification access") }
-            }
+            SmallButton("Turn on notification access", { SystemSettings.openNotificationAccess(context) }, strong = !otherWay)
             Text(
                 "If Android says this setting is restricted: open App info, tap the three dots at the top right, " +
                     "choose Allow restricted settings, then come back and try again. Android asks this for apps " +
@@ -125,7 +130,7 @@ private fun MomoAccessSection(granted: Boolean, otherWay: Boolean) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedButton(onClick = { SystemSettings.openAppInfo(context) }) { Text("Open App info") }
+            SmallButton("Open App info", { SystemSettings.openAppInfo(context) })
         }
     }
 }
@@ -156,7 +161,7 @@ private fun SmsSection(
     importStatus: SmsImportStatus,
     onImport: () -> Unit,
 ) {
-    SectionCard("MoMo SMS") {
+    PageWords("MoMo SMS") {
         Text(
             "My Finance reads MoMo's SMS as they arrive, and can read the ones already in your inbox. " +
                 "It looks only at messages from M-Money and MoKash; chats with people are skipped without being read or saved.",
@@ -164,22 +169,18 @@ private fun SmsSection(
         )
         StatusLine(permissionGranted, if (permissionGranted) "SMS reading is allowed" else "SMS reading is not allowed yet")
         if (!permissionGranted) {
-            Button(onClick = onRequestPermission) { Text("Allow SMS reading") }
+            SmallButton("Allow SMS reading", onRequestPermission, strong = true)
         } else {
             when (importStatus) {
-                SmsImportStatus.Idle -> Button(onClick = onImport) { Text("Import MoMo SMS from the inbox") }
-                SmsImportStatus.Running -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text("Reading your MoMo SMS…")
-                }
+                SmsImportStatus.Idle -> SmallButton("Import MoMo SMS from the inbox", onImport)
+                SmsImportStatus.Running -> BusyLine("Reading your MoMo SMS…")
                 is SmsImportStatus.Done -> {
                     StatusLine(true, importStatus.summary.describe())
-                    TextButton(onClick = onImport) { Text("Import again") }
+                    SmallButton("Import again", onImport)
                 }
                 is SmsImportStatus.Failed -> {
                     StatusLine(false, importStatus.message)
-                    TextButton(onClick = onImport) { Text("Try again") }
+                    SmallButton("Try again", onImport)
                 }
             }
         }
@@ -204,6 +205,7 @@ fun GmailSetupSection(
     onEmailChange: (String) -> Unit,
     status: GmailStatus,
     onConnect: (appPassword: String) -> Unit,
+    title: String = "I&M alerts from Gmail",
     extra: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -211,7 +213,7 @@ fun GmailSetupSection(
     val password = rememberTextFieldState()
     // Once Gmail accepts it, the password is kept encrypted by the app and cleared from the screen.
     LaunchedEffect(status) { if (status is GmailStatus.Connected) password.clearText() }
-    SectionCard("I&M alerts from Gmail") {
+    PageWords(title) {
         Text(
             "I&M emails an alert for every transaction. My Finance signs in to that Gmail with an app password, " +
                 "a separate 16-letter password you can delete at any time, and downloads only emails from " +
@@ -224,10 +226,8 @@ fun GmailSetupSection(
                 "3. Paste it below.",
             style = MaterialTheme.typography.bodyMedium,
         )
-        OutlinedButton(onClick = { SystemSettings.openUrl(context, GmailConnection.APP_PASSWORDS_URL) }) {
-            Text("Open Google app passwords")
-        }
-        OutlinedTextField(
+        SmallButton("Open Google app passwords", { SystemSettings.openUrl(context, GmailConnection.APP_PASSWORDS_URL) })
+        AppTextField(
             value = email,
             onValueChange = onEmailChange,
             label = { Text("Gmail address") },
@@ -235,7 +235,7 @@ fun GmailSetupSection(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedSecureTextField(
+        AppSecretField(
             state = password,
             label = { Text("App password") },
             textObfuscationMode = if (showPassword) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
@@ -247,19 +247,15 @@ fun GmailSetupSection(
         )
         when (status) {
             GmailStatus.Idle, is GmailStatus.Connected -> Unit
-            GmailStatus.Checking -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(12.dp))
-                Text("Signing in to Gmail…")
-            }
+            GmailStatus.Checking -> BusyLine("Signing in to Gmail…")
             is GmailStatus.Failed -> StatusLine(false, status.message)
         }
-        Button(
-            onClick = { onConnect(password.text.toString()) },
+        SmallButton(
+            "Check and connect",
+            { onConnect(password.text.toString()) },
+            strong = true,
             enabled = status != GmailStatus.Checking && email.isNotBlank() && password.text.isNotBlank(),
-        ) { Text("Check and connect") }
+        )
         extra()
     }
 }
-
-/** A highlighted notice at the top of the home screen. */

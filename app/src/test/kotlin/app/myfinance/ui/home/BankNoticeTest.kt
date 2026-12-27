@@ -6,7 +6,6 @@ import app.myfinance.parser.Wallet
 import app.myfinance.screenshots.SampleData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** What Home says about reading I&M's emails: when it can't be done, and while it is. */
@@ -47,20 +46,6 @@ class BankNoticeTest {
         assertEquals("$note · just checked" to note, said(GmailState.WATCHING))
         assertEquals("$note · no connection" to "$note · no connection", said(GmailState.OFFLINE))
         assertEquals(home, home.with(GmailState.OFF))
-    }
-
-    @Test
-    fun `the total says so as well while it may still change`() {
-        val home = home()
-        assertTrue(home.totalNote, home.totalNote.startsWith("MoMo + I&M"))
-        assertEquals(home.totalNote.substringBeforeLast(" · ") + " · checking…", home.with(GmailState.LOOKING).totalNote)
-        assertEquals(home.totalNote, home.with(GmailState.WATCHING).totalNote)
-
-        // Without I&M in it nothing is said.
-        val momo = HomeStateBuilder.build(
-            data.summaries.filter { it.wallet.type == Wallet.MOMO }, data.ledger, data.budgets, 0, data.today, zone = data.offset, bank = BankLink.NONE,
-        )
-        assertEquals(momo.totalNote, momo.with(GmailState.LOOKING).totalNote)
     }
 
     @Test

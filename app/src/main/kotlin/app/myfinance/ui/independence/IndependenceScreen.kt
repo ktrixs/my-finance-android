@@ -3,7 +3,7 @@ package app.myfinance.ui.independence
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,13 +18,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -36,26 +34,33 @@ import app.myfinance.data.IndependenceInputs
 import app.myfinance.data.IndependenceRepository
 import app.myfinance.data.Money
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.insights.Hue
 import app.myfinance.insights.Independence
 import app.myfinance.insights.IndependenceEstimate
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingColumn
-import app.myfinance.ui.components.DeltaChip
+import app.myfinance.ui.components.Key
 import app.myfinance.ui.components.LegendRow
 import app.myfinance.ui.components.LocalHideAmounts
 import app.myfinance.ui.components.NoticeCard
+import app.myfinance.ui.components.PageEdge
+import app.myfinance.ui.components.PagePart
 import app.myfinance.ui.components.PercentRuler
 import app.myfinance.ui.components.RankBar
 import app.myfinance.ui.components.SavingsPathChart
 import app.myfinance.ui.components.ScreenPadding
-import app.myfinance.ui.components.SectionHeader
+import app.myfinance.ui.components.SmallButton
+import app.myfinance.ui.components.WordsAndEnd
 import app.myfinance.ui.components.moneyText
+import app.myfinance.ui.components.rememberWidest
 import app.myfinance.ui.components.roughMoneyText
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.plan.unsortedWorthSorting
 import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.unbroken
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
@@ -124,22 +129,22 @@ fun IndependenceScreen(
 
 @Composable
 fun IndependenceContent(state: IndependenceUiState, actions: IndependenceActions = IndependenceActions()) {
+    val scroll = rememberScrollState()
     Scaffold(
-        topBar = { AppTopBar("Live off your savings", onBack = actions.onBack) },
+        topBar = { AppTopBar("Live off your savings", onBack = actions.onBack, over = scroll) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->
         ArrivingColumn(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
-                .padding(horizontal = ScreenPadding, vertical = 4.dp),
+            Modifier.fillMaxSize().padding(padding).verticalScroll(scroll).padding(vertical = 4.dp),
             ready = !state.loading,
         ) {
             val inputs = state.inputs
             val estimate = state.estimate
             if (inputs != null && estimate != null) {
-                YearsCard(state, inputs, estimate)
-                SlidersCard(state, inputs, estimate, actions)
-                SharesCard(state, estimate, actions.onShare)
-                NumbersCard(state, inputs, estimate, actions.onOpenSort)
+                YearsPart(state, inputs, estimate)
+                SlidersCard(state, inputs, estimate, actions, Modifier.padding(horizontal = ScreenPadding).padding(top = 12.dp))
+                SharesPart(state, estimate, actions.onShare)
+                NumbersPart(state, inputs, estimate, actions.onOpenSort)
             } else if (!state.loading) {
                 NoticeCard(
                     "What comes in each month?",
@@ -147,10 +152,12 @@ fun IndependenceContent(state: IndependenceUiState, actions: IndependenceActions
                         "Put your take-home pay in the plan, or wait for the alert when your salary arrives.",
                     "Make a plan",
                     actions.onOpenPlan,
-                    icon = AppIcons.Savings,
+                    Modifier.padding(horizontal = ScreenPadding),
+                    icon = AppIcons.PiggyBank,
+                    hue = Hue.AQUA,
                 )
             }
-            if (!state.loading) HowCard()
+            if (!state.loading) HowPart()
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -158,40 +165,34 @@ fun IndependenceContent(state: IndependenceUiState, actions: IndependenceActions
 
 /** The answer, and how the savings get there. */
 @Composable
-private fun YearsCard(state: IndependenceUiState, inputs: IndependenceInputs, estimate: IndependenceEstimate) {
+private fun YearsPart(state: IndependenceUiState, inputs: IndependenceInputs, estimate: IndependenceEstimate) {
     val colors = AppTheme.colors
     val hide = LocalHideAmounts.current
-    val money = { minor: Long -> if (hide) "•••" else Money.format(minor, CURRENCY) }
-    AppCard(Modifier.fillMaxWidth()) {
+    val money = { minor: Long -> if (hide) "•••" else Money.format(minor, CURRENCY).unbroken() }
+    Column(Modifier.fillMaxWidth().arrives().padding(horizontal = PageEdge)) {
         IndependenceText.notKeeping(inputs.basis)?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(14.dp))
+            Text(it, style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(16.dp))
         }
-        Text(
-            IndependenceText.label(estimate.percent, inputs.basis),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(IndependenceText.headline(estimate.years), style = MaterialTheme.typography.displaySmall)
-        Spacer(Modifier.height(4.dp))
+        Text(IndependenceText.label(estimate.percent, inputs.basis), style = MaterialTheme.typography.titleMedium)
+        Text(IndependenceText.headline(estimate.years), style = MaterialTheme.typography.displayMedium)
+        state.now?.let { now ->
+            val compared = if (state.atNow) state.more else estimate
+            val later = compared?.let { IndependenceText.yearsLater(it, now) } ?: 0
+            Text(
+                if (state.atNow) IndependenceText.savingMore(state.more, now) else IndependenceText.versusNow(estimate, now),
+                style = MaterialTheme.typography.titleMedium,
+                color = if (later < 0) colors.moneyIn else if (later > 0) colors.bad else colors.muted,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
         // Room for three lines whatever it says, so the sliders below don't move while you drag them.
         Text(
             IndependenceText.meaning(estimate, state.atNow, state.today, money),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = colors.muted,
             minLines = 3,
         )
-        state.now?.let { now ->
-            Spacer(Modifier.height(10.dp))
-            val compared = if (state.atNow) state.more else estimate
-            val later = compared?.let { IndependenceText.yearsLater(it, now) } ?: 0
-            DeltaChip(
-                // Only the direction counts here: down is fewer years, which is the good way.
-                percent = later.coerceIn(-1, 1) * 10,
-                text = if (state.atNow) IndependenceText.savingMore(state.more, now) else IndependenceText.versusNow(estimate, now),
-                upIsGood = false,
-            )
-        }
         if (estimate.path.size > 1) {
             Spacer(Modifier.height(16.dp))
             SavingsPathChart(
@@ -202,15 +203,23 @@ private fun YearsCard(state: IndependenceUiState, inputs: IndependenceInputs, es
                 yearIn = { IndependenceText.yearIn(state.today, it) },
             )
             Spacer(Modifier.height(10.dp))
-            LegendRow(listOfNotNull(colors.chart to "Your savings", (colors.chartMuted to "What you put in").takeIf { estimate.growthPercent > 0 }))
+            LegendRow(
+                listOfNotNull(Key(colors.ink, "Your savings"), Key(colors.faint, "What you put in", dots = true).takeIf { estimate.growthPercent > 0 }),
+            )
         }
     }
 }
 
 @Composable
-private fun SlidersCard(state: IndependenceUiState, inputs: IndependenceInputs, estimate: IndependenceEstimate, actions: IndependenceActions) {
+private fun SlidersCard(
+    state: IndependenceUiState,
+    inputs: IndependenceInputs,
+    estimate: IndependenceEstimate,
+    actions: IndependenceActions,
+    modifier: Modifier = Modifier,
+) {
     val basis = inputs.basis
-    AppCard(Modifier.fillMaxWidth()) {
+    AppCard(modifier.fillMaxWidth()) {
         SliderTitle("You save", "${estimate.percent}%")
         Spacer(Modifier.height(10.dp))
         PercentRuler(estimate.percent, actions.onShare, 1..basis.maxPercent, "Share of what comes in that you save", labelEvery = 5)
@@ -235,9 +244,8 @@ private fun SlidersCard(state: IndependenceUiState, inputs: IndependenceInputs, 
         }
         val kept = basis.keptPercent
         if (kept != null && !state.atNow) {
-            TextButton(onClick = { actions.onShare(null) }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                Text("Back to the $kept% you keep now")
-            }
+            Spacer(Modifier.height(6.dp))
+            SmallButton("Back to the $kept% you keep now", { actions.onShare(null) })
         }
         if (state.paymentsInTheWay) {
             Spacer(Modifier.height(8.dp))
@@ -248,7 +256,7 @@ private fun SlidersCard(state: IndependenceUiState, inputs: IndependenceInputs, 
             )
         }
         Spacer(Modifier.height(12.dp))
-        HorizontalDivider(color = AppTheme.colors.grid)
+        HorizontalDivider(color = AppTheme.colors.line)
         Spacer(Modifier.height(16.dp))
         SliderTitle("They grow by", "${estimate.growthPercent}% a year")
         Spacer(Modifier.height(10.dp))
@@ -275,70 +283,56 @@ private fun SlidersCard(state: IndependenceUiState, inputs: IndependenceInputs, 
 private fun SliderTitle(title: String, value: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        Text(value, style = MaterialTheme.typography.titleMedium)
+        Text(value, style = MaterialTheme.typography.headlineSmall)
     }
 }
 
 /** How long other shares take: a shorter bar is sooner. */
 @Composable
-private fun SharesCard(state: IndependenceUiState, estimate: IndependenceEstimate, onShare: (Int?) -> Unit) {
+private fun SharesPart(state: IndependenceUiState, estimate: IndependenceEstimate, onShare: (Int?) -> Unit) {
     if (state.shares.isEmpty()) return
     val colors = AppTheme.colors
-    AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 16.dp)) {
-        SectionHeader(
-            "If you saved",
-            Modifier.padding(horizontal = 20.dp),
-            subtitle = "At ${estimate.growthPercent}% growth. Tap one to see it above",
-        )
-        Spacer(Modifier.height(6.dp))
+    PagePart("If you saved", subtitle = "At ${estimate.growthPercent}% growth. Tap one to see it above") {
         val cap = Independence.MAX_YEARS.toDouble()
         val longest = state.shares.maxOf { (it.years ?: cap).coerceAtMost(cap) }.coerceAtLeast(1.0)
+        // The bars start and end under each other, whatever is written beside them.
+        val names = maxOf(76.dp, rememberWidest(state.shares.map(::shareName), MaterialTheme.typography.titleSmall) + 10.dp)
+        val times = maxOf(92.dp, rememberWidest(state.shares.map { IndependenceText.short(it.years) }, MaterialTheme.typography.titleSmall) + 10.dp)
         state.shares.forEach { share ->
             val chosen = share.percent == estimate.percent
-            val weight = if (chosen) FontWeight.SemiBold else FontWeight.Normal
+            val style = if (chosen) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium
             Row(
                 Modifier.fillMaxWidth()
                     .clickable(onClickLabel = "Show ${share.percent}%") { onShare(share.percent) }
-                    .padding(horizontal = 20.dp, vertical = 11.dp),
+                    .padding(horizontal = PageEdge, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    "${share.percent}%" + if (share.isNow) " now" else "",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = weight,
-                    modifier = Modifier.width(72.dp),
-                )
+                Text(shareName(share), style = style, modifier = Modifier.width(names))
                 RankBar(
                     ((share.years ?: cap).coerceAtMost(cap) / longest).toFloat(),
                     Modifier.weight(1f),
-                    color = if (chosen) colors.chart else colors.chartMuted,
-                    height = 8.dp,
+                    color = if (chosen) colors.ink else colors.chartMuted,
+                    height = 10.dp,
                 )
-                Text(
-                    IndependenceText.short(share.years),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = weight,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.width(88.dp),
-                )
+                Text(IndependenceText.short(share.years), style = style, textAlign = TextAlign.End, modifier = Modifier.width(times))
             }
         }
     }
 }
 
+private fun shareName(share: ShareYears) = "${share.percent}%" + if (share.isNow) " now" else ""
+
 /** Your real numbers, and what they can't know. */
 @Composable
-private fun NumbersCard(state: IndependenceUiState, inputs: IndependenceInputs, estimate: IndependenceEstimate, onOpenSort: () -> Unit) {
+private fun NumbersPart(state: IndependenceUiState, inputs: IndependenceInputs, estimate: IndependenceEstimate, onOpenSort: () -> Unit) {
     val basis = inputs.basis
     val usual = basis.usual
     val hide = LocalHideAmounts.current
-    val money = { minor: Long -> if (hide) "•••" else Money.format(minor, CURRENCY) }
-    AppCard(Modifier.fillMaxWidth()) {
-        SectionHeader(
-            "Your numbers",
-            subtitle = if (usual != null) "A usual month, from ${IndependenceText.months(usual.months)}" else "From your plan, until there is a full month to go on",
-        )
-        Spacer(Modifier.height(10.dp))
+    val money = { minor: Long -> if (hide) "•••" else Money.format(minor, CURRENCY).unbroken() }
+    PartOnPage(
+        "Your numbers",
+        subtitle = if (usual != null) "A usual month, from ${IndependenceText.months(usual.months)}" else "From your plan, until there is a full month to go on",
+    ) {
         val comesIn = Money.rough(basis.incomeMinor, CURRENCY)
         NumberLine("Comes in", comesIn, note = if (basis.incomeFromPlan && usual != null) "The salary in your plan: your alerts show less" else null)
         if (usual != null) {
@@ -357,10 +351,10 @@ private fun NumbersCard(state: IndependenceUiState, inputs: IndependenceInputs, 
                 strong = true,
             )
         }
-        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = AppTheme.colors.grid)
+        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = AppTheme.colors.line)
         NumberLine("You have now", basis.haveMinor, note = "Everything in your total on Home")
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
+            WordsAndEnd(end = { Text(if (hide) "•••" else Money.about(estimate.goalMinor, CURRENCY), style = MaterialTheme.typography.titleSmall) }) {
                 Text("The goal", style = MaterialTheme.typography.bodyMedium)
                 Text(
                     "25 years of ${roughMoneyText(estimate.livingMinor, CURRENCY)} a month",
@@ -368,11 +362,9 @@ private fun NumbersCard(state: IndependenceUiState, inputs: IndependenceInputs, 
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.width(12.dp))
-            Text(if (hide) "•••" else Money.about(estimate.goalMinor, CURRENCY), style = MaterialTheme.typography.titleSmall)
         }
         Spacer(Modifier.height(6.dp))
-        RankBar((estimate.haveMinor.toDouble() / estimate.goalMinor.coerceAtLeast(1)).toFloat(), height = 8.dp, track = true)
+        RankBar((estimate.haveMinor.toDouble() / estimate.goalMinor.coerceAtLeast(1)).toFloat(), height = 12.dp, track = true)
         Spacer(Modifier.height(6.dp))
         Text(
             "You have ${IndependenceText.progress(estimate.haveMinor, estimate.goalMinor)} of it",
@@ -391,7 +383,8 @@ private fun NumbersCard(state: IndependenceUiState, inputs: IndependenceInputs, 
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            TextButton(onClick = onOpenSort, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Sort spending") }
+            Spacer(Modifier.height(6.dp))
+            SmallButton("Sort spending", onOpenSort)
         }
     }
 }
@@ -399,21 +392,17 @@ private fun NumbersCard(state: IndependenceUiState, inputs: IndependenceInputs, 
 @Composable
 private fun NumberLine(label: String, minor: Long, note: String? = null, strong: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-        Column(Modifier.weight(1f)) {
+        WordsAndEnd(end = { AmountText(minor, CURRENCY, style = MaterialTheme.typography.titleSmall, tabular = true, currencyScale = 0.72f) }) {
             Text(label, style = if (strong) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium)
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Spacer(Modifier.width(12.dp))
-        AmountText(minor, CURRENCY, style = MaterialTheme.typography.titleSmall, tabular = true, currencyScale = 0.72f)
     }
 }
 
 /** Where the numbers come from, and how far to trust them. */
 @Composable
-private fun HowCard() {
-    AppCard(Modifier.fillMaxWidth()) {
-        SectionHeader("How it works")
-        Spacer(Modifier.height(8.dp))
+private fun HowPart() {
+    PartOnPage("How it works") {
         val style = MaterialTheme.typography.bodyMedium
         val color = MaterialTheme.colorScheme.onSurfaceVariant
         Text(
@@ -425,11 +414,10 @@ private fun HowCard() {
         Spacer(Modifier.height(12.dp))
         Text(
             "n = ln(1 + r(1 − s) ÷ (4% × s)) ÷ ln(1 + r)",
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleSmall,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 12.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                .background(AppTheme.colors.box).padding(horizontal = 12.dp, vertical = 14.dp),
         )
         Spacer(Modifier.height(12.dp))
         Text(
@@ -446,3 +434,8 @@ private fun HowCard() {
         )
     }
 }
+
+/** A part of the page that is all words and figures, with none that goes from side to side. */
+@Composable
+private fun PartOnPage(title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) =
+    PagePart(title, subtitle = subtitle) { Column(Modifier.padding(horizontal = PageEdge), content = content) }

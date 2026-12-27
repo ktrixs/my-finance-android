@@ -49,7 +49,7 @@ class BillNumber internal constructor(
 /** The bills that MTN's menus take, in the order they are offered. */
 object Bills {
     private val airtime = Bill(
-        PayeeKind.LINE, "Airtime", AppIcons.Smartphone, Hue.AQUA,
+        PayeeKind.LINE, "Airtime", AppIcons.Phone, Hue.AQUA,
         menu = "Airtime and bundles" to "airtime",
         asks = "whose line it is for, how much and your PIN",
         shows = "the number and the amount",
@@ -62,14 +62,14 @@ object Bills {
         button = "See MTN's bundles",
     )
     private val electricity = Bill(
-        PayeeKind.METER, "Electricity", AppIcons.Bolt, Hue.YELLOW,
+        PayeeKind.METER, "Electricity", AppIcons.Lightning, Hue.YELLOW,
         menu = "Pay bills" to "electricity",
         asks = "the meter number, how much and your PIN",
         shows = "the meter, its owner's name and the amount",
         number = BillNumber("Meter number", "the meter number", "Mostly 11 digits, on the meter or a receipt.", "Your meters", "Add another meter"),
     )
     private val water = Bill(
-        PayeeKind.WATER, "Water", AppIcons.WaterDrop, Hue.BLUE,
+        PayeeKind.WATER, "Water", AppIcons.Drop, Hue.BLUE,
         menu = "Pay bills" to "water",
         asks = "your customer number and your PIN",
         shows = "whose water it is and what there is to pay",
@@ -77,7 +77,7 @@ object Bills {
         number = BillNumber("Customer number", "your customer number", "It's on your WASAC bill.", "Your water", "Add another customer number"),
     )
     private val tv = Bill(
-        PayeeKind.TV, "TV", AppIcons.Tv, Hue.VIOLET,
+        PayeeKind.TV, "TV", AppIcons.Television, Hue.VIOLET,
         menu = "Pay bills" to "TV",
         asks = "your TV company, your card number, how much and your PIN",
         shows = "the name on the card and the amount",
@@ -93,7 +93,7 @@ object Bills {
         number = BillNumber("Router number", "your router number", "It's on the router and on receipts.", "Your CanalBox", "Add another router"),
     )
     private val irembo = Bill(
-        PayeeKind.IREMBO, "Irembo", AppIcons.AccountBalance, Hue.GREEN,
+        PayeeKind.IREMBO, "Irembo", AppIcons.Bank, Hue.GREEN,
         menu = "Pay bills" to "Irembo",
         asks = "the bill number and your PIN",
         shows = "what the bill is for and how much it is",
@@ -101,7 +101,7 @@ object Bills {
         number = BillNumber("Bill number", "the bill number", "Irembo sends it when you ask for a service. It mostly starts with 88."),
     )
     private val taxes = Bill(
-        PayeeKind.TAXES, "Taxes", AppIcons.ReceiptLong, Hue.GRAY,
+        PayeeKind.TAXES, "Taxes", AppIcons.Receipt, Hue.GRAY,
         menu = "Pay bills" to "RRA",
         asks = "the reference number and your PIN",
         shows = "the declaration and how much it is",

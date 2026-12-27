@@ -3,7 +3,6 @@ package app.myfinance.ui.home
 import app.myfinance.data.BinanceState
 import app.myfinance.data.Ledger
 import app.myfinance.data.Money
-import app.myfinance.data.MoneyShare
 import app.myfinance.data.MoneyTotal
 import app.myfinance.data.WalletSummary
 import app.myfinance.data.settings.AppSettings
@@ -43,10 +42,10 @@ import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** What tapping a card on Home does. */
-enum class CardAction { NONE, CONNECT_BANK, OPEN_BINANCE }
+/** What tapping an account on Home opens: its own page, or what it needs first, or the page Binance has. */
+enum class CardAction { OPEN_ACCOUNT, CONNECT_BANK, OPEN_BINANCE }
 
-/** One account's card on Home. */
+/** One account's note on Home. */
 data class WalletCardUi(
     val id: Long,
     val type: Wallet,
@@ -57,22 +56,25 @@ data class WalletCardUi(
     val note: String,
     /** Words shown instead of an amount ("Nothing owed"). */
     val headline: String? = null,
-    val action: CardAction = CardAction.NONE,
+    val action: CardAction = CardAction.OPEN_ACCOUNT,
     /** For a wallet in another currency (Binance's USDT): what it is worth in RWF; null without a rate. */
     val rwfMinor: Long? = null,
     /** Its share of the total, in percent; null when it isn't in the total. */
     val sharePercent: Int? = null,
     /** How fresh the figure is, where the [note] says more than that ("Synced today 14:02"). */
     val freshness: String? = null,
-)
+) {
+    /** The [note] where there is room for a few words only. */
+    val brief: String get() = if (rwfMinor != null) note.substringBefore(" · ") else note
+}
 
-/** One account in the deck on Home, with what shows under its card. */
+/** One account with what its own page shows. */
 data class AccountUi(
     val card: WalletCardUi,
     /** What it held at the end of each of the last 30 days, in its own currency. */
     val trend: List<Long?> = emptyList(),
     val recent: List<TxItem> = emptyList(),
-    /** MoMo's overdraft, which is a line on MoMo's card. Null until it has been used. */
+    /** MoMo's overdraft, which is a line on MoMo's note. Null until it has been used. */
     val overdraft: WalletCardUi? = null,
 )
 
@@ -165,15 +167,12 @@ data class HomeUiState(
      * less what the overdraft owes. Null before any account has a balance.
      */
     val totalMinor: Long? = null,
-    val totalNote: String = "",
-    /** The same while the app looks for new alerts from I&M, whose balance is part of the total. */
-    val totalNoteChecking: String = totalNote,
-    /** The accounts in the total, for the bar that shows each one's share. */
-    val shares: List<MoneyShare> = emptyList(),
+    /** What the total takes off or leaves out, where it isn't simply what the accounts under it add up to. */
+    val totalNote: String? = null,
     /** The total in RWF at the end of each of the last 30 days. */
     val trend: List<Long?> = emptyList(),
     val wallets: List<WalletCardUi> = emptyList(),
-    /** The accounts that have a card of their own, in the order of the deck. */
+    /** The accounts that have a note of their own, from the top of the stack down. */
     val accounts: List<AccountUi> = emptyList(),
     val bankNotice: BankNotice? = null,
     val loans: LoansCardUi? = null,
@@ -212,8 +211,7 @@ data class HomeUiState(
         }
         val said = { card: WalletCardUi -> if (card.type == Wallet.IM_BANK && card.amountMinor != null) card.copy(note = "${card.note} · $doing") else card }
         return copy(
-            totalNote = if (gmail == GmailState.LOOKING) totalNoteChecking else totalNote,
-            // The list has less room than a card, so it goes back to what it says otherwise once all is well.
+            // Home has less room than the account's own page, so it goes back to what it says otherwise once all is well.
             wallets = if (gmail == GmailState.WATCHING) wallets else wallets.map(said),
             accounts = accounts.map { it.copy(card = said(it.card)) },
             // What went wrong the last time may be over in a moment.
@@ -225,9 +223,9 @@ data class HomeUiState(
 object HomeStateBuilder {
     private const val CURRENCY = "RWF"
 
-    /** How many of the latest transactions Home lists: of all accounts among the rest of the page, and of one, which has it to itself. */
+    /** How many of the latest transactions there are of all accounts, among the rest of Home, and of one on its own page. */
     private const val RECENT = 5
-    private const val RECENT_OF_ONE = 7
+    private const val RECENT_OF_ONE = 10
 
     fun build(
         summaries: List<WalletSummary>,
@@ -248,22 +246,17 @@ object HomeStateBuilder {
         val loansCard = LoansCardUi(loans.owedToYou(CURRENCY), loans.youOwe(CURRENCY), loans.open.count { it.currency == CURRENCY })
             .takeIf { it.people > 0 }
 
-        val counted = MoneyTotal.stated(summaries)
         val binanceShown = binance != null && summaries.any { it.wallet.type == Wallet.BINANCE }
         val total = MoneyTotal.of(summaries, overdraft, binance)
         val shares = total.shares
         val owed = total.owedMinor
-        val latest = counted.mapNotNull { it.balanceAt }.maxOrNull()
         val bankMissing = summaries.any { it.wallet.type == Wallet.IM_BANK && it.balanceMinor == null }
         val binanceNeedsRate = binanceShown && binance.rate == null && binance.balance.usdtMinor != 0L
         val missing = listOfNotNull("I&M not in yet".takeIf { bankMissing }, "Binance needs a rate".takeIf { binanceNeedsRate })
-        val totalOf = shares.joinToString(" + ") { shortName(it.type) } + (if (owed > 0) " − overdraft" else "")
         val totalNote = when {
             shares.isEmpty() -> "Shows once a MoMo SMS or bank alert states a balance"
-            missing.isNotEmpty() -> totalOf + " · " + missing.joinToString(" · ")
-            else -> totalOf + latest?.let { " · " + asOf(it, today, zone) }.orEmpty()
+            else -> (listOfNotNull("Less ${money(owed)} of overdraft".takeIf { owed > 0 }) + missing).joinToString(" · ").ifEmpty { null }
         }
-        val withBank = missing.isEmpty() && shares.any { it.type == Wallet.IM_BANK }
         val percents = shares.map { it.type }.zip(wholePercents(shares.map { it.rwfMinor })).toMap()
         val wallets = summaries.map { summary ->
             val card = card(summary, overdraft, bank, imAlerts, binance, today, zone)
@@ -290,8 +283,6 @@ object HomeStateBuilder {
             today = today,
             totalMinor = total.totalMinor,
             totalNote = totalNote,
-            totalNoteChecking = if (withBank) "$totalOf · checking…" else totalNote,
-            shares = shares,
             trend = trend(ledger, binance?.takeIf { binanceShown }, today),
             wallets = wallets,
             accounts = accounts(wallets, ledger, binance, today),
@@ -409,14 +400,6 @@ object HomeStateBuilder {
     }
 
     private fun money(minor: Long): String = Money.format(minor, CURRENCY)
-
-    private fun shortName(type: Wallet) = when (type) {
-        Wallet.MOMO -> "MoMo"
-        Wallet.IM_BANK -> "I&M"
-        Wallet.MOMO_ADVANCE -> "Overdraft"
-        Wallet.MOKASH -> "MoKash"
-        Wallet.BINANCE -> "Binance"
-    }
 
     /** "today 14:20", "yesterday 09:05" or "19 Dec". */
     private fun asOf(epochMs: Long, today: LocalDate, zone: ZoneId): String =

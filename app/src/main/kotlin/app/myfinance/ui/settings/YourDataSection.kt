@@ -7,28 +7,19 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -44,9 +35,19 @@ import app.myfinance.data.backup.NotABackupException
 import app.myfinance.data.backup.WrongPasswordException
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ui.Format
-import app.myfinance.ui.components.SectionCard
+import app.myfinance.ui.components.AppDialog
+import app.myfinance.ui.components.AppSecretField
+import app.myfinance.ui.components.BusyLine
+import app.myfinance.ui.components.PageWords
+import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.StatusLine
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.text.NumberFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -54,12 +55,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.text.NumberFormat
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.util.Locale
-import javax.inject.Inject
 
 /** What a backup, restore or export is doing, for the Your data card. */
 sealed interface DataStatus {
@@ -247,7 +242,7 @@ fun YourDataSection(viewModel: DataViewModel = hiltViewModel()) {
     val saveCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv"), viewModel::exportTo)
     val working = status is DataStatus.Working
 
-    YourDataCard(
+    YourDataPart(
         lastBackupMs = lastBackupMs,
         status = status,
         onBackUp = { askingBackupPassword = true },
@@ -279,9 +274,9 @@ private fun <I> ActivityResultLauncher<I>.launchOr(missing: () -> Unit, input: I
     missing()
 }
 
-/** The card itself, without the file pickers, so screenshots can show it. */
+/** The part itself, without the file pickers, so screenshots can show it. */
 @Composable
-fun YourDataCard(
+fun YourDataPart(
     lastBackupMs: Long?,
     status: DataStatus,
     onBackUp: () -> Unit,
@@ -289,7 +284,7 @@ fun YourDataCard(
     onExport: () -> Unit,
     enabled: Boolean = true,
 ) {
-    SectionCard("Your data") {
+    PageWords("Your data") {
         Text(
             "Everything the app knows is only on this phone. A backup keeps a copy, locked with your password, " +
                 "that you can restore on a new phone or after reinstalling. Save it to Google Drive or your computer.",
@@ -302,23 +297,19 @@ fun YourDataCard(
         } else {
             StatusLine(false, "No backup yet.")
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onBackUp, enabled = enabled) { Text("Back up") }
-            OutlinedButton(onClick = onRestore, enabled = enabled) { Text("Restore") }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmallButton("Back up", onBackUp, strong = true, enabled = enabled)
+            SmallButton("Restore", onRestore, enabled = enabled)
+            SmallButton("Export to a spreadsheet", onExport, enabled = enabled)
         }
-        OutlinedButton(onClick = onExport, enabled = enabled) { Text("Export to a spreadsheet") }
         Text(
-            "A CSV file of every transaction for Excel or Google Sheets. It isn't locked: anyone with the file can read it.",
+            "The spreadsheet is a CSV file of every transaction, for Excel or Google Sheets. It isn't locked: anyone with the file can read it.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         when (status) {
             DataStatus.Idle -> Unit
-            is DataStatus.Working -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(status.text, style = MaterialTheme.typography.bodyMedium)
-            }
+            is DataStatus.Working -> BusyLine(status.text)
             is DataStatus.Done -> StatusLine(true, status.text)
             is DataStatus.Failed -> StatusLine(false, status.text)
         }
@@ -332,7 +323,7 @@ fun BackupPasswordDialog(onDismiss: () -> Unit, onChosen: (CharArray) -> Unit) {
     val password = rememberTextFieldState()
     val again = rememberTextFieldState()
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text("Lock your backup") },
         text = {
@@ -348,23 +339,23 @@ fun BackupPasswordDialog(onDismiss: () -> Unit, onChosen: (CharArray) -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            SmallButton("Choose where to save", onClick = {
                 error = when {
                     password.text.length < BackupCipher.MIN_PASSWORD -> "Use at least ${BackupCipher.MIN_PASSWORD} characters."
                     password.text.toString() != again.text.toString() -> "The two passwords are different."
                     else -> null
                 }
                 if (error == null) onChosen(password.chars())
-            }) { Text("Choose where to save") }
+            }, strong = true)
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { SmallButton("Cancel", onDismiss) },
     )
 }
 
 @Composable
 private fun RestorePasswordDialog(step: RestoreStep.Password, onOpen: (CharArray) -> Unit, onDismiss: () -> Unit) {
     val password = rememberTextFieldState()
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text("Open your backup") },
         text = {
@@ -378,11 +369,9 @@ private fun RestorePasswordDialog(step: RestoreStep.Password, onOpen: (CharArray
             }
         },
         confirmButton = {
-            TextButton(onClick = { onOpen(password.chars()) }, enabled = !step.checking && password.text.isNotEmpty()) {
-                Text(if (step.checking) "Opening…" else "Open")
-            }
+            SmallButton(if (step.checking) "Opening…" else "Open", onClick = { onOpen(password.chars()) }, enabled = !step.checking && password.text.isNotEmpty(), strong = true)
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { SmallButton("Cancel", onDismiss) },
     )
 }
 
@@ -396,7 +385,7 @@ fun RestoreConfirmDialog(preview: BackupPreview, onRestore: () -> Unit, onDismis
         count(preview.budgets, "budget"),
         if (preview.settlements > 0) count(preview.settlements, "loan") + " marked paid back" else null,
     )
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text("Restore this backup?") },
         text = {
@@ -415,8 +404,8 @@ fun RestoreConfirmDialog(preview: BackupPreview, onRestore: () -> Unit, onDismis
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onRestore) { Text("Restore") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { SmallButton("Restore", onRestore, strong = true) },
+        dismissButton = { SmallButton("Cancel", onDismiss) },
     )
 }
 
@@ -428,7 +417,7 @@ private fun joinAnd(parts: List<String>): String = when (parts.size) {
 
 @Composable
 private fun PasswordField(state: TextFieldState, label: String, error: String? = null) {
-    OutlinedSecureTextField(
+    AppSecretField(
         state = state,
         label = { Text(label) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),

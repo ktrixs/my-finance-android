@@ -241,7 +241,7 @@ fun AnimatedContentScope.OpeningScreen(id: String, openings: Openings, content: 
             .graphicsLayer { if (openings.top == id) openFrom(origin, open) else stepBack(1f - open) }
             .drawWithContent {
                 val moving = openings.top == id && open < 1f
-                if (moving) drawRect(lerp(colors.card, page, open))
+                if (moving) drawRect(lerp(colors.box, page, open))
                 drawContent()
                 if (moving) origin?.picture?.run { show(alpha = Opening.pictureAt(open)) }
                 if (moving && colors.dark) edge(origin, open)

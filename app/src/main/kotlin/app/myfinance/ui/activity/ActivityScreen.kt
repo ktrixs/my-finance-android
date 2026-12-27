@@ -7,26 +7,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -37,21 +31,25 @@ import app.myfinance.data.LedgerRepository
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.LocalBarRoom
 import app.myfinance.ui.Tab
+import app.myfinance.ui.components.AppTextField
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.ChoicePill
+import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.Company
 import app.myfinance.ui.components.EmptyState
+import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.components.transactionDays
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.collectWhenSeen
-import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.rememberTabListState
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.LocalDate
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,8 +61,6 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
-import java.time.LocalDate
-import javax.inject.Inject
 
 @OptIn(FlowPreview::class)
 @HiltViewModel
@@ -141,51 +137,34 @@ fun ActivityContent(
         if (chosen != listed && list.firstVisibleItemIndex >= FILTERS) list.scrollToItem(0)
         listed = chosen
     }
-    // The button is wide at the top and on the way back up, and makes room while you read down the list.
-    val wide by remember { derivedStateOf { list.firstVisibleItemIndex == 0 || list.lastScrolledBackward } }
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        topBar = { AppTopBar("Activity", scrollBehavior = scroll) },
-        floatingActionButton = {
-            if (state.binanceShown) {
-                ExtendedFloatingActionButton(
-                    onClick = onAddBinance,
-                    icon = { Icon(AppIcons.CurrencyExchange, contentDescription = null) },
-                    text = { Text("Binance") },
-                    expanded = wide,
-                    modifier = Modifier.padding(bottom = LocalBarRoom.current).opensNext(28.dp),
-                    shape = CircleShape,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                )
-            }
+        topBar = {
+            AppTopBar("Activity", scrollBehavior = scroll, actions = {
+                if (state.binanceShown) CircleIconButton(AppIcons.Plus, "Add a Binance entry", onAddBinance)
+            })
         },
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = AppTheme.colors.page,
     ) { padding ->
         ArrivingList(
             ready = !state.loading,
             list = list,
-            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + LocalBarRoom.current + 96.dp),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + LocalBarRoom.current + 24.dp),
             gap = 0.dp,
         ) {
             item("search") {
-                OutlinedTextField(
+                AppTextField(
                     value = query,
                     onValueChange = onQuery,
-                    placeholder = { Text("Search payees, notes, amounts", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    hint = "Search payees, notes, amounts",
                     leadingIcon = { Icon(AppIcons.Search, contentDescription = null) },
                     // Only when there is something to clear: an empty place for it would cut the hint short.
                     trailingIcon = if (query.isEmpty()) null else ({
                         IconButton(onClick = { onQuery("") }) { Icon(AppIcons.Close, contentDescription = "Clear search") }
                     }),
                     singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedContainerColor = AppTheme.colors.card,
-                        focusedContainerColor = AppTheme.colors.card,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 4.dp),
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding).padding(top = 6.dp, bottom = 4.dp),
                 )
             }
             item("flow") {
@@ -216,8 +195,8 @@ fun ActivityContent(
                     Text(
                         parts.joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = ScreenPadding + 4.dp, vertical = 4.dp),
+                        color = AppTheme.colors.muted,
+                        modifier = Modifier.padding(horizontal = PageEdge).padding(top = 10.dp),
                     )
                 }
             }
@@ -226,7 +205,7 @@ fun ActivityContent(
                     if (state.searching) {
                         EmptyState(AppIcons.Search, "No matches", "Try another word, or clear the filters.")
                     } else {
-                        EmptyState(AppIcons.ReceiptLong, "Nothing here yet", "Your MoMo SMS and bank alerts show up here as they arrive.")
+                        EmptyState(AppIcons.Receipt, "Nothing here yet", "Your MoMo SMS and bank alerts show up here as they arrive.")
                     }
                 }
             }

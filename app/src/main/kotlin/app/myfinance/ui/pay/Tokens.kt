@@ -1,6 +1,8 @@
 package app.myfinance.ui.pay
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -8,12 +10,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,20 +28,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.myfinance.data.db.TransactionEntity
-import app.myfinance.insights.Hue
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.PowerToken
 import app.myfinance.pay.SavedPayee
-import app.myfinance.ui.components.AppCard
-import app.myfinance.ui.components.HueAvatar
+import app.myfinance.ui.components.NOTE_EDGE
+import app.myfinance.ui.components.NoteButton
+import app.myfinance.ui.components.Pattern
+import app.myfinance.ui.components.PrintedNote
+import app.myfinance.ui.components.SmallButton
+import app.myfinance.ui.components.TileShape
+import app.myfinance.ui.components.quietInk
 import app.myfinance.ui.components.rememberFitting
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.Sharing
-import app.myfinance.ui.theme.TabularNumbers
+import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.theme.Figures
+import app.myfinance.ui.theme.NoteColors
 import kotlinx.coroutines.delay
 
 /** Electricity you bought: the digits to type into the meter, and what they are good for. */
@@ -70,7 +78,7 @@ data class TokenUi(
     }
 }
 
-/** An electricity token, large enough to read at the meter, to copy, and to send to whoever stands there. */
+/** An electricity token on a note of its own, large enough to read at the meter, to copy, and to send to whoever stands there. */
 @Composable
 fun TokenCard(
     token: TokenUi,
@@ -78,29 +86,34 @@ fun TokenCard(
     title: String = "Electricity token",
     about: String? = token.about,
     onClick: (() -> Unit)? = null,
-    trailing: @Composable () -> Unit = {},
+    onAll: (() -> Unit)? = null,
 ) {
-    AppCard(modifier.fillMaxWidth(), onClick, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 14.dp)) {
+    val note = AppTheme.colors.momo
+    PrintedNote(note, Pattern.ZIGZAG, modifier, onClick, PaddingValues(start = NOTE_EDGE, end = 14.dp, top = 16.dp, bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            HueAvatar(AppIcons.Bolt, Hue.YELLOW)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                about?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Box(Modifier.size(40.dp).clip(TileShape).background(note.ink), contentAlignment = Alignment.Center) {
+                Icon(AppIcons.Lightning, contentDescription = null, tint = note.paper, modifier = Modifier.size(22.dp))
             }
-            trailing()
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = note.ink)
+                about?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = note.quietInk()) }
+            }
+            if (onClick != null) Icon(AppIcons.CaretRight, contentDescription = "Open this payment", tint = note.ink, modifier = Modifier.size(20.dp))
         }
-        Spacer(Modifier.height(12.dp))
-        TokenDigits(token)
-        Spacer(Modifier.height(12.dp))
-        TokenButtons(token)
+        Spacer(Modifier.height(14.dp))
+        TokenDigits(token, Modifier.padding(end = NOTE_EDGE - 14.dp), note.ink)
+        Spacer(Modifier.height(14.dp))
+        TokenButtons(token, note) {
+            if (onAll != null) NoteButton("See all", onAll, note)
+        }
     }
 }
 
 /** The digits as large as they fit, on one line. With large text that would make them small: then they take two, broken between two groups. */
 @Composable
-internal fun TokenDigits(token: TokenUi, modifier: Modifier = Modifier) = BoxWithConstraints(modifier) {
-    val style = MaterialTheme.typography.titleLarge.merge(TabularNumbers)
+internal fun TokenDigits(token: TokenUi, modifier: Modifier = Modifier, ink: Color = AppTheme.colors.ink) = BoxWithConstraints(modifier) {
+    val style = Figures.note.copy(color = ink)
     val onOne = rememberFitting(listOf(token.digits), style, maxWidth)
     val halves = remember(token.digits) { PowerToken.halves(token.digits) }
     val onTwo = rememberFitting(halves, style, maxWidth)
@@ -108,10 +121,10 @@ internal fun TokenDigits(token: TokenUi, modifier: Modifier = Modifier) = BoxWit
     SelectionContainer { Text(if (whole) token.digits else halves.joinToString("\n"), style = if (whole) onOne else onTwo) }
 }
 
-/** The two ways to take a token along. */
+/** The two ways to take a token along, on its [note] or on the page, and whatever [more] there is to do. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TokenButtons(token: TokenUi) {
+internal fun TokenButtons(token: TokenUi, note: NoteColors? = null, more: @Composable () -> Unit = {}) {
     val context = LocalContext.current
     // Counts, so that a second tap shows its tick as long as the first.
     var copies by remember { mutableIntStateOf(0) }
@@ -122,21 +135,22 @@ internal fun TokenButtons(token: TokenUi) {
         delay(COPIED_MS)
         copied = false
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ActionButton(if (copied) "Copied" else "Copy", if (copied) AppIcons.Check else AppIcons.ContentCopy) {
-            Sharing.copy(context, "Electricity token", token.digits)
-            copies++
-        }
-        ActionButton("Send", AppIcons.Share) { Sharing.send(context, token.message) }
+    val copy = {
+        Sharing.copy(context, "Electricity token", token.digits)
+        copies++
     }
-}
-
-@Composable
-private fun ActionButton(text: String, icon: ImageVector, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 16.dp)) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(text)
+    val send = { Sharing.send(context, token.message) }
+    val copyText = if (copied) "Copied" else "Copy"
+    val copyIcon = if (copied) AppIcons.Check else AppIcons.Copy
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (note == null) {
+            SmallButton(copyText, { copy() }, icon = copyIcon)
+            SmallButton("Send", { send() }, icon = AppIcons.Share)
+        } else {
+            NoteButton(copyText, { copy() }, note, icon = copyIcon)
+            NoteButton("Send", { send() }, note, icon = AppIcons.Share)
+        }
+        more()
     }
 }
 

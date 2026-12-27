@@ -1,24 +1,26 @@
 package app.myfinance.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -28,6 +30,8 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -49,7 +53,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Spending added up day by day this month (the accent line) against last month (grey), with the budget as a
+ * Spending added up day by day this month (the line in ink) against last month (grey dots), with the budget as a
  * dashed line when there is one. Tap a day, or draw a finger along the lines, to read both figures.
  */
 @Composable
@@ -60,12 +64,12 @@ fun PaceChart(
     currency: String,
     modifier: Modifier = Modifier,
     budgetMinor: Long? = null,
-    height: Dp = 168.dp,
+    height: Dp = 184.dp,
     /** What the budget line is called on the chart. */
     budgetLabel: String = "Budget",
 ) {
     val colors = AppTheme.colors
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val ground = groundColor()
     val hide = LocalHideAmounts.current
     val labels = rememberLabels()
     val days = daily.size.coerceAtLeast(1)
@@ -90,14 +94,14 @@ fun PaceChart(
     Spacer(
         modifier.fillMaxWidth().height(height)
             .semantics { contentDescription = description }
-            .reads(reading) { x -> (x / (size.width - 44.dp.toPx()) * (days - 1)).roundToInt().coerceIn(0, days - 1) }
+            .reads(reading) { x -> (x / (size.width - 44.dp.toPx() * labels.grown) * (days - 1)).roundToInt().coerceIn(0, days - 1) }
             .drawWithCache {
-                val plot = Plot(right = size.width - 44.dp.toPx(), top = 8.dp.toPx(), bottom = size.height - 20.dp.toPx())
+                val plot = Plot(right = size.width - 44.dp.toPx() * labels.grown, top = 8.dp.toPx(), bottom = size.height - 20.dp.toPx() * labels.grown)
                 val now = DrawnLine(line.on(plot), plot.bottom)
                 val then = context.on(plot)
                 val thenPath = then.path()
-                val fill = fillUnder(colors.chart, plot)
                 val stroke = lineStroke()
+                val dots = dotted()
                 onDrawBehind {
                     grid(plot, colors, labels) { compactOrHidden(hide, (top * it).toLong(), currency) }
                     with(labels) {
@@ -106,19 +110,19 @@ fun PaceChart(
                         }
                         if (budgetMinor != null && budgetMinor > 0) {
                             val y = plot.y(budget)
-                            reference(plot, y, muted)
-                            write(budgetLabel, 2.dp.toPx(), y - 16.dp.toPx(), quietStrong)
+                            reference(plot, y, colors.muted)
+                            write(budgetLabel, 2.dp.toPx(), y - 18.dp.toPx() * grown, quietStrong)
                         }
                     }
-                    if (then.size > 1) drawPath(thenPath, colors.chartMuted, style = stroke)
-                    with(now) { draw(drawn, colors.chart, fill, colors.card, stroke) }
+                    if (then.size > 1) drawPath(thenPath, colors.faint, style = dots)
+                    with(now) { draw(drawn, colors.ink, ground, stroke) }
                     reading.place?.let { day ->
                         val x = plot.right * reading.at / max(1, days - 1)
-                        drawLine(colors.axis, Offset(x, plot.top), Offset(x, plot.bottom), strokeWidth = 1.dp.toPx())
+                        marker(x, plot.top, plot.bottom, colors.faint)
                         val value = soFar.getOrNull(day)
                         val last = before.getOrNull(day)
-                        if (value != null) dot(Offset(x, now.curve.at(x)), colors.chart, colors.card)
-                        if (last != null) dot(Offset(x, then.at(x)), colors.chartMuted, colors.card)
+                        if (value != null) dot(Offset(x, now.curve.at(x)), colors.ink, ground)
+                        if (last != null) dot(Offset(x, then.at(x)), colors.faint, ground)
                         val text = buildString {
                             append("Day ${day + 1}")
                             if (value != null) append(" · ${compactOrHidden(hide, value, currency)}")
@@ -134,8 +138,8 @@ fun PaceChart(
 private fun List<Long>.addedUp(): List<Long> = if (isEmpty()) this else runningReduce { a, b -> a + b }
 
 /**
- * Savings growing towards a goal over the years (the accent line), against what was put in without the growth
- * (grey), with the goal as a dashed line and a dot where the savings reach it. Tap a year, or draw a finger
+ * Savings growing towards a goal over the years (the line in ink), against what was put in without the growth
+ * (grey dots), with the goal as a dashed line and a dot where the savings reach it. Tap a year, or draw a finger
  * along the line, to read it.
  */
 @Composable
@@ -147,10 +151,10 @@ fun SavingsPathChart(
     /** The calendar year some years from now. */
     yearIn: (Double) -> Int,
     modifier: Modifier = Modifier,
-    height: Dp = 168.dp,
+    height: Dp = 184.dp,
 ) {
     val colors = AppTheme.colors
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val ground = groundColor()
     val hide = LocalHideAmounts.current
     val labels = rememberLabels()
     val end = path.lastOrNull()?.years ?: 0.0
@@ -174,16 +178,16 @@ fun SavingsPathChart(
         modifier.fillMaxWidth().height(height)
             .semantics { contentDescription = description }
             .reads(reading) { x ->
-                val at = (x / (size.width - 44.dp.toPx()) * end).coerceIn(0.0, end.coerceAtLeast(0.0))
+                val at = (x / (size.width - 44.dp.toPx() * labels.grown) * end).coerceIn(0.0, end.coerceAtLeast(0.0))
                 path.indices.minByOrNull { abs(path[it].years - at) }
             }
             .drawWithCache {
-                val plot = Plot(right = size.width - 44.dp.toPx(), top = 14.dp.toPx(), bottom = size.height - 20.dp.toPx())
+                val plot = Plot(right = size.width - 44.dp.toPx() * labels.grown, top = 14.dp.toPx(), bottom = size.height - 20.dp.toPx() * labels.grown)
                 val line = DrawnLine(savings.on(plot), plot.bottom)
                 val context = putIn.on(plot)
                 val contextPath = context.path()
-                val fill = fillUnder(colors.chart, plot)
                 val stroke = lineStroke()
+                val dots = dotted()
                 onDrawBehind {
                     if (path.size < 2) return@onDrawBehind
                     grid(plot, colors, labels) { compactOrHidden(hide, (top * it).toLong(), currency) }
@@ -193,18 +197,18 @@ fun SavingsPathChart(
                             write("$year", x, plot.bottom + 4.dp.toPx(), align = Labels.Align.CENTER)
                         }
                         val y = plot.y(goal)
-                        reference(plot, y, muted)
-                        write("Goal", 2.dp.toPx(), y - 16.dp.toPx(), quietStrong)
+                        reference(plot, y, colors.muted)
+                        write("Goal", 2.dp.toPx(), y - 18.dp.toPx() * grown, quietStrong)
                     }
-                    if (grows) drawPath(contextPath, colors.chartMuted, style = stroke)
-                    with(line) { draw(drawn, colors.chart, fill, colors.card, stroke) }
+                    if (grows) drawPath(contextPath, colors.faint, style = dots)
+                    with(line) { draw(drawn, colors.ink, ground, stroke) }
                     reading.place?.let { place ->
                         val point = path.getOrNull(place) ?: return@let
                         val left = reading.at.toInt().coerceIn(0, path.lastIndex)
                         val x = plot.right * lerp(across[left], across[minOf(left + 1, path.lastIndex)], reading.at - left)
-                        drawLine(colors.axis, Offset(x, plot.top), Offset(x, plot.bottom), strokeWidth = 1.dp.toPx())
-                        if (grows) dot(Offset(x, context.at(x)), colors.chartMuted, colors.card)
-                        dot(Offset(x, line.curve.at(x)), colors.chart, colors.card)
+                        marker(x, plot.top, plot.bottom, colors.faint)
+                        if (grows) dot(Offset(x, context.at(x)), colors.faint, ground)
+                        dot(Offset(x, line.curve.at(x)), colors.ink, ground)
                         val text = buildString {
                             append("${yearIn(point.years)} · ${compactOrHidden(hide, point.savingsMinor, currency)}")
                             if (grows) append(" · put in ${compactOrHidden(hide, point.putInMinor, currency)}")
@@ -216,29 +220,37 @@ fun SavingsPathChart(
     )
 }
 
-/** The key under a chart: a short line or dot in each series colour and its name. */
+/** One of the names in the key under a chart, with its colour. [dots] is for a line that is drawn in dots. */
+@Immutable
+data class Key(val color: Color, val name: String, val dots: Boolean = false)
+
+/** The key under a chart: a short line, two dots or a round mark in each colour, and what it stands for. */
 @Composable
-fun LegendRow(items: List<Pair<Color, String>>, modifier: Modifier = Modifier, line: Boolean = true) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        items.forEachIndexed { i, (color, name) ->
-            if (i > 0) Spacer(Modifier.width(16.dp))
-            Box(
-                Modifier
-                    .size(width = if (line) 14.dp else 8.dp, height = if (line) 3.dp else 8.dp)
-                    .clip(if (line) RoundedCornerShape(2.dp) else CircleShape)
-                    .background(color),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun LegendRow(items: List<Key>, modifier: Modifier = Modifier, line: Boolean = true) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        items.forEach { key ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(
+                    Modifier.size(width = if (line) 16.dp else 10.dp, height = 10.dp).drawBehind {
+                        val middle = size.height / 2
+                        when {
+                            !line -> drawCircle(key.color, middle)
+                            key.dots -> repeat(3) { drawCircle(key.color, 1.75.dp.toPx(), Offset(2.dp.toPx() + it * 6.dp.toPx(), middle)) }
+                            else -> drawLine(key.color, Offset(1.5.dp.toPx(), middle), Offset(size.width - 1.5.dp.toPx(), middle), 3.dp.toPx(), StrokeCap.Round)
+                        }
+                    },
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(key.name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
 
 /** Spending per day as columns, with the daily average as a dashed line. Tap a column, or draw a finger along them, to read a day. */
 @Composable
-fun DailyBars(daily: List<Long>, daysElapsed: Int, currency: String, modifier: Modifier = Modifier, height: Dp = 140.dp) {
+fun DailyBars(daily: List<Long>, daysElapsed: Int, currency: String, modifier: Modifier = Modifier, height: Dp = 160.dp) {
     val colors = AppTheme.colors
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val hide = LocalHideAmounts.current
     val labels = rememberLabels()
     val days = daily.size.coerceAtLeast(1)
@@ -252,20 +264,20 @@ fun DailyBars(daily: List<Long>, daysElapsed: Int, currency: String, modifier: M
         modifier.fillMaxWidth().height(height)
             .semantics { contentDescription = "Spending per day. " + if (hide) HIDDEN else "Average ${Money.format(average, currency)} a day." }
             .reads(reading) { x ->
-                val day = (x / ((size.width - 40.dp.toPx()) / days)).toInt().coerceIn(0, days - 1)
+                val day = (x / ((size.width - 40.dp.toPx() * labels.grown) / days)).toInt().coerceIn(0, days - 1)
                 day.takeIf { it < daysElapsed }
             }
             .drawBehind {
-                val plot = Plot(right = size.width - 40.dp.toPx(), top = 22.dp.toPx(), bottom = size.height - 20.dp.toPx())
+                val plot = Plot(right = size.width - 40.dp.toPx() * labels.grown, top = 22.dp.toPx() * labels.grown, bottom = size.height - 20.dp.toPx() * labels.grown)
                 val slot = plot.right / days
                 val half = minOf(24.dp.toPx(), slot * 0.62f) / 2
                 grid(plot, colors, labels) { compactOrHidden(hide, (top * it).toLong(), currency) }
                 for (d in 0 until heights.size) {
                     val middle = slot * d + slot / 2
-                    val color = if (reading.place == null || reading.place == d) colors.chart else colors.chart.copy(alpha = 0.35f)
+                    val color = if (reading.place == null || reading.place == d) colors.ink else colors.chartMuted
                     column(middle - half, middle + half, plot.y(heights[d]), plot.bottom, color)
                 }
-                if (average > 0) reference(plot, plot.y(averageAt), muted)
+                if (average > 0) reference(plot, plot.y(averageAt), colors.muted)
                 with(labels) {
                     listOf(0, 9, 19, days - 1).filter { it < days }.distinct().forEach { d ->
                         write("${d + 1}", slot * d + slot / 2, plot.bottom + 4.dp.toPx(), align = Labels.Align.CENTER)
@@ -292,7 +304,7 @@ fun CashFlowChart(
     selected: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 160.dp,
+    height: Dp = 180.dp,
 ) {
     val colors = AppTheme.colors
     val hide = LocalHideAmounts.current
@@ -312,20 +324,20 @@ fun CashFlowChart(
             }
             .reads(reading) { x ->
                 if (flows.isEmpty()) return@reads null
-                (x / ((size.width - 40.dp.toPx()) / flows.size)).toInt().coerceIn(0, flows.size - 1).also(onSelect)
+                (x / ((size.width - 40.dp.toPx() * labels.grown) / flows.size)).toInt().coerceIn(0, flows.size - 1).also(onSelect)
             }
             .drawBehind {
                 if (flows.isEmpty()) return@drawBehind
-                val plot = Plot(right = size.width - 40.dp.toPx(), top = 6.dp.toPx(), bottom = size.height - 20.dp.toPx())
+                val plot = Plot(right = size.width - 40.dp.toPx() * labels.grown, top = 6.dp.toPx(), bottom = size.height - 20.dp.toPx() * labels.grown)
                 val slot = plot.right / flows.size
                 val bar = minOf(16.dp.toPx(), slot * 0.3f)
                 val gap = 1.dp.toPx()
                 grid(plot, colors, labels) { compactOrHidden(hide, (top * it).toLong(), currency) }
                 flows.forEachIndexed { i, flow ->
                     val middle = slot * i + slot / 2
-                    val alpha = lerp(0.45f, 1f, (1f - abs(i - lit)).coerceIn(0f, 1f))
+                    val alpha = lerp(0.32f, 1f, (1f - abs(i - lit)).coerceIn(0f, 1f))
                     column(middle - gap - bar, middle - gap, plot.y(income[i]), plot.bottom, colors.chartIncome.copy(alpha = alpha))
-                    column(middle + gap, middle + gap + bar, plot.y(spent[i]), plot.bottom, colors.chartSpending.copy(alpha = alpha))
+                    column(middle + gap, middle + gap + bar, plot.y(spent[i]), plot.bottom, colors.ink.copy(alpha = alpha))
                     with(labels) {
                         write(monthShort(flow.month), middle, plot.bottom + 4.dp.toPx(), if (i == selected) strongest else quiet, Labels.Align.CENTER)
                     }
@@ -343,8 +355,8 @@ private fun compactOrHidden(hide: Boolean, minor: Long, currency: String): Strin
 fun monthShort(month: YearMonth): String = month.month.getDisplayName(JavaTextStyle.SHORT, Locale.ENGLISH)
 
 /**
- * One series over several months as columns, the last (current) month in the accent colour and the
- * others in grey, with the current value on its column.
+ * One series over several months as columns, the last (current) month in ink and the others in
+ * grey, with the current value on its column.
  */
 @Composable
 fun MonthBars(values: List<Pair<YearMonth, Long>>, currency: String, modifier: Modifier = Modifier, height: Dp = 140.dp) {
@@ -360,17 +372,17 @@ fun MonthBars(values: List<Pair<YearMonth, Long>>, currency: String, modifier: M
             }
             .drawBehind {
                 if (values.isEmpty()) return@drawBehind
-                val plot = Plot(right = size.width, top = 4.dp.toPx(), bottom = size.height - 20.dp.toPx())
+                val plot = Plot(right = size.width, top = 4.dp.toPx(), bottom = size.height - 20.dp.toPx() * labels.grown)
                 val slot = plot.right / values.size
                 val half = minOf(24.dp.toPx(), slot * 0.5f) / 2
-                drawLine(colors.axis, Offset(0f, plot.bottom), Offset(plot.right, plot.bottom), strokeWidth = 1.dp.toPx())
+                drawLine(colors.line, Offset(0f, plot.bottom), Offset(plot.right, plot.bottom), strokeWidth = 1.dp.toPx())
                 values.forEachIndexed { i, (month, value) ->
                     val middle = slot * i + slot / 2
                     val last = i == values.lastIndex
                     val y = plot.y(heights[i])
-                    column(middle - half, middle + half, y, plot.bottom, if (last) colors.chart else colors.chartMuted)
+                    column(middle - half, middle + half, y, plot.bottom, if (last) colors.ink else colors.chartMuted)
                     with(labels) {
-                        if (last && value > 0) write(compactOrHidden(hide, value, currency), middle, y - 18.dp.toPx(), strongest, Labels.Align.CENTER)
+                        if (last && value > 0) write(compactOrHidden(hide, value, currency), middle, y - 20.dp.toPx() * grown, strongest, Labels.Align.CENTER)
                         write(monthShort(month), middle, plot.bottom + 4.dp.toPx(), if (last) strongest else quiet, Labels.Align.CENTER)
                     }
                 }
@@ -378,9 +390,20 @@ fun MonthBars(values: List<Pair<YearMonth, Long>>, currency: String, modifier: M
     )
 }
 
-/** A small trend line without axes, for the balance card. Gaps (null) are skipped. */
+/**
+ * A trend by itself, without axes, from one side to the other of where it stands. A finger drawn along it reads it:
+ * [onRead] hears which of the [values] it is on, and null once it is lifted. Gaps (null) are skipped.
+ */
 @Composable
-fun Sparkline(values: List<Long?>, color: Color, modifier: Modifier = Modifier, height: Dp = 56.dp) {
+fun TrendLine(
+    values: List<Long?>,
+    color: Color,
+    ground: Color,
+    modifier: Modifier = Modifier,
+    height: Dp = 96.dp,
+    description: String? = null,
+    onRead: ((Int?) -> Unit)? = null,
+) {
     val points = remember(values) { values.withIndex().mapNotNull { (i, v) -> v?.let { i to it } } }
     val across = remember(values) { points.map { (i, _) -> i / max(1f, values.size - 1f) } }
     val heights = remember(values) {
@@ -390,78 +413,119 @@ fun Sparkline(values: List<Long?>, color: Color, modifier: Modifier = Modifier, 
     }
     val line = rememberLine(across, heights)
     val drawn by grownTo(1f)
+    val reading = rememberReading(values)
+    val hears by rememberUpdatedState(onRead)
+    LaunchedEffect(reading) { snapshotFlow { reading.place }.collect { place -> hears?.invoke(place?.let { points.getOrNull(it)?.first }) } }
     Spacer(
-        modifier.fillMaxWidth().height(height).drawWithCache {
-            val plot = Plot(right = size.width, top = 6.dp.toPx(), bottom = size.height - 6.dp.toPx())
-            val now = DrawnLine(line.on(plot), size.height)
-            val fill = fillUnder(color, Plot(size.width, 0f, size.height), strength = 0.22f)
-            val stroke = lineStroke()
-            onDrawBehind { if (now.curve.size >= 2) with(now) { draw(drawn, color, fill, color.copy(alpha = 0.3f), stroke) } }
-        },
+        modifier.fillMaxWidth().height(height)
+            .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
+            .then(
+                if (onRead != null) {
+                    Modifier.reads(reading) { x -> across.indices.minByOrNull { abs(across[it] * size.width - x) } }
+                } else {
+                    Modifier
+                },
+            )
+            .drawWithCache {
+                // The end keeps clear of the side, so that its dot is whole.
+                val plot = Plot(right = size.width - 20.dp.toPx(), top = 10.dp.toPx(), bottom = size.height - 14.dp.toPx())
+                val now = DrawnLine(line.on(plot), size.height)
+                val stroke = lineStroke()
+                val tint = fadingTint(color, size.height)
+                onDrawBehind {
+                    if (now.curve.size < 2) return@onDrawBehind
+                    val place = reading.place
+                    with(now) { draw(drawn, color, ground, stroke, fades = tint) }
+                    if (place != null) {
+                        val left = reading.at.toInt().coerceIn(0, across.lastIndex)
+                        val x = plot.right * lerp(across[left], across[minOf(left + 1, across.lastIndex)], reading.at - left)
+                        marker(x, 0f, size.height, color.copy(alpha = 0.4f))
+                        dot(Offset(x, now.curve.at(x)), color, ground)
+                    }
+                }
+            },
     )
 }
 
-/** A budget's bar: the fill turns amber at 80% and red when over; the track is a light step of the same colour. */
+/** The colour of a budget's bar: ink while it is on track, amber from 80% and red when it is over. */
 @Composable
-fun Meter(used: Double, state: BudgetState, modifier: Modifier = Modifier, height: Dp = 8.dp) {
-    val colors = AppTheme.colors
-    val fill = when (state) {
-        BudgetState.ON_TRACK -> colors.chart
-        BudgetState.WATCH -> colors.warning
-        BudgetState.OVER -> colors.critical
+@ReadOnlyComposable
+fun budgetColor(state: BudgetState): Color = AppTheme.colors.run {
+    when (state) {
+        BudgetState.ON_TRACK -> ink
+        BudgetState.WATCH -> warning
+        BudgetState.OVER -> bad
     }
-    val part by grownTo(used.coerceIn(0.0, 1.0).toFloat())
+}
+
+/** A thin bar for ranked lists, whose length compares a row with the others. With [track], the full length shows behind it, for a part of a whole. */
+@Composable
+fun RankBar(
+    fraction: Float,
+    modifier: Modifier = Modifier,
+    color: Color = AppTheme.colors.ink,
+    height: Dp = 8.dp,
+    track: Boolean = false,
+) {
+    val rest = softColor()
+    val part by grownTo(fraction.coerceIn(0f, 1f))
     Spacer(
-        modifier.fillMaxWidth().height(height).clip(CircleShape).drawBehind {
-            drawRect(fill.copy(alpha = 0.16f))
-            if (part > 0f) drawRoundRect(fill, size = Size(maxOf(size.width * part, size.height), size.height), cornerRadius = CornerRadius(size.height / 2))
+        modifier.fillMaxWidth().height(height).drawBehind {
+            val round = CornerRadius(size.height / 2)
+            if (track) drawRoundRect(rest, cornerRadius = round)
+            if (part > 0f) drawRoundRect(color, size = Size(maxOf(size.width * part, size.height), size.height), cornerRadius = round)
         },
     )
 }
 
 /**
- * A thin horizontal bar for ranked lists: square where it starts, rounded at its end. One colour for
- * every row; the length is the only thing that changes. With [track], the full length shows behind it,
- * for a part of a whole.
+ * A month's budget as one thick bar, filled up to what is used of it. The mark over it is where the month is [today], as
+ * a part of it: a bar that has run ahead of its mark is plain to see. Null leaves the mark out.
  */
 @Composable
-fun RankBar(
-    fraction: Float,
-    modifier: Modifier = Modifier,
-    color: Color = AppTheme.colors.chart,
-    height: Dp = 6.dp,
-    track: Boolean = false,
-) {
-    val part by grownTo(fraction.coerceIn(0f, 1f))
+fun BudgetBar(used: Double, state: BudgetState, today: Float?, modifier: Modifier = Modifier, height: Dp = 26.dp) {
+    val colors = AppTheme.colors
+    val fill = budgetColor(state)
+    val labels = rememberLabels()
+    val part by grownTo(used.coerceIn(0.0, 1.0).toFloat())
+    val above = if (today == null) 0.dp else 18.dp * labels.grown
     Spacer(
-        modifier.fillMaxWidth().height(height).then(if (track) Modifier.clip(CircleShape) else Modifier).drawBehind {
-            if (track) drawRect(color.copy(alpha = 0.16f))
-            val width = (size.width * part).coerceAtLeast(if (fraction > 0f) 2.dp.toPx() else 0f)
-            if (width <= 0f) return@drawBehind
-            val round = CornerRadius(minOf(size.height / 2, width))
-            drawPath(Path().apply { addRoundRect(RoundRect(Rect(0f, 0f, width, size.height), topRight = round, bottomRight = round)) }, color)
+        modifier.fillMaxWidth().height(height + above).drawBehind {
+            val top = above.toPx()
+            val round = CornerRadius(9.dp.toPx())
+            val bar = Path().apply { addRoundRect(RoundRect(Rect(0f, top, size.width, size.height), round)) }
+            val end = size.width * part
+            drawPath(bar, colors.boxDeep)
+            clipPath(bar) { drawRoundRect(fill, Offset(0f, top), Size(end, size.height - top), CornerRadius(3.dp.toPx())) }
+            if (today == null) return@drawBehind
+            val x = (size.width * today).coerceIn(9.dp.toPx(), size.width - 9.dp.toPx())
+            val thick = 2.dp.toPx()
+            drawLine(colors.ink, Offset(x, top - 5.dp.toPx()), Offset(x, top), thick)
+            drawLine(if (x < end) colors.page else colors.ink, Offset(x, top), Offset(x, size.height), thick)
+            with(labels) { write("Today", x, 0f, align = Labels.Align.CENTER) }
         },
     )
 }
 
-/** Parts of a whole side by side in one bar, each as long as its share; a 2dp gap keeps them apart. */
+/** Parts of a whole side by side in one thick bar, each as long as its share, a gap between them. */
 @Composable
-fun ShareBar(shares: List<Pair<Color, Long>>, description: String, modifier: Modifier = Modifier, height: Dp = 12.dp) {
+fun ShareBar(shares: List<Pair<Color, Long>>, description: String, modifier: Modifier = Modifier, height: Dp = 26.dp) {
     val total = shares.sumOf { it.second }.coerceAtLeast(1).toDouble()
     val parts = List(shares.size) { i -> grownTo((shares[i].second / total).toFloat()) }
     Spacer(
         modifier.fillMaxWidth().height(height).semantics { contentDescription = description }.drawBehind {
-            val gap = 2.dp.toPx()
+            val gap = 3.dp.toPx()
             val room = size.width - gap * (shares.size - 1)
             // Even the smallest share stays visible, at the cost of the others.
-            val widths = parts.map { maxOf(3.dp.toPx(), room * it.value) }
+            val widths = parts.map { maxOf(5.dp.toPx(), room * it.value) }
             val fit = minOf(1f, room / widths.sum())
-            val round = CornerRadius(size.height / 2)
+            val round = CornerRadius(9.dp.toPx())
+            val small = CornerRadius(3.dp.toPx())
             var x = 0f
             shares.forEachIndexed { i, (color, _) ->
                 val width = widths[i] * fit
-                val left = if (i == 0) round else CornerRadius.Zero
-                val right = if (i == shares.lastIndex) round else CornerRadius.Zero
+                val left = if (i == 0) round else small
+                val right = if (i == shares.lastIndex) round else small
                 val box = RoundRect(Rect(x, 0f, x + width, size.height), topLeft = left, bottomLeft = left, topRight = right, bottomRight = right)
                 drawPath(Path().apply { addRoundRect(box) }, color)
                 x += width + gap

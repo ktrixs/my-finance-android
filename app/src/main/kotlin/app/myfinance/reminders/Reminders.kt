@@ -83,16 +83,16 @@ class Reminders @Inject constructor(
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val hidden = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_wallet)
+            .setSmallIcon(R.drawable.ic_stat_app)
             .setContentTitle(note.publicTitle)
-            .setColor(BRAND)
+            .setColor(context.getColor(R.color.notification))
             .build()
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_wallet)
+            .setSmallIcon(R.drawable.ic_stat_app)
             .setContentTitle(note.title)
             .setContentText(note.text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(note.text))
-            .setColor(BRAND)
+            .setColor(context.getColor(R.color.notification))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
@@ -113,7 +113,6 @@ class Reminders @Inject constructor(
         const val WORK_NAME = "reminders-daily"
         const val CHANNEL_ID = "reminders"
         private const val NOTIFICATION_BASE = 2_000
-        private const val BRAND = 0xFF0B6E4F.toInt()
         val SEND_AT: LocalTime = LocalTime.of(8, 0)
 
         fun canNotify(context: Context) = Build.VERSION.SDK_INT < 33 ||

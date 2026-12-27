@@ -1,19 +1,20 @@
 package app.myfinance.ui.home
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.myfinance.insights.SafeToSpend
+import app.myfinance.ui.components.AppDateDialog
+import app.myfinance.ui.components.SmallButton
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -21,7 +22,7 @@ import java.time.ZoneOffset
 /** The words that lead to setting the next payday, by what the app goes by now. */
 fun paydayAction(safe: SafeToSpend): String = when {
     safe.paydaySetByYou -> "Change the payday you set"
-    safe.paydayFromSalary -> "Paid on another day? Set your next payday"
+    safe.paydayFromSalary -> "Paid on another day?"
     else -> "Set your next payday"
 }
 
@@ -39,15 +40,15 @@ fun PaydayPicker(safe: SafeToSpend, today: LocalDate, onPick: (LocalDate) -> Uni
             override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis.toUtcDate().isAfter(today)
         },
     )
-    DatePickerDialog(
+    AppDateDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(onClick = { state.selectedDateMillis?.let { onPick(it.toUtcDate()) } }, enabled = state.selectedDateMillis != null) { Text("Set") }
+            SmallButton("Set", onClick = { state.selectedDateMillis?.let { onPick(it.toUtcDate()) } }, strong = true, enabled = state.selectedDateMillis != null)
         },
         dismissButton = {
-            Row {
-                if (safe.paydaySetByYou) TextButton(onClick = onForget) { Text("Forget it") }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (safe.paydaySetByYou) SmallButton("Forget it", onForget)
+                SmallButton("Cancel", onDismiss)
             }
         },
     ) {

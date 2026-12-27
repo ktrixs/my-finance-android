@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,13 +16,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,6 +42,7 @@ import app.myfinance.data.Money
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.insights.Category
 import app.myfinance.insights.FoundSalary
+import app.myfinance.insights.Hue
 import app.myfinance.insights.Names
 import app.myfinance.insights.PlanFit
 import app.myfinance.insights.PlanGroup
@@ -56,22 +52,35 @@ import app.myfinance.insights.PlannedStatus
 import app.myfinance.insights.SalaryPlan
 import app.myfinance.insights.SalaryPlanner
 import app.myfinance.ui.Format
-import app.myfinance.ui.components.AppCard
+import app.myfinance.ui.components.AmountText
+import app.myfinance.ui.components.AppDialog
+import app.myfinance.ui.components.AppTextField
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingColumn
+import app.myfinance.ui.components.CardGap
 import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.LocalHideAmounts
 import app.myfinance.ui.components.MainButton
+import app.myfinance.ui.components.PageEdge
+import app.myfinance.ui.components.PagePart
 import app.myfinance.ui.components.PercentRuler
 import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.ShareBar
+import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.ThousandsSeparators
+import app.myfinance.ui.components.WordsAndEnd
+import app.myfinance.ui.components.markOf
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.roughMoneyText
+import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.theme.Figures
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.LocalDate
+import java.time.YearMonth
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -82,9 +91,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import java.time.YearMonth
-import javax.inject.Inject
 
 /** What the plan is made from: your spending history, the salary the alerts show, and this month's payments to make. */
 data class PlanBasis(
@@ -243,23 +249,6 @@ fun PlanScreen(
     )
 }
 
-/** The colours of the salary bar: four categorical slots and a neutral for what's unassigned. */
-private data class PlanColors(val payments: Color, val essential: Color, val flexible: Color, val leftOver: Color, val save: Color)
-
-@Composable
-private fun planColors(): PlanColors {
-    val colors = AppTheme.colors
-    // Slots 1 to 4 of the validated chart palette, light and dark steps (blue, orange, aqua, yellow);
-    // the left-over is the muted chart neutral. Every segment is also named with its amount below the bar.
-    return PlanColors(
-        payments = if (colors.dark) Color(0xFFD28E05) else Color(0xFFF2A600),
-        essential = if (colors.dark) Color(0xFF338CED) else Color(0xFF257DE0),
-        flexible = colors.chartSpending,
-        leftOver = colors.chartMuted,
-        save = colors.chartIncome,
-    )
-}
-
 @Composable
 fun PlanContent(
     state: PlanUiState,
@@ -277,56 +266,58 @@ fun PlanContent(
     var confirming by remember { mutableStateOf(false) }
     var addingPayment by remember { mutableStateOf(false) }
     var editingPayment by remember { mutableStateOf<PlannedPayment?>(null) }
+    val scroll = rememberScrollState()
     Scaffold(
-        topBar = { AppTopBar("Plan from your salary", onBack = onBack) },
-        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { AppTopBar("Plan from your salary", onBack = onBack, over = scroll) },
+        containerColor = AppTheme.colors.page,
     ) { padding ->
         ArrivingColumn(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
-                .padding(horizontal = ScreenPadding, vertical = 4.dp),
+            Modifier.fillMaxSize().padding(padding).verticalScroll(scroll).padding(top = 4.dp, bottom = 24.dp),
             ready = !state.loading,
+            gap = 0.dp,
         ) {
-            SalaryCard(state, onSalary)
-            PaymentsCard(state.payments, onAdd = { addingPayment = true }, onEdit = { editingPayment = it })
-            state.maybePaid.forEach { MaybePaidCard(it, onMaybePaid) }
-            SaveCard(state, onSavePercent, onOpenIndependence)
+            SalaryPart(state, onSalary)
+            PaymentsPart(state.payments, onAdd = { addingPayment = true }, onEdit = { editingPayment = it })
+            state.maybePaid.forEach { MaybePaidCard(it, onMaybePaid, Modifier.padding(horizontal = ScreenPadding).padding(top = CardGap)) }
+            SavePart(state, onSavePercent, onOpenIndependence)
             val plan = state.plan
             if (plan != null) {
-                PlanSummaryCard(plan, state.unsortedMinor, onOpenSort)
+                PlanSummary(plan, state.unsortedMinor, onOpenSort)
                 if (plan.lines.isNotEmpty()) {
-                    PlanLinesCard(
+                    PlanLines(
                         "Essentials",
                         "Rent, food, transport, bills: they come first",
                         plan.lines.filter { it.group == PlanGroup.ESSENTIAL },
                         shareLeftOver = plan.leftOverMinor > 0,
                         onOpenCategory,
                     )
-                    PlanLinesCard(
+                    PlanLines(
                         "Flexible",
                         "Spending you choose: it shares what essentials leave",
                         plan.lines.filter { it.group == PlanGroup.FLEXIBLE },
                         shareLeftOver = plan.fit == PlanFit.TRIMMED && plan.leftOverMinor > 0,
                         onOpenCategory,
                     )
-                    Text(
+                    Small(
                         "Tap a category to see what's in it. Money moved to your own accounts or to Binance isn't spending: " +
                             "file it under Transfers or Savings & crypto and the plan leaves it out.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+                        Modifier.padding(horizontal = PageEdge).padding(top = 8.dp),
                     )
                 }
-                MainButton("Use this plan", onClick = { if (state.hasBudgets) confirming = true else onUse() }, enabled = plan.spendMinor > 0)
-                Text(
+                Spacer(Modifier.height(24.dp))
+                MainButton(
+                    "Use this plan",
+                    onClick = { if (state.hasBudgets) confirming = true else onUse() },
+                    Modifier.padding(horizontal = ScreenPadding),
+                    enabled = plan.spendMinor > 0,
+                )
+                Small(
                     "Your monthly budget becomes ${moneyText(plan.spendMinor, "RWF")}" +
                         (if (plan.lines.isNotEmpty()) ", and each category above with an amount gets it as a budget" else "") +
                         (if (plan.paymentsMinor > 0) ". Payments to make don't count against them" else "") +
                         ". Change any of them later in Budgets.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                    Modifier.padding(horizontal = PageEdge).padding(top = 12.dp),
                 )
-                Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -351,7 +342,7 @@ fun PlanContent(
     }
     val plan = state.plan
     if (confirming && plan != null) {
-        AlertDialog(
+        AppDialog(
             onDismissRequest = { confirming = false },
             title = { Text("Replace your budgets?") },
             text = {
@@ -361,28 +352,24 @@ fun PlanContent(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                SmallButton("Use this plan", onClick = {
                     confirming = false
                     onUse()
-                }) { Text("Use this plan") }
+                }, strong = true)
             },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
+            dismissButton = { SmallButton("Cancel", onClick = { confirming = false }) },
         )
     }
 }
 
+/** What explains a figure or a choice without being needed to use it. */
 @Composable
-private fun SalaryCard(state: PlanUiState, onSalary: (String) -> Unit) {
-    AppCard(Modifier.fillMaxWidth()) {
-        Text("Your take-home pay", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "What lands in your account each month, after tax.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
+private fun Small(text: String, modifier: Modifier = Modifier) = Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = AppTheme.colors.muted)
+
+@Composable
+private fun SalaryPart(state: PlanUiState, onSalary: (String) -> Unit) {
+    PagePart("Your take-home pay", subtitle = "What lands in your account each month, after tax.") {
+        AppTextField(
             value = state.salaryText,
             onValueChange = onSalary,
             singleLine = true,
@@ -390,48 +377,40 @@ private fun SalaryCard(state: PlanUiState, onSalary: (String) -> Unit) {
             suffix = { Text("RWF") },
             visualTransformation = ThousandsSeparators,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding),
         )
+        Spacer(Modifier.height(10.dp))
         val found = state.found
-        Spacer(Modifier.height(8.dp))
+        val edge = Modifier.padding(horizontal = PageEdge)
         if (found != null) {
-            Text(
+            Small(
                 "Your I&M alerts show about ${moneyText(found.monthlyMinor, "RWF")} a month" +
                     (found.payer?.let { " from ${Names.display(it)}" } ?: "") +
                     ", last on ${Format.dayMonth(found.lastDate)}.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                edge,
             )
             if (state.salaryText != found.monthlyMinor.toString()) {
-                TextButton(onClick = { onSalary(found.monthlyMinor.toString()) }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                    Text("Use ${moneyText(found.monthlyMinor, "RWF")}")
-                }
+                SmallButton("Use ${moneyText(found.monthlyMinor, "RWF")}", onClick = { onSalary(found.monthlyMinor.toString()) }, Modifier.padding(horizontal = ScreenPadding).padding(top = 6.dp))
             }
         } else {
-            Text(
-                "No salary found in your I&M alerts yet, so type it in. When it is paid into I&M, the app picks it up from the alert.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Small("No salary found in your I&M alerts yet, so type it in. When it is paid into I&M, the app picks it up from the alert.", edge)
         }
     }
 }
 
 @Composable
-private fun SaveCard(state: PlanUiState, onSavePercent: (Int) -> Unit, onOpenIndependence: (Int) -> Unit) {
-    AppCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Save each month", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Text("${state.savePercent}%", style = MaterialTheme.typography.titleMedium)
-        }
+private fun SavePart(state: PlanUiState, onSavePercent: (Int) -> Unit, onOpenIndependence: (Int) -> Unit) {
+    PagePart("Save each month") {
+        val edge = Modifier.padding(horizontal = PageEdge)
+        Text("${state.savePercent}%", edge, style = MaterialTheme.typography.displayMedium)
         state.plan?.let {
             Text(
                 if (it.saveMinor > 0) "${moneyText(it.saveMinor, "RWF")}, put aside as soon as the salary arrives" else "Nothing saved",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                edge,
+                style = MaterialTheme.typography.bodyLarge,
             )
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         PercentRuler(
             state.savePercent,
             onSavePercent,
@@ -440,72 +419,63 @@ private fun SaveCard(state: PlanUiState, onSavePercent: (Int) -> Unit, onOpenInd
             step = 5,
             gap = 30.dp,
         )
-        Text(
+        Spacer(Modifier.height(8.dp))
+        Small(
             "20% is a common goal. Start lower if money is tight, and raise it as the plan settles. " +
                 "What you move to savings or Binance counts as saved once it's filed under Savings & crypto.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            edge,
         )
         if (state.savePercent > 0) {
-            TextButton(onClick = { onOpenIndependence(state.savePercent) }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                Text("When could I live off ${state.savePercent}% saved?")
-            }
+            SmallButton(
+                "When could I live off ${state.savePercent}% saved?",
+                onClick = { onOpenIndependence(state.savePercent) },
+                Modifier.padding(horizontal = ScreenPadding).padding(top = 6.dp),
+                icon = AppIcons.PiggyBank,
+            )
         }
     }
 }
 
 @Composable
-private fun PlanSummaryCard(plan: SalaryPlan, unsortedMinor: Long = 0, onOpenSort: () -> Unit = {}) {
-    val colors = planColors()
-    AppCard(Modifier.fillMaxWidth()) {
-        Text("You can spend up to", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(verticalAlignment = Alignment.Bottom) {
-            RollingAmount(plan.spendMinor, "RWF")
-            Spacer(Modifier.width(8.dp))
-            Text("a month", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
-        }
-        Text(
-            "About ${roughMoneyText(plan.perDayMinor, "RWF")} a day.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(16.dp))
-
-        val segments = listOf(
-            Segment("Payments to make", plan.paymentsMinor, colors.payments),
-            Segment("Essentials", plan.essentialMinor, colors.essential),
-            Segment("Flexible", plan.flexibleMinor, colors.flexible),
-            Segment("Left over", plan.leftOverMinor, colors.leftOver),
-            Segment("Saved", plan.saveMinor, colors.save),
-        ).filter { it.minor > 0 }
-        val hide = LocalHideAmounts.current
-        ShareBar(
-            segments.map { it.color to it.minor },
-            description = segments.joinToString(", ") { if (hide) it.name else "${it.name} ${Money.format(it.minor, "RWF")}" },
-            height = 14.dp,
-        )
-        Spacer(Modifier.height(12.dp))
-        segments.forEach { segment ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(segment.color))
-                Spacer(Modifier.width(10.dp))
-                Text(segment.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Text(moneyText(segment.minor, "RWF"), style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        HorizontalDivider(color = AppTheme.colors.grid)
-        Spacer(Modifier.height(12.dp))
-        Text(fitText(plan), style = MaterialTheme.typography.bodyMedium)
-        if (unsortedWorthSorting(unsortedMinor, plan.usualMinor)) {
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "About ${roughMoneyText(unsortedMinor, "RWF")} a month of this was never sorted, so it counts as Other spending. " +
-                    "Sorting it tells the plan what's essential, and money you moved to your own accounts or Binance stops counting as spending.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+private fun PlanSummary(plan: SalaryPlan, unsortedMinor: Long = 0, onOpenSort: () -> Unit = {}) {
+    val colors = AppTheme.colors
+    PagePart("You can spend up to") {
+        Column(Modifier.padding(horizontal = PageEdge)) {
+            RollingAmount(plan.spendMinor, "RWF", style = MaterialTheme.typography.displayLarge)
+            Text("a month, about ${roughMoneyText(plan.perDayMinor, "RWF")} a day.", style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(16.dp))
+            val segments = listOf(
+                Segment("Payments to make", plan.paymentsMinor, markOf(Hue.YELLOW)),
+                Segment("Essentials", plan.essentialMinor, markOf(Hue.BLUE)),
+                Segment("Flexible", plan.flexibleMinor, colors.ink),
+                Segment("Left over", plan.leftOverMinor, colors.chartMuted),
+                Segment("Saved", plan.saveMinor, markOf(Hue.AQUA)),
+            ).filter { it.minor > 0 }
+            val hide = LocalHideAmounts.current
+            ShareBar(
+                segments.map { it.color to it.minor },
+                description = segments.joinToString(", ") { if (hide) it.name else "${it.name} ${Money.format(it.minor, "RWF")}" },
             )
-            TextButton(onClick = onOpenSort, contentPadding = PaddingValues(horizontal = 0.dp)) { Text("Sort spending") }
+            Spacer(Modifier.height(10.dp))
+            segments.forEach { segment ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(segment.color))
+                    Spacer(Modifier.width(10.dp))
+                    Text(segment.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    AmountText(segment.minor, "RWF", style = Figures.row, showCurrency = false)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(fitText(plan), style = MaterialTheme.typography.bodyLarge)
+            if (unsortedWorthSorting(unsortedMinor, plan.usualMinor)) {
+                Spacer(Modifier.height(12.dp))
+                Small(
+                    "About ${roughMoneyText(unsortedMinor, "RWF")} a month of this was never sorted, so it counts as Other spending. " +
+                        "Sorting it tells the plan what's essential, and money you moved to your own accounts or Binance stops counting as spending.",
+                )
+                Spacer(Modifier.height(4.dp))
+                SmallButton("Sort spending", onOpenSort)
+            }
         }
     }
 }
@@ -567,7 +537,7 @@ private fun roomHelp(plan: SalaryPlan): String =
 private data class Segment(val name: String, val minor: Long, val color: Color)
 
 @Composable
-private fun PlanLinesCard(
+private fun PlanLines(
     title: String,
     subtitle: String,
     lines: List<PlanLine>,
@@ -576,56 +546,33 @@ private fun PlanLinesCard(
     onOpenCategory: (Category) -> Unit = {},
 ) {
     if (lines.isEmpty()) return
-    AppCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 16.dp)) {
-        Column(Modifier.padding(horizontal = 20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Text(moneyText(lines.sumOf { it.planMinor }, "RWF"), style = MaterialTheme.typography.titleSmall)
-            }
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.height(8.dp))
-        lines.forEachIndexed { i, line ->
-            if (i > 0) HorizontalDivider(Modifier.padding(start = 74.dp, end = 20.dp), color = AppTheme.colors.grid)
+    val muted = AppTheme.colors.muted
+    PagePart(title, subtitle = "${moneyText(lines.sumOf { it.planMinor }, "RWF")}. $subtitle") {
+        lines.forEach { line ->
             Row(
                 Modifier.fillMaxWidth()
                     .opensNext()
                     .clickable(onClickLabel = "See ${line.category.name}") { onOpenCategory(line.category) }
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                    .padding(horizontal = PageEdge, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CategoryAvatar(line.category, size = 40.dp)
+                CategoryAvatar(line.category)
                 Spacer(Modifier.width(14.dp))
                 // Rough, like every "usually" in the app; the cut is taken from the figure shown.
                 val usual = Money.rough(line.usualMinor, "RWF")
                 val cut = usual - line.planMinor
-                Column(Modifier.weight(1f)) {
-                    Text(line.category.name, style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "Usually ${moneyText(usual, "RWF")}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                val fromLeftOver = shareLeftOver && line.planMinor == 0L
-                Column(horizontalAlignment = Alignment.End) {
-                    if (fromLeftOver) {
-                        Text(
-                            "From the left over",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        Text(moneyText(line.planMinor, "RWF"), style = MaterialTheme.typography.titleSmall)
-                    }
-                    if (cut >= 500 && !fromLeftOver) {
-                        Text(
-                            "${moneyText(cut, "RWF")} less",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                WordsAndEnd(
+                    end = {
+                        if (shareLeftOver && line.planMinor == 0L) {
+                            Text("From the left over", style = MaterialTheme.typography.bodySmall, color = muted)
+                        } else {
+                            AmountText(line.planMinor, "RWF", style = Figures.row, showCurrency = false)
+                            if (cut >= 500) Text("${moneyText(cut, "RWF")} less", style = MaterialTheme.typography.bodySmall, color = muted)
+                        }
+                    },
+                ) {
+                    Text(line.category.name, style = MaterialTheme.typography.titleMedium)
+                    Text("Usually ${moneyText(usual, "RWF")}", style = MaterialTheme.typography.bodySmall, color = muted)
                 }
             }
         }

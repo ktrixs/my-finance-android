@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,10 +58,10 @@ class PadKey(
 
 /**
  * The app's own number keys, for amounts and for the PIN. They are large, always in the same place and there from
- * the start, where the phone's keyboard slides in over half of the page. [left] and [right] stand beside the nought.
+ * the start, where the phone's keyboard slides in over half of the page. [left] and [right] stand beside the nought, if any.
  */
 @Composable
-fun KeyPad(onDigit: (Char) -> Unit, left: PadKey, right: PadKey, modifier: Modifier = Modifier, enabled: Boolean = true, keyHeight: Dp = 56.dp) {
+fun KeyPad(onDigit: (Char) -> Unit, left: PadKey?, right: PadKey?, modifier: Modifier = Modifier, enabled: Boolean = true, keyHeight: Dp = 58.dp) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(KeyGap)) {
         for (row in DIGITS) {
             Row(horizontalArrangement = Arrangement.spacedBy(KeyGap)) {
@@ -75,18 +76,15 @@ fun KeyPad(onDigit: (Char) -> Unit, left: PadKey, right: PadKey, modifier: Modif
     }
 }
 
-/** The height of the whole pad with keys of [keyHeight]. */
-fun keyPadHeight(keyHeight: Dp): Dp = keyHeight * 4 + KeyGap * 3
-
 @Composable
 private fun RowScope.DigitKey(digit: Char, enabled: Boolean, height: Dp, onDigit: (Char) -> Unit) =
     Key(height, enabled, onPress = { onDigit(digit) }) { KeyText(digit.toString(), height) }
 
 @Composable
-private fun RowScope.OtherKey(key: PadKey, enabled: Boolean, height: Dp) =
-    Key(height, enabled && key.enabled, key.onPress, Modifier.semantics { contentDescription = key.description }, key.strong, key.onHold) {
+private fun RowScope.OtherKey(key: PadKey?, enabled: Boolean, height: Dp) =
+    if (key == null) Spacer(Modifier.weight(1f)) else Key(height, enabled && key.enabled, key.onPress, Modifier.semantics { contentDescription = key.description }, key.strong, bare = !key.strong, onHold = key.onHold) {
         when {
-            key.icon != null -> Icon(key.icon, contentDescription = null, modifier = Modifier.size(24.dp))
+            key.icon != null -> Icon(key.icon, contentDescription = null, modifier = Modifier.size(27.dp))
             key.label != null -> KeyText(key.label, height)
         }
     }
@@ -98,17 +96,19 @@ private fun RowScope.Key(
     onPress: () -> Unit,
     modifier: Modifier = Modifier,
     strong: Boolean = false,
+    bare: Boolean = false,
     onHold: (() -> Unit)? = null,
     face: @Composable () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
+    val colors = AppTheme.colors
     val haptics = LocalHapticFeedback.current
     val press = remember { MutableInteractionSource() }
     val down by press.collectIsPressedAsState()
     // Lights up at once and goes out slowly, so even the quickest tap is seen.
     val light = animateFloatAsState(if (down) 1f else 0f, if (down) snap() else tween(260), label = "light")
-    val rest = if (strong) scheme.primary else if (AppTheme.colors.dark) scheme.surfaceContainer else AppTheme.colors.card
-    val lit = if (strong) scheme.inversePrimary else scheme.surfaceContainerHighest
+    // A key without a number says what it does by its icon, and needs no ground until it is pressed.
+    val rest = if (strong) colors.ink else if (bare) colors.page else colors.box
+    val lit = if (strong) lerp(colors.ink, colors.page, 0.3f) else colors.boxDeep
     Box(
         Modifier
             .weight(1f)
@@ -131,7 +131,7 @@ private fun RowScope.Key(
             .alpha(if (enabled) 1f else 0.38f),
         contentAlignment = Alignment.Center,
     ) {
-        CompositionLocalProvider(LocalContentColor provides if (strong) scheme.onPrimary else scheme.onSurface, content = face)
+        CompositionLocalProvider(LocalContentColor provides if (strong) colors.onInk else colors.ink, content = face)
     }
 }
 
@@ -139,10 +139,10 @@ private fun RowScope.Key(
 @Composable
 private fun KeyText(text: String, height: Dp) {
     val size = with(LocalDensity.current) { minOf(KEY_TEXT.toPx(), height.toPx() * 0.5f).toSp() }
-    Text(text, style = MaterialTheme.typography.headlineMedium.copy(fontSize = size, lineHeight = size * 1.2f), maxLines = 1)
+    Text(text, style = MaterialTheme.typography.displaySmall.copy(fontSize = size, lineHeight = size * 1.2f, letterSpacing = 0.sp), maxLines = 1)
 }
 
 private val DIGITS = listOf("123", "456", "789")
 private val KeyGap = 8.dp
-private val KeyShape = RoundedCornerShape(18.dp)
-private val KEY_TEXT = 23.sp
+private val KeyShape = RoundedCornerShape(percent = 50)
+private val KEY_TEXT = 27.sp

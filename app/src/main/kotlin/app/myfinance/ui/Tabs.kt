@@ -4,7 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -64,6 +63,7 @@ import app.myfinance.ui.motion.Motion
 import app.myfinance.ui.motion.Sinks
 import app.myfinance.ui.motion.raises
 import app.myfinance.ui.motion.rememberSliding
+import app.myfinance.ui.theme.AppTheme
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -71,11 +71,11 @@ import kotlinx.coroutines.launch
 
 /** The places along the bottom of the app. What moves money is in the middle, between what moved and what it tells you. */
 enum class Tab(val label: String, val icon: ImageVector) {
-    HOME("Home", AppIcons.Home),
-    ACTIVITY("Activity", AppIcons.ReceiptLong),
-    PAY("Pay", AppIcons.Send),
-    INSIGHTS("Insights", AppIcons.Insights),
-    BUDGETS("Budgets", AppIcons.Savings),
+    HOME("Home", AppIcons.House),
+    ACTIVITY("Activity", AppIcons.List),
+    PAY("Pay", AppIcons.PaperPlane),
+    INSIGHTS("Insights", AppIcons.ChartBar),
+    BUDGETS("Budgets", AppIcons.PiggyBank),
 }
 
 /**
@@ -158,17 +158,17 @@ val LocalBarRoom = staticCompositionLocalOf { 0.dp }
 internal fun barRoom(): Dp = barHeight() + BAR_MARGIN
 
 @Composable
-private fun barHeight(): Dp = with(LocalDensity.current) { maxOf(BAR_HEIGHT, 43.dp + MaterialTheme.typography.labelMedium.lineHeight.toDp()) }
+private fun barHeight(): Dp = with(LocalDensity.current) { maxOf(BAR_HEIGHT, 44.dp + MaterialTheme.typography.labelSmall.lineHeight.toDp()) }
 
 /**
- * The bar along the bottom with [tabs], floating over the page: what scrolls under it fades out. The chosen tab
- * stands on a raised pill, which slides over to the next one and stretches on the way.
+ * The bar along the bottom with [tabs], floating over the page and dark in both modes: what scrolls under it fades
+ * out. The chosen tab stands on a raised pill, which slides over to the next one and stretches on the way.
  */
 @Composable
 fun TabBar(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier, tabs: List<Tab> = Tab.entries) {
     val haptics = LocalHapticFeedback.current
-    val scheme = MaterialTheme.colorScheme
-    val fade = scheme.background
+    val colors = AppTheme.colors
+    val fade = colors.page
     Box(
         modifier
             .fillMaxWidth()
@@ -179,15 +179,14 @@ fun TabBar(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier,
         contentAlignment = Alignment.Center,
     ) {
         val room = roomBeside(tabs.size, BAR_WIDTH, apart = 10.dp)
-        val names = rememberFitting(tabs.map { it.label }, MaterialTheme.typography.labelMedium, room)
+        val names = rememberFitting(tabs.map { it.label }, MaterialTheme.typography.labelSmall, room)
         Row(
             Modifier
                 .widthIn(max = BAR_WIDTH)
-                .shadow(10.dp, CircleShape)
-                .background(scheme.surfaceContainerHigh)
-                .border(1.dp, scheme.outlineVariant.copy(alpha = 0.7f), CircleShape)
+                .shadow(8.dp, CircleShape)
+                .background(colors.bar)
                 .height(barHeight())
-                .raises(rememberSliding(tabs.indexOf(current)), tabs.size, scheme.surfaceBright, inset = 5.dp)
+                .raises(rememberSliding(tabs.indexOf(current)), tabs.size, colors.barChosen, inset = 6.dp)
                 .selectableGroup(),
         ) {
             tabs.forEach { tab ->
@@ -208,8 +207,8 @@ fun TabBar(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier,
 
 @Composable
 private fun TabItem(tab: Tab, selected: Boolean, style: TextStyle, onClick: () -> Unit, modifier: Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    val color by animateColorAsState(if (selected) scheme.primary else scheme.onSurfaceVariant, tween(180), label = "tab colour")
+    val colors = AppTheme.colors
+    val color by animateColorAsState(if (selected) colors.barInk else colors.barMuted, tween(180), label = "tab colour")
     // The icon hops when it is chosen: it starts a little smaller and springs to size.
     val hop = remember { Animatable(1f) }
     LaunchedEffect(selected) {
@@ -241,7 +240,7 @@ private fun TabItem(tab: Tab, selected: Boolean, style: TextStyle, onClick: () -
 /** Work that can wait does so until the screen hasn't been touched for this long. */
 internal const val QUIET_MS = 700L
 private val SHIFT = 36.dp
-private val BAR_HEIGHT = 64.dp
+private val BAR_HEIGHT = 66.dp
 private val BAR_WIDTH = 460.dp
 private val BAR_MARGIN = 10.dp
 private const val SLICES = 10

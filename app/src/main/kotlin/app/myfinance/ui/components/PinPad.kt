@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,9 +23,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.Motion
+import app.myfinance.ui.theme.AppTheme
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -52,7 +53,7 @@ fun PinDots(length: Int, modifier: Modifier = Modifier, wrong: Int = 0) {
             .semantics { contentDescription = "$length digits entered" }
             // Three times left and right, less far each time.
             .graphicsLayer { translationX = sin(shake.value * 6 * PI.toFloat()) * shake.value * 14.dp.toPx() },
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         repeat(maxOf(length, 4)) { index -> PinDot(typed = index < length) }
     }
@@ -61,11 +62,11 @@ fun PinDots(length: Int, modifier: Modifier = Modifier, wrong: Int = 0) {
 @Composable
 private fun PinDot(typed: Boolean) {
     val full = animateFloatAsState(if (typed) 1f else 0f, if (typed) Motion.lively(stiffness = 900f) else tween(120), label = "dot")
-    val color = MaterialTheme.colorScheme.primary
-    val ring = MaterialTheme.colorScheme.outline
+    val color = AppTheme.colors.ink
+    val ring = AppTheme.colors.faint
     Spacer(
-        Modifier.size(14.dp).drawBehind {
-            val line = 1.5.dp.toPx()
+        Modifier.size(16.dp).drawBehind {
+            val line = 2.dp.toPx()
             val t = full.value
             if (t < 1f) drawCircle(ring, (size.minDimension - line) / 2, style = Stroke(line))
             if (t > 0f) drawCircle(color, size.minDimension / 2 * t)
@@ -73,20 +74,20 @@ private fun PinDot(typed: Boolean) {
     )
 }
 
-/** The keys to type the PIN with: what was typed goes back on the left, and the tick on the right tries it. */
+/** The keys to type the PIN with, with the way in without it on the left if there is one ([onFingerprint]). */
 @Composable
 fun PinPad(
     onDigit: (Char) -> Unit,
     onDelete: () -> Unit,
-    onSubmit: () -> Unit,
-    submitEnabled: Boolean,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    keyHeight: Dp = 64.dp,
+    onFingerprint: (() -> Unit)? = null,
 ) = KeyPad(
     onDigit = onDigit,
-    left = PadKey("Delete last digit", icon = AppIcons.Backspace, onPress = onDelete),
-    right = PadKey("Unlock", icon = AppIcons.Check, enabled = submitEnabled, strong = submitEnabled, onPress = onSubmit),
+    left = onFingerprint?.let { PadKey("Use fingerprint", icon = AppIcons.Fingerprint, onPress = it) },
+    right = PadKey("Delete last digit", icon = AppIcons.Backspace, onPress = onDelete),
     modifier = modifier,
     enabled = enabled,
-    keyHeight = 64.dp,
+    keyHeight = keyHeight,
 )

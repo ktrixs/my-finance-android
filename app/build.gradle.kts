@@ -116,7 +116,6 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
-    implementation(libs.compose.material.icons.core)
     debugImplementation(libs.compose.ui.tooling)
 
     implementation(libs.hilt.android)
@@ -151,9 +150,15 @@ tasks.withType<Test>().configureEach {
     // Robolectric downloads Android's framework jars at test time. A machine that can't reach Maven
     // Central directly can point it at a mirror with -ProbolectricRepoUrl=... (or in gradle.properties).
     providers.gradleProperty("robolectricRepoUrl").orNull?.let { systemProperty("robolectric.dependency.repo.url", it) }
-    // Screenshots are written here when -Pscreenshots is given; otherwise the screenshot tests skip.
+    // Screenshots are written here when -Pscreenshots is given; otherwise the screenshot tests skip. With -Pphone
+    // and -Ptext every page is on that phone or has text of that size instead, in a folder named after them.
+    val phone = providers.gradleProperty("phone").orNull
+    val text = providers.gradleProperty("text").orNull
+    phone?.let { systemProperty("screenshots.phone", it) }
+    text?.let { systemProperty("screenshots.text", it) }
     providers.gradleProperty("screenshots").orNull?.let {
-        systemProperty("screenshots.dir", layout.buildDirectory.dir("screenshots").get().asFile.absolutePath)
+        val folder = listOfNotNull("screenshots", phone, text?.let { "text-$it" }).joinToString("-")
+        systemProperty("screenshots.dir", layout.buildDirectory.dir(folder).get().asFile.absolutePath)
     }
     // The same for the film of the app in motion (MotionFilm), with -Pfilm.
     providers.gradleProperty("film").orNull?.let {

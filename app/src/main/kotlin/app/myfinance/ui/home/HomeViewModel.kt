@@ -8,13 +8,14 @@ import app.myfinance.data.LedgerRepository
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ingest.imap.GmailConnection
-import app.myfinance.parser.Wallet
 import app.myfinance.pay.KnownPayees
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.PaymentsRepository
 import app.myfinance.sms.SmsFeature
 import app.myfinance.ui.plan.MaybePaid
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.LocalDate
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,8 +28,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import javax.inject.Inject
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
@@ -58,13 +57,18 @@ class HomeViewModel @Inject constructor(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
-    private val _bring = MutableStateFlow<Wallet?>(null)
+    private val _toTop = MutableStateFlow(false)
 
-    /** The account whose card should come to the front of the deck, until it has. */
-    val bring: StateFlow<Wallet?> = _bring.asStateFlow()
+    /** Whether Home should go back to its top, where the balances are, until it has. */
+    val toTop: StateFlow<Boolean> = _toTop.asStateFlow()
 
-    fun bringForward(account: Wallet?) {
-        _bring.value = account
+    /** A payment went through: back on Home, the balance it came from turns down in sight. */
+    fun paid() {
+        _toTop.value = true
+    }
+
+    fun atTop() {
+        _toTop.value = false
     }
 
     /** Sets the day the next salary comes; null goes back to the day of the last one. */

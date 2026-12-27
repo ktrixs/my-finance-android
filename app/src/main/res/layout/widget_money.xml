@@ -21,16 +21,17 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:fontFamily="sans-serif-medium"
             android:maxLines="1"
             android:text="@string/widget_title"
-            android:textColor="#E6FFFFFF"
+            android:textColor="@color/widget_ink"
             android:textSize="13sp" />
 
         <TextView
             android:id="@+id/widget_time"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="#B3FFFFFF"
+            android:textColor="@color/widget_muted"
             android:textSize="12sp" />
     </LinearLayout>
 
@@ -45,7 +46,7 @@
         android:gravity="center_vertical"
         android:maxLines="1"
         android:text="@string/widget_waiting"
-        android:textColor="#FFFFFFFF"
+        android:textColor="@color/widget_ink"
         android:textStyle="bold" />
 
     <LinearLayout
@@ -74,7 +75,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="@string/widget_safe"
-                android:textColor="#E6FFFFFF"
+                android:textColor="@color/widget_muted"
                 android:textSize="11sp" />
 
             <TextView
@@ -87,7 +88,7 @@
                 android:gravity="center_vertical"
                 android:maxLines="1"
                 android:text="@string/widget_waiting"
-                android:textColor="#FFFFFFFF"
+                android:textColor="@color/widget_ink"
                 android:textStyle="bold" />
 
             <TextView
@@ -96,7 +97,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="#B3FFFFFF"
+                android:textColor="@color/widget_muted"
                 android:textSize="11sp" />
         </LinearLayout>
 
@@ -119,7 +120,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="@string/widget_spent"
-                android:textColor="#E6FFFFFF"
+                android:textColor="@color/widget_muted"
                 android:textSize="11sp" />
 
             <TextView
@@ -132,7 +133,7 @@
                 android:gravity="center_vertical"
                 android:maxLines="1"
                 android:text="@string/widget_waiting"
-                android:textColor="#FFFFFFFF"
+                android:textColor="@color/widget_ink"
                 android:textStyle="bold" />
 
             <TextView
@@ -141,7 +142,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="#B3FFFFFF"
+                android:textColor="@color/widget_muted"
                 android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>

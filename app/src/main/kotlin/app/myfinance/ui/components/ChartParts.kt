@@ -31,6 +31,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -45,19 +46,20 @@ import app.myfinance.ui.motion.Motion
 import app.myfinance.ui.motion.Moving
 import app.myfinance.ui.motion.rememberPoints
 import app.myfinance.ui.theme.AppColors
-import app.myfinance.ui.theme.Inter
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.launch
+import app.myfinance.ui.theme.Sans
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.pow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 
-// What the charts share. Marks follow one set of specs: 2dp lines, columns at most 24dp wide with 4dp rounded
-// ends and a square baseline, hairline solid gridlines, dashed reference lines in the secondary text colour, a
-// 2dp ring in the card colour around end dots, and text always in text colours, never the series colour.
-// Whatever moves is read while drawing, so a moving chart is drawn again but not built again.
+// What the charts share. Marks follow one set of specs: lines of 2.5dp in ink over a flat tint, what they are measured
+// against in round grey dots, columns at most 24dp wide with 6dp rounded ends and a square baseline, hairline gridlines,
+// dashed reference lines in the secondary text colour, a ring in the colour of the ground around end dots, and text
+// always in text colours, never the series colour. Whatever moves is read while drawing, so a moving chart is drawn
+// again but not built again.
 
 /**
  * A round number at or above [value], for the top of an axis whose middle gridline is half of it:
@@ -73,9 +75,12 @@ fun niceCeil(value: Double): Double {
 
 private val NICE_STEPS = listOf(1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0)
 
-/** Writes a chart's labels. Each is laid out once, however many frames it is drawn in. */
+/**
+ * Writes a chart's labels. Each is laid out once, however many frames it is drawn in. They have [grown] with the text size
+ * set on the phone, and what a chart leaves free for them has to grow with them.
+ */
 @Immutable
-internal class Labels(private val measurer: TextMeasurer, val quiet: TextStyle, ink: Color) {
+internal class Labels(private val measurer: TextMeasurer, val quiet: TextStyle, ink: Color, val grown: Float) {
     val quietStrong = quiet.copy(fontWeight = FontWeight.Medium)
     val strong = quiet.copy(color = ink, fontWeight = FontWeight.Medium)
     val strongest = quiet.copy(color = ink, fontWeight = FontWeight.SemiBold)
@@ -90,14 +95,13 @@ internal class Labels(private val measurer: TextMeasurer, val quiet: TextStyle, 
         drawText(layout, topLeft = Offset(left.coerceIn(0f, max(0f, size.width - layout.size.width)), y))
     }
 
-    /** The box at the top of a chart that says what the line at [x] shows. */
+    /** The pill at the top of a chart that says what the line at [x] shows. */
     fun DrawScope.tooltip(text: String, x: Float, colors: AppColors) {
-        val layout = measurer.measure(text, strong)
-        val box = Size(layout.size.width + 16.dp.toPx(), layout.size.height + 8.dp.toPx())
-        val left = (x - box.width / 2).coerceIn(0f, max(0f, size.width - box.width))
-        drawRoundRect(colors.card, Offset(left, 0f), box, CornerRadius(8.dp.toPx()))
-        drawRoundRect(colors.axis, Offset(left, 0f), box, CornerRadius(8.dp.toPx()), style = Stroke(1.dp.toPx()))
-        drawText(layout, topLeft = Offset(left + 8.dp.toPx(), 4.dp.toPx()))
+        val layout = measurer.measure(text, strong.copy(color = colors.onInk))
+        val pill = Size(layout.size.width + 24.dp.toPx(), layout.size.height + 12.dp.toPx())
+        val left = (x - pill.width / 2).coerceIn(0f, max(0f, size.width - pill.width))
+        drawRoundRect(colors.ink, Offset(left, 0f), pill, CornerRadius(pill.height / 2))
+        drawText(layout, topLeft = Offset(left + 12.dp.toPx(), 6.dp.toPx()))
     }
 
     enum class Align { LEFT, CENTER, RIGHT }
@@ -106,12 +110,20 @@ internal class Labels(private val measurer: TextMeasurer, val quiet: TextStyle, 
 @Composable
 internal fun rememberLabels(): Labels {
     val measurer = rememberTextMeasurer(cacheSize = 32)
+    val density = LocalDensity.current
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     val ink = MaterialTheme.colorScheme.onSurface
-    return remember(measurer, quiet, ink) {
-        Labels(measurer, TextStyle(fontFamily = Inter, fontSize = 11.sp, color = quiet, fontFeatureSettings = "tnum"), ink)
+    return remember(measurer, density, quiet, ink) {
+        with(density) {
+            val grown = (LABEL.sp.toDp() / LABEL.dp).coerceIn(1f, MOST_GROWN)
+            Labels(measurer, TextStyle(fontFamily = Sans, fontSize = (LABEL * grown).dp.toSp(), color = quiet, fontFeatureSettings = "tnum"), ink, grown)
+        }
     }
 }
+
+/** How large a chart's labels are, and how much larger at most: past that, those side by side would run into each other. */
+private const val LABEL = 12
+private const val MOST_GROWN = 1.35f
 
 /** Where a chart draws its figures: above the labels under it and left of those beside it. */
 internal class Plot(val right: Float, val top: Float, val bottom: Float) {
@@ -126,8 +138,8 @@ internal fun List<Long>.partsOf(top: Double): List<Float> = map { (it.coerceAtLe
 internal fun DrawScope.grid(plot: Plot, colors: AppColors, labels: Labels, value: (Double) -> String) {
     for (i in 0..2) {
         val y = plot.y(i / 2f)
-        drawLine(if (i == 0) colors.axis else colors.grid, Offset(0f, y), Offset(plot.right, y), strokeWidth = 1.dp.toPx())
-        with(labels) { write(value(i / 2.0), size.width, y - 7.dp.toPx(), align = Labels.Align.RIGHT) }
+        drawLine(colors.line, Offset(0f, y), Offset(plot.right, y), strokeWidth = 1.dp.toPx())
+        with(labels) { write(value(i / 2.0), size.width, y - 7.dp.toPx() * grown, align = Labels.Align.RIGHT) }
     }
 }
 
@@ -142,35 +154,51 @@ internal fun DrawScope.reference(plot: Plot, y: Float, color: Color) {
 /** A column with round ends at the top, standing square on the baseline. */
 internal fun DrawScope.column(left: Float, right: Float, top: Float, bottom: Float, color: Color) {
     if (bottom - top < 0.5f) return
-    val r = minOf(4.dp.toPx(), (right - left) / 2, bottom - top)
+    val r = minOf(6.dp.toPx(), (right - left) / 2, bottom - top)
     val path = Path().apply {
         addRoundRect(RoundRect(Rect(left, top, right, bottom), topLeft = CornerRadius(r), topRight = CornerRadius(r)))
     }
     drawPath(path, color)
 }
 
-internal fun Density.lineStroke() = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+internal fun Density.lineStroke() = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
 
-/** The soft colour under a line. */
-internal fun fillUnder(color: Color, plot: Plot, strength: Float = 0.16f): Brush =
-    Brush.verticalGradient(listOf(color.copy(alpha = strength), color.copy(alpha = strength / 8)), startY = plot.top, endY = plot.bottom)
+/** The line of what a figure is measured against: round dots. */
+internal fun Density.dotted() = Stroke(
+    3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round,
+    pathEffect = PathEffect.dashPathEffect(floatArrayOf(0.1f, 6.5.dp.toPx())),
+)
+
+/** How strong the flat tint under a line is. */
+internal const val TINT = 0.07f
+
+/** The tint under a line with no baseline to stand on: it is gone by the [bottom], so that it has no edge there. */
+internal fun fadingTint(color: Color, bottom: Float): Brush =
+    Brush.verticalGradient(0f to color.copy(alpha = 0.11f), 1f to color.copy(alpha = 0f), startY = 0f, endY = bottom)
 
 internal fun DrawScope.dot(at: Offset, color: Color, ring: Color) {
-    drawCircle(ring, 6.dp.toPx(), at)
-    drawCircle(color, 4.dp.toPx(), at)
+    drawCircle(ring, 8.dp.toPx(), at)
+    drawCircle(color, 5.dp.toPx(), at)
 }
+
+/** Where a chart is being read: a hairline from top to bottom. */
+internal fun DrawScope.marker(x: Float, top: Float, bottom: Float, color: Color) =
+    drawLine(color, Offset(x, top), Offset(x, bottom), strokeWidth = 1.5.dp.toPx())
 
 /** A line ready to draw: itself and what is under it, worked out once for as long as it stands still. */
 internal class DrawnLine(val curve: Curve, bottom: Float) {
     private val line = curve.path()
     private val area = curve.area(bottom)
 
-    /** Draws it from its start up to [part] of the way, with a dot where it ends. A ring runs out from the dot as it gets there. */
-    fun DrawScope.draw(part: Float, color: Color, fill: Brush, ring: Color, stroke: Stroke) {
+    /**
+     * Draws it from its start up to [part] of the way over a flat [tint], or one that [fades], with a dot where it ends.
+     * A ring runs out from the dot as it gets there.
+     */
+    fun DrawScope.draw(part: Float, color: Color, ring: Color, stroke: Stroke, tint: Float = TINT, fades: Brush? = null) {
         if (curve.size == 0) return
         val x = lerp(curve.start, curve.end, part)
         clipRect(right = if (part >= 1f) size.width else x) {
-            drawPath(area, fill)
+            if (fades != null) drawPath(area, fades) else drawPath(area, color, alpha = tint)
             drawPath(line, color, style = stroke)
         }
         val end = Offset(x, curve.at(x))

@@ -2,34 +2,25 @@ package app.myfinance.ui.settings
 
 import android.Manifest
 import android.os.Build
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,246 +36,122 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.myfinance.BuildConfig
 import app.myfinance.data.Money
 import app.myfinance.data.settings.AppSettings
-import app.myfinance.ingest.imap.GmailState
+import app.myfinance.data.settings.Appearance
 import app.myfinance.insights.Names
 import app.myfinance.parser.Wallet
 import app.myfinance.reminders.Reminders
-import app.myfinance.ui.Format
+import app.myfinance.ui.components.AccountLinkRow
+import app.myfinance.ui.components.AppDialog
+import app.myfinance.ui.components.AppTextField
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingColumn
-import app.myfinance.ui.components.GmailSetupSection
-import app.myfinance.ui.components.MomoSections
+import app.myfinance.ui.components.ByAiNote
+import app.myfinance.ui.components.LINE_WORDS
+import app.myfinance.ui.components.LinkRow
+import app.myfinance.ui.components.PageEdge
+import app.myfinance.ui.components.PagePart
 import app.myfinance.ui.components.PinField
-import app.myfinance.ui.components.SectionCard
-import app.myfinance.ui.components.StatusLine
-import app.myfinance.ui.motion.opensNext
-import app.myfinance.ui.onboarding.SwitchRow
-import app.myfinance.ui.onboarding.WalletSwitchRow
+import app.myfinance.ui.components.ScreenPadding
+import app.myfinance.ui.components.SmallButton
+import app.myfinance.ui.components.SwitchRow
+import app.myfinance.ui.components.rememberMomoAccess
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.SystemSettings
-import java.time.Instant
-import java.time.ZoneId
+import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.unbroken
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Where the lines of Settings lead. */
+data class SettingsActions(
+    val onBack: () -> Unit = {},
+    /** How one account's messages reach the app. */
+    val onOpenAccount: (Wallet) -> Unit = {},
+    val onOpenReview: () -> Unit = {},
+    val onOpenRules: () -> Unit = {},
+    val onOpenSort: () -> Unit = {},
+    val onOpenLoans: () -> Unit = {},
+)
+
+/** What can be changed on the page itself. */
+data class SettingsChanges(
+    val onAppearance: (Appearance) -> Unit = {},
+    val onName: (String) -> Unit = {},
+    val onFareGuess: (Boolean) -> Unit = {},
+    val onFareRange: (Long, Long) -> Unit = { _, _ -> },
+    val onNotify: (Notify, Boolean) -> Unit = { _, _ -> },
+    val onAllowNotifications: () -> Unit = {},
+    val onHideAmounts: (Boolean) -> Unit = {},
+    val onFingerprint: (Boolean) -> Unit = {},
+    val onChangePin: () -> Unit = {},
+    val onLockNow: () -> Unit = {},
+)
+
+/** What Settings shows besides the settings themselves. */
+@Immutable
+data class SettingsFacts(
+    /** Each account with how its messages reach the app, in a few words. */
+    val accounts: List<Pair<Wallet, String>> = emptyList(),
+    val rules: Int = 0,
+    val toReview: Int = 0,
+    val canNotify: Boolean = true,
+    /** Whether this phone knows a fingerprint. */
+    val fingerprint: Boolean = false,
+)
+
 @Composable
-fun SettingsScreen(
-    onBack: () -> Unit,
-    onOpenReview: () -> Unit,
-    onOpenRules: () -> Unit,
-    onOpenSort: () -> Unit,
-    onOpenLoans: () -> Unit,
-    onConnectBinance: () -> Unit = {},
-    viewModel: SettingsViewModel = hiltViewModel(),
-) {
+fun SettingsScreen(actions: SettingsActions, viewModel: SettingsViewModel = hiltViewModel()) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val wallets by viewModel.wallets.collectAsStateWithLifecycle()
     val reviewCount by viewModel.reviewCount.collectAsStateWithLifecycle()
     val ruleCount by viewModel.ruleCount.collectAsStateWithLifecycle()
-    val missingDetails by viewModel.alertsMissingDetails.collectAsStateWithLifecycle()
+    val gmail by viewModel.gmailState.collectAsStateWithLifecycle()
+    val form by viewModel.form.collectAsStateWithLifecycle()
+    val momo = rememberMomoAccess(viewModel.sms)
     val context = LocalContext.current
     // Which switch asked Android for permission to notify: it turns on only if you allow it.
     var askingFor by rememberSaveable { mutableStateOf<Notify?>(null) }
     var canNotify by remember { mutableStateOf(Reminders.canNotify(context)) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         canNotify = granted
-        when (askingFor) {
-            Notify.BUDGETS -> viewModel.setBudgetAlerts(granted)
-            Notify.BILLS -> viewModel.setBillReminders(granted)
-            Notify.MONTH -> viewModel.setMonthReview(granted)
-            null -> Unit
-        }
+        askingFor?.let { viewModel.setNotify(it, granted) }
         askingFor = null
     }
     // Only Android 13 and later ask; before that the app may always notify.
     val askToNotify = { if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
-    val switchNotify = { kind: Notify, on: Boolean ->
-        if (on && !Reminders.canNotify(context)) {
-            askingFor = kind
-            askToNotify()
-        } else {
-            when (kind) {
-                Notify.BUDGETS -> viewModel.setBudgetAlerts(on)
-                Notify.BILLS -> viewModel.setBillReminders(on)
-                Notify.MONTH -> viewModel.setMonthReview(on)
-            }
-        }
-    }
-    val form by viewModel.form.collectAsStateWithLifecycle()
-    val gmail by viewModel.gmailState.collectAsStateWithLifecycle()
     var changingPin by remember { mutableStateOf(false) }
     val current = settings ?: return
 
-    Scaffold(
-        topBar = { AppTopBar("Settings", onBack = onBack) },
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { padding ->
-        ArrivingColumn(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp), gap = 16.dp) {
-            AppearanceCard(current.appearance, viewModel::setAppearance)
-
-            SectionCard("Your name") {
-                Text(
-                    "As your bank writes it. Used to recognise money moved between your own accounts.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                OutlinedTextField(
-                    value = form.name ?: current.ownerName,
-                    onValueChange = viewModel::setName,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (form.name != null && form.name != current.ownerName) {
-                    Button(onClick = viewModel::saveName, enabled = !form.name.isNullOrBlank()) { Text("Save name") }
+    SettingsContent(
+        current,
+        SettingsFacts(
+            accounts = SHOWN_ACCOUNTS.map { type ->
+                type to AccountStatus.of(type, wallets.any { it.type == type && it.enabled }, momo, current, gmail)
+            },
+            rules = ruleCount,
+            toReview = reviewCount,
+            canNotify = canNotify,
+            fingerprint = SystemSettings.biometricAvailable(context),
+        ),
+        actions,
+        SettingsChanges(
+            onAppearance = viewModel::setAppearance,
+            onName = viewModel::saveName,
+            onFareGuess = viewModel::setFareGuess,
+            onFareRange = viewModel::setFareRange,
+            onNotify = { kind, on ->
+                if (on && !Reminders.canNotify(context)) {
+                    askingFor = kind
+                    askToNotify()
+                } else {
+                    viewModel.setNotify(kind, on)
                 }
-                if (current.learnedNames.isNotEmpty()) {
-                    Text(
-                        "I&M's alerts call you " + current.learnedNames.joinToString(" or ") { Names.display(it) } +
-                            ", so money between I&M and your MoMo in that name is known too.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            var editingFares by remember { mutableStateOf(false) }
-            SectionCard("Guesses") {
-                SwitchRow(
-                    "Guess transport fares",
-                    "MoMo payments to people from ${Money.format(current.fareMinMinor, "RWF")} to " +
-                        "${Money.format(current.fareMaxMinor, "RWF")} go under Transport, marked as a guess. " +
-                        "Friends who also send you money are left out.",
-                    current.fareGuess,
-                    viewModel::setFareGuess,
-                )
-                if (current.fareGuess) {
-                    OutlinedButton(onClick = { editingFares = true }) { Text("Change the amounts") }
-                }
-            }
-            if (editingFares) {
-                FareRangeDialog(
-                    current.fareMinMinor,
-                    current.fareMaxMinor,
-                    onDismiss = { editingFares = false },
-                    onSave = { min, max ->
-                        editingFares = false
-                        viewModel.setFareRange(min, max)
-                    },
-                )
-            }
-
-            SectionCard("Categories and budgets") {
-                LinkRow("Category rules", if (ruleCount == 1) "1 rule" else "$ruleCount rules", onOpenRules)
-                LinkRow("Sort unsorted spending", "Payees the app doesn't know yet", onOpenSort)
-                LinkRow("Loans", "Who owes you, and who you owe", onOpenLoans)
-            }
-
-            SectionCard("Notifications") {
-                SwitchRow("Budget alerts", "A notification at 80% and when a budget runs out", current.budgetAlerts) { switchNotify(Notify.BUDGETS, it) }
-                SwitchRow(
-                    "Bills due tomorrow",
-                    "At 8 in the morning, the day before a regular payment is due",
-                    current.billReminders,
-                ) { switchNotify(Notify.BILLS, it) }
-                SwitchRow(
-                    "Month in review",
-                    "On the 1st: what you spent last month, where most of it went and what you saved",
-                    current.monthReview,
-                ) { switchNotify(Notify.MONTH, it) }
-                if (!canNotify && (current.budgetAlerts || current.billReminders || current.monthReview)) {
-                    Text(
-                        "Android isn't letting the app notify you yet, so these can't reach you.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    OutlinedButton(onClick = { askToNotify() }) {
-                        Text("Allow notifications")
-                    }
-                }
-            }
-
-            SectionCard("Privacy") {
-                SwitchRow(
-                    "Hide amounts",
-                    "Dots instead of figures, until you tap the eye on Home",
-                    current.hideAmounts,
-                    viewModel::setHideAmounts,
-                )
-            }
-
-            YourDataSection()
-
-            SectionCard("Accounts shown") {
-                val shown = { type: Wallet -> wallets.any { it.type == type && it.enabled } }
-                WalletSwitchRow(Wallet.MOMO, "MTN MoMo", null, shown(Wallet.MOMO)) { viewModel.setWalletShown(Wallet.MOMO, it) }
-                WalletSwitchRow(Wallet.IM_BANK, "I&M Bank", null, shown(Wallet.IM_BANK)) { viewModel.setWalletShown(Wallet.IM_BANK, it) }
-                // Not everyone with MoMo saves on MoKash: it comes with its first message.
-                if (wallets.any { it.type == Wallet.MOKASH }) {
-                    WalletSwitchRow(Wallet.MOKASH, "MoKash", "Your savings inside MoMo", shown(Wallet.MOKASH)) { viewModel.setWalletShown(Wallet.MOKASH, it) }
-                }
-                WalletSwitchRow(Wallet.BINANCE, "Binance", null, shown(Wallet.BINANCE)) { viewModel.setWalletShown(Wallet.BINANCE, it) }
-            }
-
-            MomoSections(viewModel.sms, form.smsImport, viewModel::importSms)
-
-            val connectedEmail = current.imapEmail
-            GmailSetupSection(
-                email = form.gmailEmail ?: connectedEmail.orEmpty(),
-                onEmailChange = viewModel::setGmailEmail,
-                status = form.gmail,
-                onConnect = { viewModel.connectGmail(connectedEmail, it) },
-            ) {
-                if (connectedEmail != null) {
-                    GmailConnected(connectedEmail, current, gmail, missingDetails, viewModel::syncGmailNow, viewModel::rereadGmail, viewModel::disconnectGmail)
-                }
-            }
-
-            BinanceSection(
-                current,
-                onConnect = onConnectBinance,
-                onSyncNow = viewModel::syncBinanceNow,
-                onDisconnect = viewModel::disconnectBinance,
-            )
-
-            SectionCard("Security") {
-                OutlinedButton(onClick = { changingPin = true }) { Text("Change PIN") }
-                if (SystemSettings.biometricAvailable(context)) {
-                    SwitchRow("Unlock with fingerprint", null, current.biometricEnabled, viewModel::setBiometric)
-                }
-                OutlinedButton(onClick = viewModel::lockNow) { Text("Lock now") }
-            }
-
-            SectionCard("Alerts to review") {
-                Text(
-                    if (reviewCount == 0) "Nothing to review." else "$reviewCount alert(s) in a layout the app doesn't know yet.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                if (reviewCount > 0) OutlinedButton(onClick = onOpenReview) { Text("Review") }
-            }
-
-            SectionCard("About") {
-                Text(
-                    "My Finance ${BuildConfig.VERSION_NAME}. Your data stays on this phone in an encrypted database. " +
-                        "Only the backups you make under Your data keep a copy anywhere else. The app only reads from " +
-                        "the accounts you connect (Gmail for I&M's alerts and, if you turn that on, Binance's about card " +
-                        "payments; Binance with a read-only key) and sends them nothing.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Text(
-                    "MTN MoMo, MoKash, Airtel, I&M Bank and Binance are names of the companies that own them, and so are " +
-                        "their logos. They only say which account or number is meant: none of these companies made this " +
-                        "app, and it isn't connected with them.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "Text is set in Inter, by The Inter Project Authors, under the SIL Open Font License 1.1. " +
-                        "Icons are Material Symbols by Google, under the Apache License 2.0.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+            },
+            onAllowNotifications = { askToNotify() },
+            onHideAmounts = viewModel::setHideAmounts,
+            onFingerprint = viewModel::setBiometric,
+            onChangePin = { changingPin = true },
+            onLockNow = viewModel::lockNow,
+        ),
+    ) { YourDataSection() }
 
     if (changingPin) {
         ChangePinDialog(
@@ -298,130 +165,195 @@ fun SettingsScreen(
     }
 }
 
-/** "The last check read 12 alert emails: 2 new, 197 filled in." Null before a check has counted anything. */
-/** Binance with a read-only key: connect, see how the syncs go, sync now or disconnect. */
-@Composable
-private fun BinanceSection(settings: AppSettings, onConnect: () -> Unit, onSyncNow: () -> Unit, onDisconnect: () -> Unit) {
-    var confirmDisconnect by remember { mutableStateOf(false) }
-    SectionCard("Binance") {
-        val hint = settings.binanceKeyHint
-        if (hint == null) {
-            Text(
-                "Let the app read your Binance balance, P2P orders, transfers and Binance Pay with a read-only key. P2P buys " +
-                    "are matched to the MoMo or I&M payment that paid for them. The key can't trade or withdraw.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Button(onClick = onConnect) { Text("Connect Binance") }
-        } else {
-            val last = settings.binanceLastSyncMs
-            if (last != null) {
-                val offset = ZoneId.systemDefault().rules.getOffset(Instant.ofEpochMilli(last)).totalSeconds
-                StatusLine(true, "Connected with the key ending $hint. Last synced ${Format.dateTime(last, offset)}.")
-            } else if (settings.binanceLastError == null) {
-                StatusLine(true, "Connected with the key ending $hint. Reading your Binance…")
-            }
-            binanceSyncText(settings)?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            settings.binanceLastError?.let { StatusLine(false, it) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onSyncNow) { Text("Sync now") }
-                TextButton(onClick = onConnect) { Text("Change key") }
-                TextButton(onClick = { confirmDisconnect = true }) { Text("Disconnect") }
-            }
-        }
-    }
-    if (confirmDisconnect) {
-        AlertDialog(
-            onDismissRequest = { confirmDisconnect = false },
-            title = { Text("Disconnect Binance?") },
-            text = {
-                Text(
-                    "The app forgets the key and stops syncing. What it already read stays, and the balance goes back " +
-                        "to what you type in. To be sure the key can't be used, delete it in Binance's API Management too.",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDisconnect = false
-                    onDisconnect()
-                }) { Text("Disconnect") }
-            },
-            dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Keep it") } },
-        )
-    }
-}
+private val SHOWN_ACCOUNTS = listOf(Wallet.MOMO, Wallet.IM_BANK, Wallet.BINANCE)
 
-/** "The last sync read 12 P2P orders; 11 went with a MoMo or I&M payment." */
-internal fun binanceSyncText(settings: AppSettings): String? {
-    val orders = settings.binanceLastOrders ?: return null
-    if (orders == 0) return "The last sync found no P2P orders in USDT."
-    val matched = settings.binanceLastMatched ?: 0
-    return "The last sync read $orders P2P ${if (orders == 1) "order" else "orders"}; $matched went with a MoMo or I&M payment."
-}
-
-/** The Gmail that is connected: how reading I&M's alerts in it is going, and what you can do about it. */
+/** Every setting in one line each, by what it is about. What takes more than a switch opens. [data] is the backups' part. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun GmailConnected(
-    email: String,
+fun SettingsContent(
     settings: AppSettings,
-    state: GmailState,
-    missingDetails: Int,
-    onCheckNow: () -> Unit,
-    onReadAgain: () -> Unit,
-    onDisconnect: () -> Unit,
+    facts: SettingsFacts,
+    actions: SettingsActions = SettingsActions(),
+    changes: SettingsChanges = SettingsChanges(),
+    data: @Composable () -> Unit = {},
 ) {
-    val small: @Composable (String) -> Unit = {
-        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    var editingFares by remember { mutableStateOf(false) }
+    var editingName by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    Scaffold(
+        topBar = { AppTopBar("Settings", onBack = actions.onBack, over = scroll) },
+        containerColor = AppTheme.colors.page,
+    ) { padding ->
+        ArrivingColumn(Modifier.fillMaxSize().padding(padding).verticalScroll(scroll), gap = 0.dp) {
+            AppearancePart(settings.appearance, changes.onAppearance)
+
+            PagePart("Accounts") {
+                facts.accounts.forEach { (type, status) ->
+                    AccountLinkRow(type, type.fullName(), status, { actions.onOpenAccount(type) })
+                }
+            }
+
+            PagePart("Sorting your money") {
+                LinkRow("Category rules", if (facts.rules == 1) "1 rule" else "${facts.rules} rules", AppIcons.Tag, actions.onOpenRules)
+                LinkRow("Sort unsorted spending", "Payees the app doesn't know yet", AppIcons.Shapes, actions.onOpenSort)
+                LinkRow("Loans", "Who owes you, and who you owe", AppIcons.Handshake, actions.onOpenLoans)
+                LinkRow("Your name", settings.ownerName.ifBlank { "Tells money moved between your own accounts" }, AppIcons.Person, { editingName = true })
+                if (facts.toReview > 0) {
+                    LinkRow(
+                        "Alerts to review",
+                        if (facts.toReview == 1) "1 in a layout the app doesn't know yet" else "${facts.toReview} in a layout the app doesn't know yet",
+                        AppIcons.Note,
+                        actions.onOpenReview,
+                    )
+                }
+                SwitchRow(
+                    "Guess transport fares",
+                    "MoMo payments to people from ${Money.format(settings.fareMinMinor, "RWF").unbroken()} to " +
+                        "${Money.format(settings.fareMaxMinor, "RWF").unbroken()} go under Transport, marked as a guess. " +
+                        "Friends who also send you money are left out.",
+                    settings.fareGuess,
+                    changes.onFareGuess,
+                    icon = AppIcons.Motorcycle,
+                )
+                if (settings.fareGuess) SmallButton("Change the amounts", { editingFares = true }, UnderWords)
+            }
+
+            PagePart("Notifications") {
+                SwitchRow(
+                    "Budget alerts",
+                    "At 80%, and when a budget runs out",
+                    settings.budgetAlerts,
+                    { changes.onNotify(Notify.BUDGETS, it) },
+                    icon = AppIcons.ChartPie,
+                )
+                SwitchRow(
+                    "Bills due tomorrow",
+                    "At 8 in the morning, the day before a regular payment is due",
+                    settings.billReminders,
+                    { changes.onNotify(Notify.BILLS, it) },
+                    icon = AppIcons.CalendarCheck,
+                )
+                SwitchRow(
+                    "Month in review",
+                    "On the 1st: what you spent last month, where most of it went and what you saved",
+                    settings.monthReview,
+                    { changes.onNotify(Notify.MONTH, it) },
+                    icon = AppIcons.ChartBar,
+                )
+                if (!facts.canNotify && (settings.budgetAlerts || settings.billReminders || settings.monthReview)) {
+                    Text(
+                        "Android isn't letting the app notify you yet, so these can't reach you.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AppTheme.colors.bad,
+                        modifier = UnderWords.padding(end = PageEdge),
+                    )
+                    SmallButton("Allow notifications", changes.onAllowNotifications, UnderWords)
+                }
+            }
+
+            PagePart("Privacy") {
+                SwitchRow(
+                    "Hide amounts",
+                    "Dots instead of figures, until you tap the eye on Home",
+                    settings.hideAmounts,
+                    changes.onHideAmounts,
+                    icon = AppIcons.EyeSlash,
+                )
+                if (facts.fingerprint) {
+                    SwitchRow("Unlock with fingerprint", null, settings.biometricEnabled, changes.onFingerprint, icon = AppIcons.Fingerprint)
+                }
+                LinkRow("Change PIN", null, AppIcons.Lock, changes.onChangePin)
+                SmallButton("Lock now", changes.onLockNow, UnderWords)
+            }
+
+            data()
+
+            PagePart("About My Finance") {
+                ByAiNote(Modifier.padding(horizontal = ScreenPadding))
+                Column(Modifier.padding(horizontal = PageEdge).padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Version ${BuildConfig.VERSION_NAME}. Your data stays on this phone in an encrypted database. " +
+                            "Only the backups you make under Your data keep a copy anywhere else. The app only reads from " +
+                            "the accounts you connect (Gmail for I&M's alerts and, if you turn that on, Binance's about card " +
+                            "payments; Binance with a read-only key) and sends them nothing.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    val small = MaterialTheme.typography.bodySmall
+                    Text(
+                        "MTN MoMo, MoKash, Airtel, I&M Bank and Binance are names of the companies that own them, and so are " +
+                            "their logos. They only say which account or number is meant: none of these companies made this " +
+                            "app, and it isn't connected with them.",
+                        style = small,
+                        color = AppTheme.colors.muted,
+                    )
+                    Text(
+                        "Text is set in Google Sans Flex, by Google, under the SIL Open Font License 1.1. " +
+                            "Icons are Phosphor Icons, under the MIT License. The patterns are drawn after imigongo.",
+                        style = small,
+                        color = AppTheme.colors.muted,
+                    )
+                }
+            }
+            Spacer(Modifier.height(32.dp))
+        }
     }
-    StatusLine(true, "Connected to $email. ${gmailCheckedText(state, settings.imapLastSyncMs)}")
-    settings.imapLastError?.let { StatusLine(false, it) }
-    gmailFoundText(settings)?.let { small(it) }
-    small("While the app is open, a new alert shows within seconds of its email. I&M takes a minute or two to send that, sometimes longer.")
-    if (missingDetails > 0) {
-        small(
-            "$missingDetails I&M ${if (missingDetails == 1) "alert was" else "alerts were"} saved without the payee " +
-                "and balance. Reading Gmail again fills them in and keeps your categories.",
+
+    if (editingFares) {
+        FareRangeDialog(
+            settings.fareMinMinor,
+            settings.fareMaxMinor,
+            onDismiss = { editingFares = false },
+            onSave = { min, max ->
+                editingFares = false
+                changes.onFareRange(min, max)
+            },
         )
     }
-    if (settings.cardEmails) small("Binance's emails about card payments are read here too. You can turn that off on the Binance page.")
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = onCheckNow) { Text("Check now") }
-        TextButton(onClick = onReadAgain) { Text("Read all again") }
-        TextButton(onClick = onDisconnect) { Text("Disconnect") }
+    if (editingName) {
+        NameDialog(
+            settings.ownerName,
+            settings.learnedNames,
+            onDismiss = { editingName = false },
+            onSave = {
+                editingName = false
+                changes.onName(it)
+            },
+        )
     }
 }
 
-internal fun gmailCheckedText(state: GmailState, lastSyncMs: Long?, zone: ZoneId = ZoneId.systemDefault()): String = when {
-    state == GmailState.WATCHING -> "Checked just now."
-    state == GmailState.LOOKING || lastSyncMs == null -> "Checking for I&M alerts…"
-    else -> "Last checked ${Format.dateTime(lastSyncMs, zone.rules.getOffset(Instant.ofEpochMilli(lastSyncMs)).totalSeconds)}."
-}
-
-internal fun gmailFoundText(settings: AppSettings): String? {
-    val found = settings.imapLastFound ?: return null
-    if (found == 0) return "The last check found no new I&M alert emails."
-    val parts = listOfNotNull(
-        settings.imapLastSaved?.takeIf { it > 0 }?.let { "$it new" },
-        settings.imapLastCompleted?.takeIf { it > 0 }?.let { "$it filled in" },
-        settings.imapLastMerged?.takeIf { it > 0 }?.let { "$it counted twice until now, put right" },
-    )
-    val emails = if (found == 1) "1 alert email" else "$found alert emails"
-    return "The last check read $emails" + (if (parts.isEmpty()) ", all saved before." else ": " + parts.joinToString(", ") + ".")
-}
+/** For what belongs to the line above it: it starts where that one's words do. */
+private val UnderWords = Modifier.padding(start = PageEdge + LINE_WORDS)
 
 @Composable
-private fun LinkRow(title: String, subtitle: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().opensNext(12.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Icon(AppIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+private fun NameDialog(name: String, learned: Set<String>, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var typed by remember { mutableStateOf(name) }
+    AppDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Your name") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("As your bank writes it. It tells the app which money only moved between your own accounts.", style = MaterialTheme.typography.bodyMedium)
+                AppTextField(
+                    value = typed,
+                    onValueChange = { typed = it },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (learned.isNotEmpty()) {
+                    Text(
+                        "I&M's alerts call you " + learned.joinToString(" or ") { Names.display(it) } +
+                            ", so money between I&M and your MoMo in that name is known too.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppTheme.colors.muted,
+                    )
+                }
+            }
+        },
+        confirmButton = { SmallButton("Save", onClick = { onSave(typed.trim()) }, enabled = typed.isNotBlank(), strong = true) },
+        dismissButton = { SmallButton("Cancel", onDismiss) },
+    )
 }
 
 @Composable
@@ -429,7 +361,7 @@ private fun ChangePinDialog(message: String?, onDismiss: () -> Unit, onSave: (St
     val old = rememberTextFieldState()
     val new = rememberTextFieldState()
     val confirm = rememberTextFieldState()
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text("Change PIN") },
         text = {
@@ -440,9 +372,9 @@ private fun ChangePinDialog(message: String?, onDismiss: () -> Unit, onSave: (St
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(old.text.toString(), new.text.toString(), confirm.text.toString()) }) { Text("Save") }
+            SmallButton("Save", onClick = { onSave(old.text.toString(), new.text.toString(), confirm.text.toString()) }, strong = true)
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { SmallButton("Cancel", onDismiss) },
     )
 }
 
@@ -454,7 +386,7 @@ private fun FareRangeDialog(minMinor: Long, maxMinor: Long, onDismiss: () -> Uni
     val min = from.filter(Char::isDigit).toLongOrNull()
     val max = to.filter(Char::isDigit).toLongOrNull()
     val valid = min != null && max != null && min in 1..max && max <= 100_000
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
         title = { Text("Transport fares") },
         text = {
@@ -464,7 +396,7 @@ private fun FareRangeDialog(minMinor: Long, maxMinor: Long, onDismiss: () -> Uni
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedTextField(
+                AppTextField(
                     value = from,
                     onValueChange = { from = it.take(7) },
                     label = { Text("From, RWF") },
@@ -472,7 +404,7 @@ private fun FareRangeDialog(minMinor: Long, maxMinor: Long, onDismiss: () -> Uni
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                AppTextField(
                     value = to,
                     onValueChange = { to = it.take(7) },
                     label = { Text("To, RWF") },
@@ -483,10 +415,10 @@ private fun FareRangeDialog(minMinor: Long, maxMinor: Long, onDismiss: () -> Uni
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { if (min != null && max != null) onSave(min, max) }, enabled = valid) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { SmallButton("Save", onClick = { if (min != null && max != null) onSave(min, max) }, enabled = valid, strong = true) },
+        dismissButton = { SmallButton("Cancel", onDismiss) },
     )
 }
 
 /** The notifications Settings can switch on, each of which needs Android's permission first. */
-private enum class Notify { BUDGETS, BILLS, MONTH }
+enum class Notify { BUDGETS, BILLS, MONTH }

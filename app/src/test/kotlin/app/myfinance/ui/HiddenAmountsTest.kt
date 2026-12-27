@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import app.myfinance.data.IndependenceInputs
 import app.myfinance.data.IndependenceSettings
 import app.myfinance.insights.Categories
+import app.myfinance.parser.Wallet
 import app.myfinance.screenshots.SampleData
 import app.myfinance.ui.activity.ActivityContent
 import app.myfinance.ui.activity.ActivityStateBuilder
@@ -43,6 +44,7 @@ import app.myfinance.ui.components.LocalHideAmounts
 import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.detail.TransactionContent
 import app.myfinance.ui.detail.TransactionDetail
+import app.myfinance.ui.home.AccountContent
 import app.myfinance.ui.home.BankLink
 import app.myfinance.ui.home.HomeActions
 import app.myfinance.ui.home.HomeContent
@@ -61,6 +63,7 @@ import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanContent
 import app.myfinance.ui.plan.PlanStateBuilder
 import app.myfinance.ui.theme.MyFinanceTheme
+import java.time.YearMonth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -70,8 +73,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.time.LocalTime
-import java.time.YearMonth
 
 /** With "Hide amounts" on, no screen may show or read out how much money there is, came in or went out. */
 @RunWith(RobolectricTestRunner::class)
@@ -137,15 +138,17 @@ class HiddenAmountsTest {
         TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
     }
 
+    private val homeState = HomeStateBuilder.build(
+        data.summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset,
+        bank = BankLink("sample.owner@example.com", lastSyncMs = 0, error = null), binance = data.binanceState,
+        plan = PlanSettings(salaryMinor = 865_000, savePercent = 20),
+    )
+
     @Test
-    fun home() = check {
-        val state = HomeStateBuilder.build(
-            data.summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset,
-            bank = BankLink("sample.owner@example.com", lastSyncMs = 0, error = null), binance = data.binanceState,
-            plan = PlanSettings(salaryMinor = 865_000, savePercent = 20),
-        )
-        HomeContent(state, momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
-    }
+    fun home() = check { HomeContent(homeState, momoAlertsOff = false, actions = HomeActions()) }
+
+    @Test
+    fun account() = check { AccountContent(homeState, Wallet.MOMO) }
 
     @Test
     fun activity() = check {
@@ -193,9 +196,9 @@ class HiddenAmountsTest {
 
     private companion object {
         /** What a USDT costs is no secret. */
-        val RATE = Regex("""[\d,]+ RWF per USDT|1 USDT = [\d,]+ RWF""")
+        val RATE = Regex("""[\d,]+\h?RWF per USDT|1 USDT = [\d,]+\h?RWF""")
 
         /** "12,500", "1.2M", "476K" or "288.92 USDT", but not a year, a day or a percentage. */
-        val AMOUNT = Regex("""\d,\d{3}|\d(\.\d+)?[KM]\b|\d (RWF|USDT)\b""")
+        val AMOUNT = Regex("""\d,\d{3}|\d(\.\d+)?[KM]\b|\d\h(RWF|USDT)\b""")
     }
 }
