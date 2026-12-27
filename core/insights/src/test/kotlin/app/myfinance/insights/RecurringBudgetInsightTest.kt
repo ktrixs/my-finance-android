@@ -202,6 +202,41 @@ class BalanceHistoryTest {
         assertEquals(listOf(50_000L, 50_000L, 110_000L, 110_000L), daily(points))
     }
 
+    /** An I&M payment of [amount] that left [balance], saved as number [id]. */
+    private fun paid(id: Long, amount: Long, balance: Long, minute: Int = 15) =
+        BalancePoint(2, LocalDateTime.of(2026, 12, 2, 9, minute), balance, changeMinor = -amount, id = id)
+
+    private fun newest(vararg points: BalancePoint) = BalanceHistory.newest(points.toList(), BalancePoint::balanceMinor, BalancePoint::changeMinor).id
+
+    @Test
+    fun `of balances of the same minute the last is the one no other started from`() {
+        // 100,000 less 10,000 less 5,000 less 2,000. I&M took 20 for the last two, which no message says.
+        val payments = listOf(paid(1, 10_000, 90_000), paid(2, 5_000, 84_980), paid(3, 2_000, 82_960))
+        for (saved in listOf(listOf(0, 1, 2), listOf(2, 1, 0), listOf(1, 2, 0))) {
+            assertEquals(3L, newest(*saved.map { payments[it] }.toTypedArray()))
+        }
+        // Money that came in counts the other way.
+        val salary = BalancePoint(2, LocalDateTime.of(2026, 12, 2, 9, 15), 582_960, changeMinor = 500_000, id = 4)
+        assertEquals(4L, newest(salary, payments[2]))
+    }
+
+    @Test
+    fun `where the figures don't settle it, the last one saved counts`() {
+        // An alert between them is missing.
+        assertEquals(2L, newest(paid(1, 10_000, 90_000), paid(2, 5_000, 60_000)))
+        // Out and back in again: each can have been first.
+        val back = BalancePoint(2, LocalDateTime.of(2026, 12, 2, 9, 15), 100_000, changeMinor = 10_000, id = 5)
+        assertEquals(5L, newest(paid(1, 10_000, 90_000), back))
+        assertEquals(1L, newest(paid(1, 10_000, 90_000)))
+    }
+
+    @Test
+    fun `a day ends with the last balance of its last minute, however they were saved`() {
+        val alerts = listOf(paid(9, 10_000, 90_000), paid(8, 5_000, 85_000), paid(7, 1_000, 100_000, minute = 3))
+        assertEquals(listOf(101_000L, 85_000L, 85_000L, 85_000L), daily(alerts))
+        assertEquals(daily(alerts), daily(alerts.reversed()))
+    }
+
     @Test
     fun `what the overdraft owed that day comes off`() {
         val points = listOf(

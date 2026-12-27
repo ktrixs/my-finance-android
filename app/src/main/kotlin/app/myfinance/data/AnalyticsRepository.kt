@@ -346,7 +346,7 @@ class AnalyticsRepository @Inject constructor(
                 val balance = row.entity.balanceAfterMinor ?: return@mapNotNull null
                 if (row.entity.currency != "RWF") return@mapNotNull null
                 val change = if (row.entity.direction == Direction.CREDIT) row.entity.amountMinor else -(row.entity.amountMinor + row.feeMinor)
-                BalancePoint(row.wallet.id, row.categorized.txn.at, balance, change)
+                BalancePoint(row.wallet.id, row.categorized.txn.at, balance, change, row.id)
             }
             return Ledger(rows, balances, loans, overdraft, book)
         }

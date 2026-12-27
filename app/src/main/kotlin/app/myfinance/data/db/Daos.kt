@@ -32,10 +32,18 @@ interface WalletDao {
     suspend fun setEnabled(type: Wallet, enabled: Boolean)
 }
 
-/** The newest stated balance of a wallet, or the overdraft still available. */
-data class WalletFigure(
+/** A balance that a message stated, and what its transaction had added to it (below zero: taken away). */
+data class StatedBalance(
     @androidx.room.ColumnInfo(name = "wallet_id") val walletId: Long,
-    @androidx.room.ColumnInfo(name = "value_minor") val valueMinor: Long,
+    @androidx.room.ColumnInfo(name = "balance_minor") val balanceMinor: Long,
+    @androidx.room.ColumnInfo(name = "change_minor") val changeMinor: Long,
+    @androidx.room.ColumnInfo(name = "occurred_at") val occurredAt: Long,
+)
+
+/** How much of the overdraft a message said is still available. */
+data class StatedOverdraft(
+    @androidx.room.ColumnInfo(name = "wallet_id") val walletId: Long,
+    @androidx.room.ColumnInfo(name = "available_minor") val availableMinor: Long,
     @androidx.room.ColumnInfo(name = "occurred_at") val occurredAt: Long,
 )
 
@@ -57,31 +65,34 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE id = :id")
     fun observe(id: Long): Flow<TransactionEntity?>
 
+    /**
+     * The newest balance stated for each wallet; all of them, the last saved at the end, where several transactions have
+     * that time, because I&M's has no seconds. Goes through the table once: Home waits for this, and a look for the
+     * newest at every row takes seconds once there are thousands.
+     */
     @Query(
         """
-        SELECT t.wallet_id AS wallet_id, t.balance_after_minor AS value_minor, t.occurred_at AS occurred_at
-        FROM transactions t
-        WHERE t.status != 'VOID' AND t.id = (
-            SELECT t2.id FROM transactions t2
-            WHERE t2.wallet_id = t.wallet_id AND t2.balance_after_minor IS NOT NULL AND t2.status != 'VOID'
-            ORDER BY t2.occurred_at DESC, t2.id DESC LIMIT 1
-        )
+        SELECT t.wallet_id AS wallet_id, t.balance_after_minor AS balance_minor, t.occurred_at AS occurred_at,
+               CASE WHEN t.direction = 'CREDIT' THEN t.amount_minor ELSE -(t.amount_minor + t.fee_minor) END AS change_minor
+        FROM (
+            SELECT wallet_id, MAX(occurred_at) AS occurred_at FROM transactions
+            WHERE balance_after_minor IS NOT NULL AND status != 'VOID' GROUP BY wallet_id
+        ) AS newest
+        JOIN transactions t ON t.wallet_id = newest.wallet_id AND t.occurred_at = newest.occurred_at
+        WHERE t.balance_after_minor IS NOT NULL AND t.status != 'VOID'
+        ORDER BY t.id
         """,
     )
-    fun observeLatestBalances(): Flow<List<WalletFigure>>
+    fun observeLatestBalances(): Flow<List<StatedBalance>>
 
+    /** With MAX, SQLite takes the other columns from the row that has it. */
     @Query(
         """
-        SELECT t.wallet_id AS wallet_id, t.overdraft_available_minor AS value_minor, t.occurred_at AS occurred_at
-        FROM transactions t
-        WHERE t.status != 'VOID' AND t.id = (
-            SELECT t2.id FROM transactions t2
-            WHERE t2.wallet_id = t.wallet_id AND t2.overdraft_available_minor IS NOT NULL AND t2.status != 'VOID'
-            ORDER BY t2.occurred_at DESC, t2.id DESC LIMIT 1
-        )
+        SELECT wallet_id, overdraft_available_minor AS available_minor, MAX(occurred_at) AS occurred_at FROM transactions
+        WHERE overdraft_available_minor IS NOT NULL AND status != 'VOID' GROUP BY wallet_id
         """,
     )
-    fun observeLatestOverdraftAvailable(): Flow<List<WalletFigure>>
+    fun observeLatestOverdraftAvailable(): Flow<List<StatedOverdraft>>
 
     @Query(
         """
