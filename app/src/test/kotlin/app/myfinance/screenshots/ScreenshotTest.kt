@@ -96,6 +96,8 @@ import app.myfinance.data.CardEmailsState
 import app.myfinance.data.Ledger
 import app.myfinance.data.WalletSummary
 import app.myfinance.data.db.PaymentStatus
+import app.myfinance.data.settings.AppSettings
+import app.myfinance.ingest.imap.GmailState
 import app.myfinance.pay.FilledIn
 import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.MomoSim
@@ -118,6 +120,8 @@ import app.myfinance.ui.binance.BuyUiState
 import app.myfinance.ui.binance.BuyUsdtContent
 import app.myfinance.ui.binance.ConnectUiState
 import app.myfinance.ui.binance.EntryType
+import app.myfinance.ui.components.GmailSetupSection
+import app.myfinance.ui.components.GmailStatus
 import app.myfinance.ui.detail.TransactionContent
 import app.myfinance.ui.detail.TransactionDetail
 import app.myfinance.ui.home.BankLink
@@ -156,6 +160,7 @@ import app.myfinance.ui.plan.PlanStateBuilder
 import app.myfinance.ui.rememberScreens
 import app.myfinance.ui.rules.RulesContent
 import app.myfinance.ui.rules.RulesStateBuilder
+import app.myfinance.ui.settings.GmailConnected
 import app.myfinance.ui.sort.SortContent
 import app.myfinance.ui.sort.SortStateBuilder
 import app.myfinance.ui.theme.MyFinanceTheme
@@ -244,10 +249,10 @@ class ScreenshotTest {
 
     private val bankConnected = BankLink("sample.owner@example.com", lastSyncMs = 0, error = null)
 
-    private fun homeState(summaries: List<WalletSummary> = data.summaries) = HomeStateBuilder.build(
+    private fun homeState(summaries: List<WalletSummary> = data.summaries, gmail: GmailState = GmailState.WATCHING) = HomeStateBuilder.build(
         summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset, bank = bankConnected, binance = data.binanceState,
         plan = PlanSettings(salaryMinor = 865_000, savePercent = 20),
-    )
+    ).with(gmail)
 
     @Test fun home() = shoot("01-home") { HomeContent(homeState(), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30)) }
 
@@ -256,9 +261,34 @@ class ScreenshotTest {
     }
 
     /** One account in front: its card, and only what is its own under it. */
-    private fun homeOf(account: Wallet, name: String, dark: Boolean = false) = shoot(name, dark) {
-        HomeContent(homeState(), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30), bring = account)
+    private fun homeOf(account: Wallet, name: String, dark: Boolean = false, gmail: GmailState = GmailState.WATCHING) = shoot(name, dark) {
+        HomeContent(homeState(gmail = gmail), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30), bring = account)
     }
+
+    @Composable
+    private fun HomeWhileChecking(textSize: Float = 1f) = CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) {
+        HomeContent(homeState(gmail = GmailState.LOOKING), momoAlertsOff = false, actions = HomeActions(), now = LocalTime.of(18, 30))
+    }
+
+    @Test @Config(qualifiers = YOURS)
+    fun homeChecking() = shoot("01-home-checking-dark", dark = true) { HomeWhileChecking() }
+
+    @Test @Config(qualifiers = "w360dp-h592dp-xhdpi")
+    fun homeCheckingSmall() = still("01-home-checking-small") { HomeWhileChecking() }
+
+    @Test @Config(qualifiers = "w846dp-h387dp-420dpi")
+    fun homeCheckingLow() = still("01-home-checking-low-dark", dark = true) { HomeWhileChecking() }
+
+    @Test @Config(qualifiers = YOURS)
+    fun homeCheckingLargerText() = still("01-home-checking-text-1.3-dark", dark = true) { HomeWhileChecking(textSize = 1.3f) }
+
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi")
+    fun homeCheckingLargestText() = still("01-home-checking-text-2.0") { HomeWhileChecking(textSize = 2f) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun homeBankChecking() = homeOf(Wallet.IM_BANK, "01-home-bank-checking-dark", dark = true, gmail = GmailState.LOOKING)
+
+    @Test fun homeBankOffline() = homeOf(Wallet.IM_BANK, "01-home-bank-offline", gmail = GmailState.OFFLINE)
 
     @Test fun homeMomo() = homeOf(Wallet.MOMO, "01-home-momo")
 
@@ -1203,6 +1233,29 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "w360dp-h780dp-xhdpi")
     fun lightAndDarkLargestText() = still("21-light-and-dark-text-2.0-dark", dark = true) { LightAndDark(Appearance.DARK, textSize = 2f) }
+
+    /** Where Settings tells how reading I&M's alerts is going. */
+    @Composable
+    private fun Gmail(state: GmailState, settings: AppSettings = AppSettings(imapLastSyncMs = backupAt, imapLastFound = 1, imapLastSaved = 1), textSize: Float = 1f) {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                GmailSetupSection("sample.owner@example.com", onEmailChange = {}, status = GmailStatus.Idle, onConnect = {}) {
+                    GmailConnected("sample.owner@example.com", settings, state, missingDetails = 0, onCheckNow = {}, onReadAgain = {}, onDisconnect = {})
+                }
+            }
+        }
+    }
+
+    @Test @Config(qualifiers = YOURS)
+    fun gmailWatching() = still("22-gmail-dark", dark = true) { Gmail(GmailState.WATCHING) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun gmailOffline() = still("22-gmail-offline") {
+        Gmail(GmailState.OFFLINE, AppSettings(imapLastSyncMs = backupAt, imapLastError = "Could not reach Gmail.", cardEmails = true))
+    }
+
+    @Test @Config(qualifiers = "w360dp-h1500dp-xhdpi")
+    fun gmailLargestText() = still("22-gmail-text-2.0-dark", dark = true) { Gmail(GmailState.LOOKING, textSize = 2f) }
 
     /** Dialogs open in their own window, which these screenshots can't capture: the text is checked instead. */
     @Test fun restoreConfirm() {

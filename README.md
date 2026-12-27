@@ -18,12 +18,29 @@ Everything stays on the phone, in an SQLCipher-encrypted database, behind a PIN.
 |---|---|---|
 | MoMo and MoKash SMS | Notification access: the SMS app's notifications, only from the `M-Money` and `MoKash` senders | `app/.../ingest/MomoNotificationListener.kt` |
 | MoMo and MoKash SMS (`sms` build only) | `RECEIVE_SMS` broadcast and a one-off inbox import, `READ_SMS` | `app/src/sms/` |
-| I&M alerts | Gmail over IMAP with an app password, every 30 minutes; only mail from `imbank.co.rw` is fetched, and the card emails below once they are turned on | `app/.../ingest/imap/` |
+| I&M alerts | Gmail over IMAP with an app password: at once when the app is opened and as they come in while it is open, otherwise every 15 minutes; only mail from `imbank.co.rw` is fetched, and the card emails below once they are turned on | `app/.../ingest/imap/` |
 | Binance: balance, P2P orders, deposits, withdrawals and Binance Pay | Its API every 6 hours, with a read-only key (a key that can trade, withdraw or transfer is refused); or typed in by hand | `app/.../ingest/binance/` |
 | Binance: card payments | Binance's emails about them, in the same Gmail, off until turned on: the API doesn't tell a read-only key about the card | `CardEmailSync` |
 
 Every source goes through `MessageIngestor`: parse, find or create the wallet, save once (a unique
 dedup key per transaction). Alerts from MoMo, MoKash or I&M in an unknown layout go to a review list.
+
+### Keeping up with I&M's alerts
+
+I&M's balance is only as new as its last alert email, so those are read as soon as they are there:
+
+- `GmailWatch` works while the app is open. It connects as the app opens, reads what is new and stays connected; Gmail then
+  says when an email has come in (IMAP's IDLE), and a look every 20 seconds makes up for one it didn't tell of. Leaving
+  the app hangs up.
+- `SyncScheduler` plans the looks for when the app is closed (`GmailLookIn`): two minutes after you left it, two minutes
+  after a MoMo message about the bank, and every 15 minutes. There is one at a time, and it ends when the app is opened.
+- Every question to Gmail costs a trip there and back, so `AlertMailbox` asks for all it needs at once and `ReadEmails`
+  remembers what has been read. When there is a lot to read, the newest come first (`AlertEmails.batches`), because they
+  have the balance of now.
+- I&M's times have no seconds, and its emails can overtake each other. Of alerts of the same minute, the last is the one
+  that no other started from (`BalanceHistory.newest`).
+- The bank takes a minute or two to send an email, and longer at times. Nothing here can change that, so Home says how
+  old the balance is and whether the app is checking.
 
 ## Binance in the month's figures
 
@@ -191,7 +208,9 @@ no harm, so it only needs recording again after bigger changes:
 
 - Database key: 32 random bytes, encrypted by an AES key in the Android Keystore, kept in no-backup storage.
 - The Gmail app password and the Binance key are stored the same way.
-- PIN: PBKDF2-HMAC-SHA256, 120,000 iterations, random salt. The app locks after a minute in the background.
+- PIN: PBKDF2-HMAC-SHA256, 120,000 iterations, random salt. That is slow on purpose, so it starts with the fourth digit
+  and is mostly over by the time you tap Unlock. Nothing is told, or counted as a try, before that. The app locks after a
+  minute in the background.
 - Backups and device-to-device transfer are off (`allowBackup=false`, `data_extraction_rules.xml`).
 - The app never asks for the MoMo PIN. It uses no accessibility service and doesn't read MTN's window.
 - A payment only starts with a tap on Pay. What other apps can send (the shortcuts' intents) opens the empty screen.

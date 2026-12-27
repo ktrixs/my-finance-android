@@ -1,12 +1,14 @@
 package app.myfinance.data
 
 import app.myfinance.budget.BudgetWatcher
+import app.myfinance.data.db.StatedBalance
 import app.myfinance.data.db.TransactionDao
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletDao
 import app.myfinance.data.db.WalletEntity
 import app.myfinance.ingest.MessageIngestor
 import app.myfinance.ingest.TransactionMapper
+import app.myfinance.insights.BalanceHistory
 import app.myfinance.insights.BinanceBook
 import app.myfinance.parser.Direction
 import app.myfinance.parser.SourceChannel
@@ -69,16 +71,17 @@ class LedgerRepository @Inject constructor(
         transactionDao.observeLatestOverdraftAvailable(),
         transactionDao.observeNetByWallet(),
     ) { wallets, balances, overdrafts, nets ->
-        val balanceBy = balances.associateBy { it.walletId }
+        val balanceBy = balances.groupBy { it.walletId }
+            .mapValues { (_, same) -> BalanceHistory.newest(same, StatedBalance::balanceMinor, StatedBalance::changeMinor) }
         val overdraftBy = overdrafts.associateBy { it.walletId }
         val netBy = nets.associateBy { it.walletId }
         wallets.filter { it.enabled }.sortedBy { ORDER.indexOf(it.type) }.map { wallet ->
             WalletSummary(
                 wallet = wallet,
-                balanceMinor = balanceBy[wallet.id]?.valueMinor,
+                balanceMinor = balanceBy[wallet.id]?.balanceMinor,
                 balanceAt = balanceBy[wallet.id]?.occurredAt,
                 trackedMinor = if (wallet.type == Wallet.BINANCE) netBy[wallet.id]?.netMinor ?: 0L else null,
-                overdraftAvailableMinor = overdraftBy[wallet.id]?.valueMinor,
+                overdraftAvailableMinor = overdraftBy[wallet.id]?.availableMinor,
                 overdraftAt = overdraftBy[wallet.id]?.occurredAt,
             )
         }

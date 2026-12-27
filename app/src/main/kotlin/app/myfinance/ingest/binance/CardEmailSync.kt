@@ -10,10 +10,11 @@ import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ingest.MessageIngestor
 import app.myfinance.ingest.imap.AlertEmail
 import app.myfinance.ingest.imap.AlertEmails
-import app.myfinance.ingest.imap.ImapAlertClient
+import app.myfinance.ingest.imap.AlertMailbox
+import app.myfinance.ingest.imap.GmailWatch
 import app.myfinance.ingest.imap.ImapProblem
 import app.myfinance.ingest.imap.MailSearch
-import app.myfinance.ingest.imap.SyncScheduler
+import app.myfinance.ingest.imap.ReadEmails
 import app.myfinance.insights.UsdtRates
 import app.myfinance.parser.BinanceCardEmail
 import app.myfinance.parser.CardPayment
@@ -24,8 +25,6 @@ import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
 import app.myfinance.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -43,7 +42,6 @@ import javax.inject.Singleton
 @Singleton
 class CardEmailSync @Inject constructor(
     private val settings: SettingsRepository,
-    private val client: ImapAlertClient,
     private val ingestor: MessageIngestor,
     private val analytics: AnalyticsRepository,
     private val prices: DailyPrices,
@@ -53,31 +51,33 @@ class CardEmailSync @Inject constructor(
     private val widgets: WidgetUpdater,
 ) {
     private val entries = BinanceEntries(transactions, wallets)
-    private val running = Mutex()
 
-    /** Reads what is new since the last time. True when it had to stop and trying again soon can help. */
-    suspend fun run(email: String, appPassword: String, startedAt: Instant = Instant.now()): Boolean = running.withLock {
+    /** Reads what is new in [mailbox] since the last time. True when it had to stop and trying again soon can help. */
+    suspend fun check(mailbox: AlertMailbox, startedAt: Instant = Instant.now()): Boolean {
         val before = settings.current()
-        if (!before.cardEmails) return@withLock false
+        if (!before.cardEmails) return false
         ingestor.walletId(Wallet.BINANCE, BinanceOrders.CURRENCY)
         val since = AlertEmails.syncSince(startedAt, before.cardEmailsLastMs, before.cardEmailsReachedMs)
         val usdt = UsdtPrices(prices)
         val nowMs = startedAt.toEpochMilli()
         var added = 0
-        try {
+        return try {
             withContext(Dispatchers.IO) {
-                client.read(email, appPassword, since, SEARCH) { emails ->
+                val found = mailbox.find(SEARCH, since)
+                val known = before.cardEmailsRead.within(mailbox.validity)
+                for (uids in found.filter { it !in known }.chunked(AlertEmails.BATCH)) {
+                    val emails = mailbox.read(uids)
                     for (one in emails) if (save(one, usdt, nowMs)) added++
-                    settings.recordCardEmailsReached(emails.last().sentAt.toEpochMilli())
+                    emails.lastOrNull()?.let { settings.recordCardEmailsReached(it.sentAt.toEpochMilli()) }
                 }
+                settings.recordCardEmails(nowMs, ReadEmails.after(mailbox.validity, found))
             }
-            settings.recordCardEmails(nowMs)
             false
         } catch (e: ImapProblem) {
-            settings.recordCardEmails(nowMs, error = e.message)
-            e !is ImapProblem.WrongPassword
+            settings.recordCardEmailsError(e.message.orEmpty())
+            true
         } catch (e: BinanceProblem) {
-            settings.recordCardEmails(nowMs, error = e.message)
+            settings.recordCardEmailsError(e.message.orEmpty())
             e.retry
         } finally {
             if (added > 0) {
@@ -150,12 +150,12 @@ class CardEmailSync @Inject constructor(
 class CardEmails @Inject constructor(
     private val settings: SettingsRepository,
     private val ledger: LedgerRepository,
-    private val gmail: SyncScheduler,
+    private val gmail: GmailWatch,
 ) {
     suspend fun turn(on: Boolean) {
         settings.setCardEmails(on)
         if (!on) return
         ledger.ensureWallet(Wallet.BINANCE, BinanceOrders.CURRENCY)
-        gmail.syncNow()
+        gmail.lookNow()
     }
 }

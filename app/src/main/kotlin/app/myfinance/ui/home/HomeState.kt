@@ -7,6 +7,7 @@ import app.myfinance.data.MoneyShare
 import app.myfinance.data.MoneyTotal
 import app.myfinance.data.WalletSummary
 import app.myfinance.data.settings.AppSettings
+import app.myfinance.ingest.imap.GmailState
 import app.myfinance.ingest.imap.ImapProblem
 import app.myfinance.insights.Analytics
 import app.myfinance.insights.BalanceHistory
@@ -94,7 +95,8 @@ data class BankLink(
 sealed interface BankNotice {
     data object NotConnected : BankNotice
 
-    data class Failed(val message: String) : BankNotice
+    /** The app [triesAgain] by itself after a connection failed or dropped. A refused password needs you. */
+    data class Failed(val message: String, val triesAgain: Boolean) : BankNotice
 }
 
 /** What your plan says, for safe to spend: the salary you set, the share it saves, and the next payday if you set it. */
@@ -164,6 +166,8 @@ data class HomeUiState(
      */
     val totalMinor: Long? = null,
     val totalNote: String = "",
+    /** The same while the app looks for new alerts from I&M, whose balance is part of the total. */
+    val totalNoteChecking: String = totalNote,
     /** The accounts in the total, for the bar that shows each one's share. */
     val shares: List<MoneyShare> = emptyList(),
     /** The total in RWF at the end of each of the last 30 days. */
@@ -194,7 +198,29 @@ data class HomeUiState(
     val safe: SafeToSpend? = null,
     /** A payment from Binance that looks like one of this month's payments to make, for you to say. */
     val maybePaid: MaybePaid? = null,
-)
+) {
+    /**
+     * Says beside I&M's balance what the app is doing about new alerts. Not a part of [HomeStateBuilder.build], which
+     * goes through everything you have, because this changes each time you open the app.
+     */
+    fun with(gmail: GmailState): HomeUiState {
+        val doing = when (gmail) {
+            GmailState.OFF -> return this
+            GmailState.LOOKING -> "checking…"
+            GmailState.WATCHING -> "just checked"
+            GmailState.OFFLINE -> "no connection"
+        }
+        val said = { card: WalletCardUi -> if (card.type == Wallet.IM_BANK && card.amountMinor != null) card.copy(note = "${card.note} · $doing") else card }
+        return copy(
+            totalNote = if (gmail == GmailState.LOOKING) totalNoteChecking else totalNote,
+            // The list has less room than a card, so it goes back to what it says otherwise once all is well.
+            wallets = if (gmail == GmailState.WATCHING) wallets else wallets.map(said),
+            accounts = accounts.map { it.copy(card = said(it.card)) },
+            // What went wrong the last time may be over in a moment.
+            bankNotice = bankNotice.takeUnless { gmail != GmailState.OFFLINE && it is BankNotice.Failed && it.triesAgain },
+        )
+    }
+}
 
 object HomeStateBuilder {
     private const val CURRENCY = "RWF"
@@ -231,12 +257,13 @@ object HomeStateBuilder {
         val bankMissing = summaries.any { it.wallet.type == Wallet.IM_BANK && it.balanceMinor == null }
         val binanceNeedsRate = binanceShown && binance.rate == null && binance.balance.usdtMinor != 0L
         val missing = listOfNotNull("I&M not in yet".takeIf { bankMissing }, "Binance needs a rate".takeIf { binanceNeedsRate })
+        val totalOf = shares.joinToString(" + ") { shortName(it.type) } + (if (owed > 0) " − overdraft" else "")
         val totalNote = when {
             shares.isEmpty() -> "Shows once a MoMo SMS or bank alert states a balance"
-            else -> shares.joinToString(" + ") { shortName(it.type) } +
-                (if (owed > 0) " − overdraft" else "") +
-                (if (missing.isNotEmpty()) " · " + missing.joinToString(" · ") else latest?.let { " · " + asOf(it, today, zone) } ?: "")
+            missing.isNotEmpty() -> totalOf + " · " + missing.joinToString(" · ")
+            else -> totalOf + latest?.let { " · " + asOf(it, today, zone) }.orEmpty()
         }
+        val withBank = missing.isEmpty() && shares.any { it.type == Wallet.IM_BANK }
         val percents = shares.map { it.type }.zip(wholePercents(shares.map { it.rwfMinor })).toMap()
         val wallets = summaries.map { summary ->
             val card = card(summary, overdraft, bank, imAlerts, binance, today, zone)
@@ -246,9 +273,8 @@ object HomeStateBuilder {
             summaries.none { it.wallet.type == Wallet.IM_BANK } -> null
             bank.email == null -> BankNotice.NotConnected
             // A refused password needs you. A connection that failed or dropped is tried again.
-            bank.error != null -> BankNotice.Failed(
-                bank.error + if (bank.error == ImapProblem.WRONG_PASSWORD) " Check the app password in Settings." else " The app tries again by itself.",
-            )
+            bank.error == ImapProblem.WRONG_PASSWORD -> BankNotice.Failed("${bank.error} Check the app password in Settings.", triesAgain = false)
+            bank.error != null -> BankNotice.Failed("${bank.error} The app tries again by itself.", triesAgain = true)
             else -> null
         }
 
@@ -264,6 +290,7 @@ object HomeStateBuilder {
             today = today,
             totalMinor = total.totalMinor,
             totalNote = totalNote,
+            totalNoteChecking = if (withBank) "$totalOf · checking…" else totalNote,
             shares = shares,
             trend = trend(ledger, binance?.takeIf { binanceShown }, today),
             wallets = wallets,

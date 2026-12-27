@@ -2,8 +2,7 @@ package app.myfinance.ingest.imap
 
 import app.myfinance.data.security.SecretStore
 import app.myfinance.data.settings.SettingsRepository
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.StateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -14,6 +13,7 @@ class GmailConnection @Inject constructor(
     private val settings: SettingsRepository,
     private val secrets: SecretStore,
     private val scheduler: SyncScheduler,
+    private val watch: GmailWatch,
 ) {
     /** Checks the email and app password with Gmail, then saves them and starts syncing. Returns an error to show, or null. */
     suspend fun connect(email: String, appPassword: String): String? {
@@ -21,12 +21,17 @@ class GmailConnection @Inject constructor(
         val password = appPassword.replace(" ", "")
         if (!address.contains('@')) return "Enter the full Gmail address."
         if (password.length < 16) return "An app password has 16 letters. Copy it from Google again."
-        val problem = withContext(Dispatchers.IO) { runCatching { client.verify(address, password) }.exceptionOrNull() }
-        if (problem != null) return problem.message ?: "Could not sign in to Gmail."
+        try {
+            client.verify(address, password)
+        } catch (e: ImapProblem.Unreachable) {
+            return "${e.message} Check your internet connection and try again."
+        } catch (e: ImapProblem) {
+            return e.message
+        }
         secrets.putString(SecretStore.IMAP_PASSWORD, password)
         settings.setImapEmail(address)
         scheduler.schedulePeriodic()
-        scheduler.syncNow()
+        watch.lookNow()
         return null
     }
 
@@ -36,7 +41,16 @@ class GmailConnection @Inject constructor(
         settings.setImapEmail(null)
     }
 
-    fun syncNow() = scheduler.syncNow()
+    /** What the app is doing about new alerts right now. */
+    val state: StateFlow<GmailState> get() = watch.state
+
+    fun lookNow() = watch.lookNow()
+
+    /** Reads every alert again, as far back as the app reads. */
+    suspend fun readAllAgain() {
+        settings.rereadAllAlerts()
+        watch.lookNow()
+    }
 
     companion object {
         const val APP_PASSWORDS_URL = "https://myaccount.google.com/apppasswords"

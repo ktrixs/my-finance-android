@@ -6,7 +6,7 @@ import app.myfinance.parser.Wallet
 /** Charges that no message names, but that the balances in the messages show. Without them the accounts don't add up. */
 object UnnamedCharges {
     /** The most an eKash transfer costs, since July 2026. */
-    private const val MOST_FOR_EKASH = 20L
+    internal const val MOST_FOR_EKASH = 20L
 
     /** Alerts of the same minute can be saved in any order, so a few neighbours are looked at for the balance before. */
     private const val NEIGHBOURS = 4

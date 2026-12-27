@@ -197,7 +197,7 @@ sealed interface GmailStatus {
     data class Failed(val message: String) : GmailStatus
 }
 
-/** Email and app password for the Gmail account that receives I&M's alerts. */
+/** Email and app password for the Gmail account that receives I&M's alerts. That it is connected is for [extra] to say. */
 @Composable
 fun GmailSetupSection(
     email: String,
@@ -246,13 +246,12 @@ fun GmailSetupSection(
             modifier = Modifier.fillMaxWidth(),
         )
         when (status) {
-            GmailStatus.Idle -> Unit
+            GmailStatus.Idle, is GmailStatus.Connected -> Unit
             GmailStatus.Checking -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(12.dp))
                 Text("Signing in to Gmail…")
             }
-            is GmailStatus.Connected -> StatusLine(true, "Connected to ${status.email}. Alerts are being fetched.")
             is GmailStatus.Failed -> StatusLine(false, status.message)
         }
         Button(

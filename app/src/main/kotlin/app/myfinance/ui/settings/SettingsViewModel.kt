@@ -12,6 +12,7 @@ import app.myfinance.data.settings.Appearance
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ingest.binance.BinanceConnection
 import app.myfinance.ingest.imap.GmailConnection
+import app.myfinance.ingest.imap.GmailState
 import app.myfinance.lock.AppLock
 import app.myfinance.lock.PinHasher
 import app.myfinance.parser.Wallet
@@ -57,6 +58,9 @@ class SettingsViewModel @Inject constructor(
 
     val wallets: StateFlow<List<WalletEntity>> =
         ledger.wallets.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** What the app is doing about new I&M alerts right now. */
+    val gmailState: StateFlow<GmailState> = gmail.state
 
     /** I&M alerts still saved without their details, waiting for Gmail to be read again. */
     val alertsMissingDetails: StateFlow<Int> =
@@ -115,7 +119,7 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun syncGmailNow() = gmail.syncNow()
+    fun syncGmailNow() = gmail.lookNow()
 
     fun syncBinanceNow() = binance.syncNow()
 
@@ -125,10 +129,7 @@ class SettingsViewModel @Inject constructor(
 
     /** Reads every alert again, as far back as the app reads: fills in any saved without their details. */
     fun rereadGmail() {
-        viewModelScope.launch {
-            settingsRepository.rereadAllAlerts()
-            gmail.syncNow()
-        }
+        viewModelScope.launch { gmail.readAllAgain() }
     }
 
     fun importSms() {

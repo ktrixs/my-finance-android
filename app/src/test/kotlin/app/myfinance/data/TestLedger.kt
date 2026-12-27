@@ -7,6 +7,11 @@ import app.myfinance.budget.BudgetWatcher
 import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ingest.MessageIngestor
+import app.myfinance.ingest.binance.CardEmailSync
+import app.myfinance.ingest.imap.FakeMailbox
+import app.myfinance.ingest.imap.GmailSync
+import app.myfinance.ingest.imap.ImapAlertClient
+import app.myfinance.ingest.imap.SyncScheduler
 import app.myfinance.parser.ParserEngine
 import app.myfinance.pay.PaymentsRepository
 import app.myfinance.ui.pay.PayBook
@@ -37,12 +42,20 @@ class TestLedger(folder: File, context: Application = RuntimeEnvironment.getAppl
     val budgets = BudgetWatcher(context, analytics, settings, scope)
     val payments = PaymentsRepository(db, db.payees(), db.startedPayments(), db.transactions())
     val ingestor: MessageIngestor = MessageIngestor(
-        db, ParserEngine.default(), settings, db.wallets(), db.transactions(), db.reviewItems(), budgets, payments,
+        db, ParserEngine.default(), settings, db.wallets(), db.transactions(), db.reviewItems(), budgets, payments, SyncScheduler(context),
     ) { widgets }
     val ledger = LedgerRepository(db.wallets(), db.transactions(), ingestor, budgets)
     val binance = BinanceRepository(analytics, db.balanceChecks(), db.transactions(), ledger, settings, scope)
     val payBook = PayBook(analytics, ledger, binance, payments, settings, scope)
     val widgets: WidgetUpdater by lazy { WidgetUpdater(context, ledger, analytics, binance, settings, scope) }
+
+    /** Reads Binance's emails about card payments, with no rates for other currencies than its own. */
+    val cardEmails by lazy {
+        CardEmailSync(settings, ingestor, analytics, { _, _ -> null }, db.transactions(), db.wallets(), budgets, widgets)
+    }
+
+    /** Reads I&M's alerts in [mailbox]. */
+    fun alerts(mailbox: FakeMailbox) = GmailSync(settings, ImapAlertClient(mailbox.server), ingestor)
 
     /** What still reads or saves something ends first: nothing may ask for more once the database is closed. */
     override fun close() {

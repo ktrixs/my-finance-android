@@ -10,6 +10,7 @@ import app.myfinance.data.db.PaymentStatus
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ingest.IngestOutcome
 import app.myfinance.ingest.MessageIngestor
+import app.myfinance.ingest.imap.SyncScheduler
 import app.myfinance.insights.Categories
 import app.myfinance.insights.CategorySource
 import app.myfinance.insights.LoanStep
@@ -52,7 +53,7 @@ class PaymentsRepositoryTest {
     )
     private val ingestor = MessageIngestor(
         db, ParserEngine.default(), settings, db.wallets(), db.transactions(), db.reviewItems(),
-        BudgetWatcher(context, analytics, settings, scope), payments,
+        BudgetWatcher(context, analytics, settings, scope), payments, SyncScheduler(context),
     ) { error("The widget has no part in this") }
 
     private val started = OffsetDateTime.parse("2026-12-21T18:30:00+02:00")

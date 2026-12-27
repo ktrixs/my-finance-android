@@ -35,7 +35,9 @@ import app.myfinance.ui.components.PinPad
 import app.myfinance.ui.system.SystemSettings
 import app.myfinance.ui.system.findFragmentActivity
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,12 +60,18 @@ data class LockUiState(
 )
 
 @HiltViewModel
-class LockViewModel @Inject constructor(
+class LockViewModel internal constructor(
     private val settings: SettingsRepository,
     private val appLock: AppLock,
+    private val verify: (pin: String, stored: String) -> Boolean,
 ) : ViewModel() {
+    @Inject constructor(settings: SettingsRepository, appLock: AppLock) : this(settings, appLock, PinHasher::verify)
+
     private val _state = MutableStateFlow(LockUiState())
     val state: StateFlow<LockUiState> = _state.asStateFlow()
+
+    /** Whether what is typed now is the PIN. Only for as long as it is typed: you can change your PIN. */
+    private var right: Deferred<Boolean>? = null
 
     init {
         // Follows the Settings switch, since this screen comes back each time the app locks.
@@ -72,12 +80,28 @@ class LockViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Checking a PIN is slow on purpose, for whoever would try them all on a copy of the app's data. It begins with each
+     * digit that can be the last, so that it is over by the time you tap Unlock. Nothing is told before that.
+     */
     fun onDigit(digit: Char) {
-        _state.update { if (it.pin.length < 8 && it.pausedSeconds == 0) it.copy(pin = it.pin + digit, error = null) else it }
+        val now = _state.value
+        if (now.pin.length < 8 && now.pausedSeconds == 0) type(now.pin + digit)
     }
 
-    fun onDelete() {
-        _state.update { it.copy(pin = it.pin.dropLast(1), error = null) }
+    fun onDelete() = type(_state.value.pin.dropLast(1))
+
+    private fun type(pin: String) {
+        // What was typed when you tapped Unlock is what counts.
+        if (_state.value.checking) return
+        _state.update { it.copy(pin = pin, error = null) }
+        right?.cancel()
+        right = if (pin.length >= 4) check(pin) else null
+    }
+
+    private fun check(pin: String): Deferred<Boolean> = viewModelScope.async {
+        val stored = settings.current().pinHash
+        stored != null && withContext(Dispatchers.Default) { verify(pin, stored) }
     }
 
     fun submit() {
@@ -85,11 +109,10 @@ class LockViewModel @Inject constructor(
         if (pin.length < 4 || _state.value.checking) return
         _state.update { it.copy(checking = true) }
         viewModelScope.launch {
-            val stored = settings.current().pinHash
-            val ok = stored != null && withContext(Dispatchers.Default) { PinHasher.verify(pin, stored) }
-            if (ok) {
+            if ((right ?: check(pin)).await()) {
                 unlock()
             } else {
+                right = null
                 val wrong = _state.updateAndGet { it.copy(pin = "", checking = false, error = "Wrong PIN", wrong = it.wrong + 1) }.wrong
                 if (wrong % 5 == 0) pause()
             }
@@ -99,6 +122,7 @@ class LockViewModel @Inject constructor(
     fun onBiometricSuccess() = unlock()
 
     private fun unlock() {
+        right = null
         _state.update { LockUiState(biometricEnabled = it.biometricEnabled) }
         appLock.unlock()
     }
