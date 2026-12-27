@@ -9,6 +9,7 @@ import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.db.WalletDao
 import app.myfinance.data.db.WalletEntity
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.ingest.imap.SyncScheduler
 import app.myfinance.parser.ParserEngine
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.PaymentsRepository
@@ -50,9 +51,9 @@ class MessageIngestorTest {
         )
         val budgets = BudgetWatcher(context, analytics, settings, scope)
         val payments = PaymentsRepository(db, db.payees(), db.startedPayments(), db.transactions())
-        return MessageIngestor(db, ParserEngine.default(), settings, wallets, db.transactions(), db.reviewItems(), budgets, payments) {
-            error("The widget has no part in this")
-        }
+        return MessageIngestor(
+            db, ParserEngine.default(), settings, wallets, db.transactions(), db.reviewItems(), budgets, payments, SyncScheduler(context),
+        ) { error("The widget has no part in this") }
     }
 
     @Test

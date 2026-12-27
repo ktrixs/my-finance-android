@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.myfinance.BuildConfig
 import app.myfinance.data.Money
 import app.myfinance.data.settings.AppSettings
+import app.myfinance.ingest.imap.GmailState
 import app.myfinance.insights.Names
 import app.myfinance.parser.Wallet
 import app.myfinance.reminders.Reminders
@@ -60,6 +62,7 @@ import app.myfinance.ui.onboarding.SwitchRow
 import app.myfinance.ui.onboarding.WalletSwitchRow
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.SystemSettings
+import java.time.Instant
 import java.time.ZoneId
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -107,6 +110,7 @@ fun SettingsScreen(
         }
     }
     val form by viewModel.form.collectAsStateWithLifecycle()
+    val gmail by viewModel.gmailState.collectAsStateWithLifecycle()
     var changingPin by remember { mutableStateOf(false) }
     val current = settings ?: return
 
@@ -230,35 +234,7 @@ fun SettingsScreen(
                 onConnect = { viewModel.connectGmail(connectedEmail, it) },
             ) {
                 if (connectedEmail != null) {
-                    val zone = ZoneId.systemDefault()
-                    current.imapLastSyncMs?.let { ms ->
-                        val offset = zone.rules.getOffset(java.time.Instant.ofEpochMilli(ms)).totalSeconds
-                        StatusLine(true, "Connected to $connectedEmail. Last checked ${Format.dateTime(ms, offset)}.")
-                    } ?: StatusLine(true, "Connected to $connectedEmail. Checking for I&M alerts…")
-                    gmailFoundText(current)?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (missingDetails > 0) {
-                        Text(
-                            "$missingDetails I&M ${if (missingDetails == 1) "alert was" else "alerts were"} saved without the payee " +
-                                "and balance. Reading Gmail again fills them in and keeps your categories.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    current.imapLastError?.let { StatusLine(false, it) }
-                    if (current.cardEmails) {
-                        Text(
-                            "Binance's emails about card payments are read here too. You can turn that off on the Binance page.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = viewModel::syncGmailNow) { Text("Check now") }
-                        TextButton(onClick = viewModel::rereadGmail) { Text("Read all again") }
-                        TextButton(onClick = viewModel::disconnectGmail) { Text("Disconnect") }
-                    }
+                    GmailConnected(connectedEmail, current, gmail, missingDetails, viewModel::syncGmailNow, viewModel::rereadGmail, viewModel::disconnectGmail)
                 }
             }
 
@@ -339,7 +315,7 @@ private fun BinanceSection(settings: AppSettings, onConnect: () -> Unit, onSyncN
         } else {
             val last = settings.binanceLastSyncMs
             if (last != null) {
-                val offset = ZoneId.systemDefault().rules.getOffset(java.time.Instant.ofEpochMilli(last)).totalSeconds
+                val offset = ZoneId.systemDefault().rules.getOffset(Instant.ofEpochMilli(last)).totalSeconds
                 StatusLine(true, "Connected with the key ending $hint. Last synced ${Format.dateTime(last, offset)}.")
             } else if (settings.binanceLastError == null) {
                 StatusLine(true, "Connected with the key ending $hint. Reading your Binance…")
@@ -382,6 +358,44 @@ internal fun binanceSyncText(settings: AppSettings): String? {
     if (orders == 0) return "The last sync found no P2P orders in USDT."
     val matched = settings.binanceLastMatched ?: 0
     return "The last sync read $orders P2P ${if (orders == 1) "order" else "orders"}; $matched went with a MoMo or I&M payment."
+}
+
+/** The Gmail that is connected: how reading I&M's alerts in it is going, and what you can do about it. */
+@Composable
+internal fun GmailConnected(
+    email: String,
+    settings: AppSettings,
+    state: GmailState,
+    missingDetails: Int,
+    onCheckNow: () -> Unit,
+    onReadAgain: () -> Unit,
+    onDisconnect: () -> Unit,
+) {
+    val small: @Composable (String) -> Unit = {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    StatusLine(true, "Connected to $email. ${gmailCheckedText(state, settings.imapLastSyncMs)}")
+    settings.imapLastError?.let { StatusLine(false, it) }
+    gmailFoundText(settings)?.let { small(it) }
+    small("While the app is open, a new alert shows within seconds of its email. I&M takes a minute or two to send that, sometimes longer.")
+    if (missingDetails > 0) {
+        small(
+            "$missingDetails I&M ${if (missingDetails == 1) "alert was" else "alerts were"} saved without the payee " +
+                "and balance. Reading Gmail again fills them in and keeps your categories.",
+        )
+    }
+    if (settings.cardEmails) small("Binance's emails about card payments are read here too. You can turn that off on the Binance page.")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = onCheckNow) { Text("Check now") }
+        TextButton(onClick = onReadAgain) { Text("Read all again") }
+        TextButton(onClick = onDisconnect) { Text("Disconnect") }
+    }
+}
+
+internal fun gmailCheckedText(state: GmailState, lastSyncMs: Long?, zone: ZoneId = ZoneId.systemDefault()): String = when {
+    state == GmailState.WATCHING -> "Checked just now."
+    state == GmailState.LOOKING || lastSyncMs == null -> "Checking for I&M alerts…"
+    else -> "Last checked ${Format.dateTime(lastSyncMs, zone.rules.getOffset(Instant.ofEpochMilli(lastSyncMs)).totalSeconds)}."
 }
 
 internal fun gmailFoundText(settings: AppSettings): String? {

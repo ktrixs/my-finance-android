@@ -7,6 +7,7 @@ import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ingest.IngestOutcome
 import app.myfinance.ingest.MessageIngestor
+import app.myfinance.ingest.imap.SyncScheduler
 import app.myfinance.insights.Analytics
 import app.myfinance.insights.Categories
 import app.myfinance.insights.CategorizerSettings
@@ -59,7 +60,7 @@ class MokashTest {
     private val budgets = BudgetWatcher(context, analytics, settings, scope)
     private val ingestor = MessageIngestor(
         db, ParserEngine.default(), settings, db.wallets(), db.transactions(), db.reviewItems(), budgets,
-        PaymentsRepository(db, db.payees(), db.startedPayments(), db.transactions()),
+        PaymentsRepository(db, db.payees(), db.startedPayments(), db.transactions()), SyncScheduler(context),
     ) { error("The widget has no part in this") }
     private val repository = LedgerRepository(db.wallets(), db.transactions(), ingestor, budgets)
 

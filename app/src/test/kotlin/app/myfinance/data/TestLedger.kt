@@ -7,6 +7,7 @@ import app.myfinance.budget.BudgetWatcher
 import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ingest.MessageIngestor
+import app.myfinance.ingest.imap.SyncScheduler
 import app.myfinance.parser.ParserEngine
 import app.myfinance.pay.PaymentsRepository
 import app.myfinance.ui.pay.PayBook
@@ -37,7 +38,7 @@ class TestLedger(folder: File, context: Application = RuntimeEnvironment.getAppl
     val budgets = BudgetWatcher(context, analytics, settings, scope)
     val payments = PaymentsRepository(db, db.payees(), db.startedPayments(), db.transactions())
     val ingestor: MessageIngestor = MessageIngestor(
-        db, ParserEngine.default(), settings, db.wallets(), db.transactions(), db.reviewItems(), budgets, payments,
+        db, ParserEngine.default(), settings, db.wallets(), db.transactions(), db.reviewItems(), budgets, payments, SyncScheduler(context),
     ) { widgets }
     val ledger = LedgerRepository(db.wallets(), db.transactions(), ingestor, budgets)
     val binance = BinanceRepository(analytics, db.balanceChecks(), db.transactions(), ledger, settings, scope)

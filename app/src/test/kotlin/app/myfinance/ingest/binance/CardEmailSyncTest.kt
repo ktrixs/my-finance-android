@@ -6,6 +6,7 @@ import app.myfinance.data.db.TransactionEntity
 import app.myfinance.ingest.imap.AlertEmail
 import app.myfinance.ingest.imap.FakeMailbox
 import app.myfinance.ingest.imap.ImapAlertClient
+import app.myfinance.ingest.imap.ReadEmails
 import app.myfinance.insights.Analytics
 import app.myfinance.insights.Categories
 import app.myfinance.parser.BinanceCardEmail
@@ -59,14 +60,15 @@ class CardEmailSyncTest {
     fun close() = app.close()
 
     private fun check(mailbox: FakeMailbox, at: Instant = now): Boolean = runBlocking {
-        CardEmailSync(
-            settings, ImapAlertClient(mailbox.server), app.ingestor, app.analytics,
+        val sync = CardEmailSync(
+            settings, app.ingestor, app.analytics,
             { symbol, _ ->
                 asked += symbol
                 (prices ?: throw BinanceProblem("No connection to Binance. The app tries again later.", retry = true))[symbol]
             },
             app.db.transactions(), app.db.wallets(), app.budgets, app.widgets,
-        ).run(GMAIL, "app password", at)
+        )
+        ImapAlertClient(mailbox.server).open(GMAIL, "app password").use { sync.check(it, at) }
     }
 
     private fun check(vararg emails: AlertEmail, at: Instant = now): Boolean = FakeMailbox(emails.toList()).use { check(it, at) }
@@ -231,10 +233,11 @@ class CardEmailSyncTest {
     fun `the switch belongs to the Gmail you turned it on for`() = runBlocking {
         settings.setImapEmail(GMAIL)
         assertTrue("the same one again", settings.current().cardEmails)
-        settings.recordCardEmails(1_000)
+        settings.recordCardEmails(1_000, ReadEmails(1, setOf(501)))
         settings.setImapEmail("another@mail.example")
         assertFalse(settings.current().cardEmails)
         assertNull(settings.current().cardEmailsLastMs)
+        assertEquals("another mailbox has other emails under these numbers", ReadEmails.NONE, settings.current().cardEmailsRead)
 
         settings.setCardEmails(true)
         settings.setImapEmail(null)

@@ -10,12 +10,14 @@ import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletDao
 import app.myfinance.data.db.WalletEntity
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.ingest.imap.SyncScheduler
 import app.myfinance.parser.IgnoreReason
 import app.myfinance.parser.ParseResult
 import app.myfinance.parser.ParserContext
 import app.myfinance.parser.ParserEngine
 import app.myfinance.parser.RawMessage
 import app.myfinance.parser.SourceChannel
+import app.myfinance.parser.Template
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.PaymentsRepository
 import app.myfinance.widget.WidgetUpdater
@@ -92,11 +94,14 @@ class MessageIngestor @Inject constructor(
     private val reviewItems: ReviewItemDao,
     private val budgets: BudgetWatcher,
     private val payments: PaymentsRepository,
+    private val gmail: SyncScheduler,
     // Lazy: the widget reads the ledger, which uses this class.
     private val widgets: dagger.Lazy<WidgetUpdater>,
 ) {
     private companion object {
         const val BATCH = 50
+        const val IMBANK = "IMBANK"
+        val BANK_TEMPLATES = setOf(Template.MOMO_BANK_TRANSFER, Template.MOMO_BANK_DEPOSIT)
     }
 
     /** With [checkBudgets], a saved transaction also triggers the budget alerts check. */
@@ -129,6 +134,8 @@ class MessageIngestor @Inject constructor(
                 if (checkBudgets && outcome != IngestOutcome.Duplicate) {
                     budgets.checkSoon()
                     widgets.get().refresh()
+                    // MoMo tells at once that money went to a bank account or came from one. I&M's email with its own balance follows.
+                    if (current.imapEmail != null && (tx.template in BANK_TEMPLATES || tx.counterpartyBank == IMBANK)) gmail.checkForBank()
                 }
                 outcome
             }

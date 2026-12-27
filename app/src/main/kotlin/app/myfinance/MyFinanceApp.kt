@@ -9,6 +9,7 @@ import androidx.work.Configuration
 import app.myfinance.di.ApplicationScope
 import app.myfinance.data.db.DatabaseFile
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.ingest.imap.GmailWatch
 import app.myfinance.ingest.imap.SyncScheduler
 import app.myfinance.lock.AppLock
 import app.myfinance.reminders.Reminders
@@ -18,6 +19,8 @@ import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -32,6 +35,8 @@ class MyFinanceApp : Application(), Configuration.Provider {
 
     @Inject lateinit var syncScheduler: Lazy<SyncScheduler>
 
+    @Inject lateinit var gmail: Lazy<GmailWatch>
+
     @Inject lateinit var sms: Lazy<SmsFeature>
 
     @Inject lateinit var reminders: Lazy<Reminders>
@@ -44,7 +49,8 @@ class MyFinanceApp : Application(), Configuration.Provider {
     lateinit var scope: CoroutineScope
 
     private companion object {
-        const val STALE_AFTER_MS = 10 * 60 * 1000L
+        /** The first screen is being drawn by then. The bank's balance is what you came for, so it doesn't wait for more. */
+        const val DRAWN_AFTER_MS = 400L
 
         /** Long enough for the first screen to be up. */
         const val SETTLED_AFTER_MS = 2_000L
@@ -56,24 +62,30 @@ class MyFinanceApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         ProcessLifecycleOwner.get().lifecycle.addObserver(appLock)
-        // Leaving the app brings the widget up to date with whatever changed in it.
+        val inFront = MutableStateFlow(false)
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {
+                override fun onStart(owner: LifecycleOwner) {
+                    inFront.value = true
+                }
+
+                // Leaving the app brings the widget up to date with whatever changed in it.
                 override fun onStop(owner: LifecycleOwner) {
+                    inFront.value = false
                     scope.launch { widgets.get().refresh() }
                 }
             },
         )
         scope.launch {
+            inFront.first { it }
+            delay(DRAWN_AFTER_MS)
+            gmail.get().follow(inFront)
+        }
+        scope.launch {
             delay(SETTLED_AFTER_MS)
             reminders.get().schedule()
             val current = settings.get().current()
-            if (current.imapEmail != null) {
-                syncScheduler.get().schedulePeriodic()
-                // Opening the app checks Gmail if the last check is old, or after an update that reads alerts better.
-                val stale = current.imapLastSyncMs?.let { System.currentTimeMillis() - it > STALE_AFTER_MS } ?: true
-                if (stale || !current.alertsUpToDate) syncScheduler.get().syncNow()
-            }
+            if (current.imapEmail != null) syncScheduler.get().schedulePeriodic()
             // During setup you are asked before the inbox is read.
             if (current.onboarded && !current.smsUpToDate) sms.get().catchUp()
             database.get().finishKey()

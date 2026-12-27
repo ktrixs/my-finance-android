@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.myfinance.data.backup.BackupSettings
+import app.myfinance.ingest.imap.ReadEmails
 import app.myfinance.insights.CategorizerSettings
 import app.myfinance.insights.Independence
 import app.myfinance.insights.Names
@@ -52,6 +53,10 @@ data class AppSettings(
     val imapLastMerged: Int? = null,
     /** The newest alert read by a check whose connection then dropped: the next one goes on from there. */
     val imapReachedMs: Long? = null,
+    /** What the folder with all mail is called in the Gmail that is connected; null until it was opened once. */
+    val imapFolder: String? = null,
+    /** The alerts of the last days that were read, so that checks leave them out. */
+    val imapRead: ReadEmails = ReadEmails.NONE,
     /** Which way of reading alerts everything in Gmail was last read with; see [ALERT_READING]. */
     val alertReading: Int = 0,
     /** Whose SMS the inbox was last read for; see [SMS_READING]. */
@@ -112,6 +117,8 @@ data class AppSettings(
     val cardEmailsLastMs: Long? = null,
     /** The newest one read by a check that then had to stop: the next one goes on from there. */
     val cardEmailsReachedMs: Long? = null,
+    /** The ones of the last days that were read, so that checks leave them out. */
+    val cardEmailsRead: ReadEmails = ReadEmails.NONE,
     val cardEmailsError: String? = null,
     /** You were told what the phone permission is for when paying, and answered; without it, codes open in the dialer. */
     val phoneExplained: Boolean = false,
@@ -171,18 +178,21 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val IMAP_LAST_COMPLETED = intPreferencesKey("imap_last_completed")
         val IMAP_LAST_MERGED = intPreferencesKey("imap_last_merged")
         val IMAP_REACHED = longPreferencesKey("imap_reached_ms")
+        val IMAP_FOLDER = stringPreferencesKey("imap_folder")
+        val IMAP_READ = stringPreferencesKey("imap_read")
         val ALERT_READING = intPreferencesKey("alert_reading")
         val SMS_READING = intPreferencesKey("sms_reading")
 
         val CARD_EMAILS = booleanPreferencesKey("card_emails")
         val CARD_EMAILS_LAST = longPreferencesKey("card_emails_last_ms")
         val CARD_EMAILS_REACHED = longPreferencesKey("card_emails_reached_ms")
+        val CARD_EMAILS_READ = stringPreferencesKey("card_emails_read")
         val CARD_EMAILS_ERROR = stringPreferencesKey("card_emails_error")
 
         /** Where the checks have got to in one mailbox, and whether they may read Binance's card emails in it. */
         val IMAP_PLACE = listOf(
-            IMAP_LAST_SYNC, IMAP_LAST_ERROR, IMAP_LAST_FOUND, IMAP_LAST_SAVED, IMAP_LAST_COMPLETED, IMAP_LAST_MERGED, IMAP_REACHED, ALERT_READING,
-            CARD_EMAILS, CARD_EMAILS_LAST, CARD_EMAILS_REACHED, CARD_EMAILS_ERROR,
+            IMAP_LAST_SYNC, IMAP_LAST_ERROR, IMAP_LAST_FOUND, IMAP_LAST_SAVED, IMAP_LAST_COMPLETED, IMAP_LAST_MERGED, IMAP_REACHED, IMAP_FOLDER,
+            IMAP_READ, ALERT_READING, CARD_EMAILS, CARD_EMAILS_LAST, CARD_EMAILS_REACHED, CARD_EMAILS_READ, CARD_EMAILS_ERROR,
         )
         val KEPT_FOR_REVIEW = stringSetPreferencesKey("kept_for_review")
         val BUDGET_ALERTS = booleanPreferencesKey("budget_alerts")
@@ -385,8 +395,11 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     /** How far a Gmail check has got, for the next one to go on from if this one doesn't reach the end. */
     suspend fun recordImapReached(sentAtMs: Long) = edit { it[Keys.IMAP_REACHED] = maxOf(sentAtMs, it[Keys.IMAP_REACHED] ?: 0) }
 
-    /** A Gmail check that read everything there was, with what it found. */
-    suspend fun recordImapSync(atMs: Long, found: Int, saved: Int, completed: Int, merged: Int) = edit {
+    /** What the folder with all mail is called, to open it without asking. */
+    suspend fun setImapFolder(name: String) = edit { it[Keys.IMAP_FOLDER] = name }
+
+    /** A Gmail check that read everything there was, with what it found, and the emails that don't have to be [read] again. */
+    suspend fun recordImapSync(atMs: Long, found: Int, saved: Int, completed: Int, merged: Int, read: ReadEmails) = edit {
         it[Keys.IMAP_LAST_SYNC] = atMs
         it.remove(Keys.IMAP_LAST_ERROR)
         it.remove(Keys.IMAP_REACHED)
@@ -394,6 +407,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         it[Keys.IMAP_LAST_SAVED] = saved
         it[Keys.IMAP_LAST_COMPLETED] = completed
         it[Keys.IMAP_LAST_MERGED] = merged
+        it[Keys.IMAP_READ] = read.asText()
         it[Keys.ALERT_READING] = AppSettings.ALERT_READING
     }
 
@@ -414,16 +428,16 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         it[Keys.CARD_EMAILS_REACHED] = maxOf(sentAtMs, it[Keys.CARD_EMAILS_REACHED] ?: 0)
     }
 
-    /** A check that read all the card emails; with an [error], one that had to stop. */
-    suspend fun recordCardEmails(atMs: Long, error: String? = null) = edit {
-        if (error == null) {
-            it[Keys.CARD_EMAILS_LAST] = atMs
-            it.remove(Keys.CARD_EMAILS_REACHED)
-            it.remove(Keys.CARD_EMAILS_ERROR)
-        } else {
-            it[Keys.CARD_EMAILS_ERROR] = error
-        }
+    /** A check that read all the card emails, and the ones that don't have to be [read] again. */
+    suspend fun recordCardEmails(atMs: Long, read: ReadEmails) = edit {
+        it[Keys.CARD_EMAILS_LAST] = atMs
+        it[Keys.CARD_EMAILS_READ] = read.asText()
+        it.remove(Keys.CARD_EMAILS_REACHED)
+        it.remove(Keys.CARD_EMAILS_ERROR)
     }
+
+    /** A check of the card emails that had to stop. */
+    suspend fun recordCardEmailsError(error: String) = edit { it[Keys.CARD_EMAILS_ERROR] = error }
 
     /**
      * Notes that a message is kept for review; false when it was already, in the last days. Checks read those days
@@ -512,6 +526,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         imapLastCompleted = this[Keys.IMAP_LAST_COMPLETED],
         imapLastMerged = this[Keys.IMAP_LAST_MERGED],
         imapReachedMs = this[Keys.IMAP_REACHED],
+        imapFolder = this[Keys.IMAP_FOLDER],
+        imapRead = ReadEmails.of(this[Keys.IMAP_READ]),
         alertReading = this[Keys.ALERT_READING] ?: 0,
         smsReading = this[Keys.SMS_READING] ?: 0,
         budgetAlerts = this[Keys.BUDGET_ALERTS] ?: true,
@@ -544,6 +560,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         cardEmails = this[Keys.CARD_EMAILS] ?: false,
         cardEmailsLastMs = this[Keys.CARD_EMAILS_LAST],
         cardEmailsReachedMs = this[Keys.CARD_EMAILS_REACHED],
+        cardEmailsRead = ReadEmails.of(this[Keys.CARD_EMAILS_READ]),
         cardEmailsError = this[Keys.CARD_EMAILS_ERROR],
         phoneExplained = this[Keys.PHONE_EXPLAINED] ?: false,
         menuExplained = this[Keys.MENU_EXPLAINED] ?: false,
