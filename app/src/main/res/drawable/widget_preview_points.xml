@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The points of the sun in the widget picker, where a third of the day's money is spent. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="@dimen/widget_sun"
+    android:height="@dimen/widget_sun"
+    android:viewportWidth="200"
+    android:viewportHeight="200">
+    <path
+        android:fillAlpha="0.18"
+        android:fillColor="@color/widget_ink"
+        android:pathData="M102.0,32.7L113.1,0.9L115.5,34.5Z
+            M119.4,35.5L138.3,7.6L131.9,40.7Z
+            M135.4,42.7L160.9,20.7L146.2,51.0Z
+            M149.0,53.8L179.3,39.1L157.3,64.6Z
+            M159.3,68.1L192.4,61.7L164.5,80.6Z
+            M165.5,84.5L199.1,86.9L167.3,98.0Z
+            M167.3,102.0L199.1,113.1L165.5,115.5Z
+            M164.5,119.4L192.4,138.3L159.3,131.9Z" />
+    <path
+        android:fillColor="@color/widget_ink"
+        android:pathData="M157.3,135.4L179.3,160.9L149.0,146.2Z
+            M146.2,149.0L160.9,179.3L135.4,157.3Z
+            M131.9,159.3L138.3,192.4L119.4,164.5Z
+            M115.5,165.5L113.1,199.1L102.0,167.3Z
+            M98.0,167.3L86.9,199.1L84.5,165.5Z
+            M80.6,164.5L61.7,192.4L68.1,159.3Z
+            M64.6,157.3L39.1,179.3L53.8,149.0Z
+            M51.0,146.2L20.7,160.9L42.7,135.4Z
+            M40.7,131.9L7.6,138.3L35.5,119.4Z
+            M34.5,115.5L0.9,113.1L32.7,102.0Z
+            M32.7,98.0L0.9,86.9L34.5,84.5Z
+            M35.5,80.6L7.6,61.7L40.7,68.1Z
+            M42.7,64.6L20.7,39.1L51.0,53.8Z
+            M53.8,51.0L39.1,20.7L64.6,42.7Z
+            M68.1,40.7L61.7,7.6L80.6,35.5Z
+            M84.5,34.5L86.9,0.9L98.0,32.7Z" />
+</vector>

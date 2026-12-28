@@ -52,11 +52,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.myfinance.budget.BudgetWatcher
 import app.myfinance.data.AnalyticsRepository
+import app.myfinance.data.BinanceRepository
+import app.myfinance.data.LedgerRepository
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.insights.BudgetState
 import app.myfinance.insights.BudgetStatus
 import app.myfinance.insights.Category
 import app.myfinance.insights.Hue
+import app.myfinance.insights.LeftToday
 import app.myfinance.insights.SalaryPlanner
 import app.myfinance.ui.Format
 import app.myfinance.ui.LocalBarRoom
@@ -90,6 +93,8 @@ import app.myfinance.ui.components.rememberLabels
 import app.myfinance.ui.components.rememberTrend
 import app.myfinance.ui.components.roughMoneyNumber
 import app.myfinance.ui.components.roughMoneyText
+import app.myfinance.ui.home.LeftText
+import app.myfinance.ui.home.PlanSettings
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.land.LandPart
 import app.myfinance.ui.land.OpenLand
@@ -125,13 +130,17 @@ class BudgetsViewModel @Inject constructor(
     private val analytics: AnalyticsRepository,
     private val settings: SettingsRepository,
     private val watcher: BudgetWatcher,
+    ledger: LedgerRepository,
+    binance: BinanceRepository,
 ) : ViewModel() {
     val state: StateFlow<BudgetsUiState> = combine(
         analytics.ledger.filterNotNull(),
         analytics.budgets,
-        settings.settings.map { Triple(it.budgetAlerts, it.salaryMinor, it.savePercent) }.distinctUntilChanged(),
-    ) { book, budgets, (alerts, salary, savePercent) ->
-        BudgetsStateBuilder.build(book, budgets, alerts, LocalDate.now(), salary, savePercent)
+        settings.settings.map { it.budgetAlerts to PlanSettings.of(it) }.distinctUntilChanged(),
+        ledger.walletSummaries,
+        binance.state,
+    ) { book, budgets, (alerts, plan), summaries, onBinance ->
+        BudgetsStateBuilder.build(book, budgets, alerts, LocalDate.now(), plan, summaries, onBinance)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetsUiState())
@@ -373,7 +382,7 @@ fun BudgetStateLabel(state: BudgetState, modifier: Modifier = Modifier) {
     }
 }
 
-/** What is left of the month's budget and what a day may still cost, on the sky over the way it goes down. */
+/** What is left of the month's budget and how much of that is for today, on the sky over the way it goes down. */
 @Composable
 private fun LeftPart(status: BudgetStatus?, state: BudgetsUiState, above: Dp, onEdit: () -> Unit) {
     val summary = state.summary
@@ -415,22 +424,32 @@ private fun LeftPart(status: BudgetStatus?, state: BudgetsUiState, above: Dp, on
                 SmallButton("Change", onEdit, Modifier.offset(x = PageEdge - ScreenPadding))
             }
             RollingAmount(minor?.let(::abs), "RWF", style = MaterialTheme.typography.displayLarge, quick = then != null)
-            Text(status?.let { perDay(it) } ?: AnnotatedString(""), style = MaterialTheme.typography.bodyLarge)
+            Text(status?.let { forToday(it, state.left) } ?: AnnotatedString(""), style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
 
-/** "45,801 RWF a day keeps you on budget for the 10 days left." */
+/** "17,800 RWF of it is left for today": Home's figure, and what it goes by where that isn't the budget. */
 @Composable
-private fun perDay(status: BudgetStatus): AnnotatedString = buildAnnotatedString {
+private fun forToday(status: BudgetStatus, left: LeftToday?): AnnotatedString = buildAnnotatedString {
     val days = if (status.daysLeft == 1) "1 day" else "${status.daysLeft} days"
+    val safe = left?.safe
     when {
-        status.daysLeft <= 0 -> append("Today is the last day of the month.")
-        status.leftMinor > 0 -> {
-            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("${moneyText(status.leftMinor / status.daysLeft, "RWF")} a day") }
-            append(" keeps you on budget for the $days left.")
+        status.leftMinor <= 0 -> append(if (status.daysLeft > 0) "The budget is used up with $days to go." else "Today is the last day of the month.")
+        left == null -> Unit
+        safe != null && left.shortMinor > 0 -> append("Your money is ${moneyText(left.shortMinor, "RWF")} short before ${LeftText.payday(safe)}, so none of it is for today.")
+        else -> {
+            val figure = @Composable { withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(moneyText(LeftText.figure(left), "RWF")) } }
+            if (left.leftMinor < 0) {
+                append("Today is ")
+                figure()
+                append(" over its share")
+            } else {
+                figure()
+                append(" of it is left for today")
+            }
+            append(if (safe == null || left.goesByBudget) "." else ", as your money has to last until ${LeftText.payday(safe)}.")
         }
-        else -> append("The budget is used up with $days to go.")
     }
 }
 

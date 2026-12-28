@@ -120,7 +120,7 @@ class MokashTest {
         assertEquals(72_040L, home.totalMinor)
         assertNull("nothing to say about it", home.totalNote)
         assertEquals(72_040L, home.trend.last())
-        assertEquals(64_000L, home.safe?.availableMinor)
+        assertEquals(64_000L, home.left?.safe?.availableMinor)
     }
 
     @Test

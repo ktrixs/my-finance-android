@@ -67,6 +67,8 @@ import app.myfinance.ui.home.HomeContent
 import app.myfinance.ui.home.HomeStateBuilder
 import app.myfinance.ui.home.HomeUiState
 import app.myfinance.ui.home.PlanSettings
+import app.myfinance.ui.home.TodayActions
+import app.myfinance.ui.home.TodayContent
 import app.myfinance.ui.insights.InsightsActions
 import app.myfinance.ui.insights.InsightsContent
 import app.myfinance.ui.insights.InsightsStateBuilder
@@ -132,6 +134,7 @@ class MotionFilm {
     val compose = createComposeRule()
 
     private val data = SampleData
+    private val plan = PlanSettings(salaryMinor = 865_000, savePercent = 20)
     private val december = YearMonth.of(2026, 12)
     private val out by lazy { File(System.getProperty("film.dir")!!) }
     private var frames = 0
@@ -163,6 +166,26 @@ class MotionFilm {
     @Test
     @Config(qualifiers = PHONE)
     fun late() = film("late", dark = false) {}
+
+    /** Today's figure, whose sun lights up point by point, and the page it grows into. */
+    @Test
+    @Config(qualifiers = PHONE)
+    fun today() = film("today", dark = false) { intoToday() }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun todayDark() = film("today-dark", dark = true) { intoToday() }
+
+    private fun Camera.intoToday() {
+        scene("page")
+        tap(compose.onNodeWithContentDescription("left today", substring = true).getBoundsInRoot())
+        roll(1_300)
+        swipe(Offset(200f, 700f), Offset(200f, 250f), 260)
+        roll(1_000)
+        scene("back")
+        tap(back())
+        roll(900)
+    }
 
     /** All of it in one go: the app opens, a finger goes back along Home's hills, then round the tabs and into a payment. */
     @Test
@@ -567,7 +590,7 @@ class MotionFilm {
     private fun loadedHome() = HomeStateBuilder.build(
         data.summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset,
         bank = BankLink("sample.owner@example.com", lastSyncMs = 0, error = null), binance = data.binanceState,
-        plan = PlanSettings(salaryMinor = 865_000, savePercent = 20),
+        plan = plan,
     )
 
     @Composable
@@ -575,7 +598,7 @@ class MotionFilm {
         val screens = rememberScreens()
         val touched = remember { LastTouched() }
         val activity = remember { ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today) }
-        val budgets = remember { BudgetsStateBuilder.build(data.ledger, data.budgets, true, data.today).copy(salaryMinor = 865_000, savePercent = 20) }
+        val budgets = remember { BudgetsStateBuilder.build(data.ledger, data.budgets, true, data.today, plan, data.summaries, data.binanceState) }
         CompositionLocalProvider(LocalHideAmounts provides hidden) {
             Shell(
                 screens,
@@ -594,6 +617,7 @@ class MotionFilm {
                                     onToggleHide = { hidden = !hidden },
                                     onOpenSettings = { screens.open(Routes.SETTINGS) },
                                     onOpenAccount = { screens.open(Routes.account(it)) },
+                                    onOpenToday = { screens.open(Routes.TODAY) },
                                 ),
                             )
                         }
@@ -636,6 +660,10 @@ class MotionFilm {
         screen(Routes.ACCOUNT, listOf(navArgument("wallet") { type = NavType.StringType })) { onBack ->
             val shown by home.collectWhenSeen { it.loading }
             AccountContent(shown, Wallet.valueOf(entry.arguments!!.getString("wallet")!!), AccountActions(onBack = onBack))
+        }
+        screen(Routes.TODAY) { onBack ->
+            val shown by home.collectWhenSeen { it.loading }
+            TodayContent(shown, TodayActions(onBack = onBack))
         }
         screen(Routes.SETTINGS) { onBack ->
             SettingsContent(

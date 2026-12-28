@@ -35,13 +35,13 @@ class PayBook @Inject constructor(
     /** Null until it was put together once. With nothing reading it for a while, it can be behind for the moment it takes to catch up. */
     val data: StateFlow<PayData?> = combine(
         combine(analytics.ledger.filterNotNull(), ledger.walletSummaries, ::Pair),
-        analytics.rules,
+        combine(analytics.rules, analytics.budgets, ::Pair),
         combine(payments.saved, payments.waiting, ::Pair),
         // Most settings, like hiding amounts, have nothing to do with paying.
         settings.settings.distinctUntilChangedBy { Triple(it.categorizerSettings(), PlanSettings.of(it), it.codeWays) },
         binance.state,
-    ) { (book, summaries), rules, (saved, waiting), s, onBinance ->
-        PayData(summaries, book, rules, s.categorizerSettings(), saved, waiting, PlanSettings.of(s), onBinance, s::codeWay)
+    ) { (book, summaries), (rules, budgets), (saved, waiting), s, onBinance ->
+        PayData(summaries, book, rules, s.categorizerSettings(), saved, waiting, PlanSettings.of(s), onBinance, s::codeWay, budgets)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)

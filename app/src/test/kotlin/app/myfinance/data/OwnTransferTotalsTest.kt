@@ -21,11 +21,11 @@ import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanStateBuilder
 import app.myfinance.ui.sort.SortStateBuilder
 import app.myfinance.widget.WidgetContent
+import java.time.LocalDate
+import java.time.YearMonth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
-import java.time.YearMonth
 
 /**
  * Moving 50,000 from I&M to your own MoMo changes no figure on any screen, whether the app knew it was yours
@@ -61,7 +61,7 @@ class OwnTransferTotalsTest {
         "Activity, between accounts" to activity(ledger, FlowFilter.MOVES),
         "Insights" to InsightsStateBuilder.build(ledger, data.budgets, december, "RWF", today),
         "Sent to people" to CategoryStateBuilder.build(ledger, data.budgets, Categories.SENT_PEOPLE.key, december, "RWF", today),
-        "Budgets" to BudgetsStateBuilder.build(ledger, data.budgets, true, today, salaryMinor = 865_000),
+        "Budgets" to BudgetsStateBuilder.build(ledger, data.budgets, true, today, PlanSettings(salaryMinor = 865_000), data.summaries, data.binanceState),
         "plan" to PlanStateBuilder.build(PlanBasis.from(ledger, today), "865000", 20, true),
         "live off your savings" to IndependenceInputs.from(ledger, data.summaries, data.binanceState, IndependenceSettings(salaryMinor = 865_000, planPercent = 20), today),
         "Sort your spending" to SortStateBuilder.build(ledger),

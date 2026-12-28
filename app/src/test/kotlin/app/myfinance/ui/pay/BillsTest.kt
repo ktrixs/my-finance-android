@@ -21,14 +21,14 @@ import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.SavedPayee
 import app.myfinance.screenshots.SampleData
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDateTime
-import java.time.ZoneOffset
 
 /** Airtime and bills on the pay page. Meters, cards, numbers and amounts are made up. */
 class BillsTest {
@@ -126,7 +126,7 @@ class BillsTest {
             assertEquals("$route", AMOUNT_AT_MTN, state.payment?.amountMinor)
             assertTrue("$route: ${codeOf(state)}", codeOf(state)!!.endsWith("*30001234#"))
             assertNull("nothing to work out from no amount", state.cost)
-            assertNull(state.safeAfter)
+            assertNull(state.left)
             assertNull(state.filed)
         }
         assertEquals("About 300 RWF", PayText.billFee(build(PayForm(PayeeKind.WATER))))

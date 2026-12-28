@@ -7,17 +7,18 @@ import app.myfinance.data.LedgerRow
 import app.myfinance.data.WalletSummary
 import app.myfinance.data.db.CategoryRuleEntity
 import app.myfinance.data.db.StartedPaymentEntity
+import app.myfinance.insights.Budget
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Categorizer
 import app.myfinance.insights.CategorizerSettings
 import app.myfinance.insights.Category
 import app.myfinance.insights.CategorySource
+import app.myfinance.insights.LeftToday
 import app.myfinance.insights.LoanAccount
 import app.myfinance.insights.Loans
 import app.myfinance.insights.MatchKeys
 import app.myfinance.insights.PersonNames
 import app.myfinance.insights.PlannedPayments
-import app.myfinance.insights.SafeToSpend
 import app.myfinance.insights.Txn
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Wallet
@@ -41,8 +42,8 @@ import app.myfinance.pay.PaymentMatch
 import app.myfinance.pay.PhoneNumbers
 import app.myfinance.pay.PowerToken
 import app.myfinance.pay.SavedPayee
+import app.myfinance.ui.home.LeftNow
 import app.myfinance.ui.home.PlanSettings
-import app.myfinance.ui.home.SafeNow
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
@@ -145,6 +146,7 @@ class PayData(
     val plan: PlanSettings = PlanSettings(),
     val binance: BinanceState? = null,
     val codeWay: (PayRoute) -> CodeWay = CodeWay::start,
+    val budgets: List<Budget> = emptyList(),
 ) {
     val txns: List<Txn> = ledger.rows.filter { it.wallet.type == Wallet.MOMO }.map { it.categorized.txn }
     val categorizer = Categorizer(rules.associate { it.matchKey to it.categoryKey }, settings, ledger.rows.map { it.categorized.txn })
@@ -235,9 +237,8 @@ data class PayUiState(
     val filed: Filed? = null,
     /** The payment to make ("Tuition") that this pays. */
     val planned: String? = null,
-    val safeNow: SafeToSpend? = null,
-    /** What stays safe to spend afterwards; null for your own money moving. */
-    val safeAfter: SafeToSpend? = null,
+    /** What is left to spend today once this is paid, or now while there is no amount. Null for your own money moving. */
+    val left: LeftToday? = null,
     val same: SamePayment? = null,
     val tooLarge: Boolean = false,
     val missing: Missing? = Missing.PAYEE,
@@ -338,8 +339,11 @@ object PayUi {
             billFee = if (route in ONE_FEE) MoMoFees.estimate(route, AMOUNT_AT_MTN, data.txns, today) else null,
             filed = filed,
             planned = paid?.let { PlannedPayments.match(data.ledger.planned.payments, data.ledger.inRwf + it).paymentFor(DraftMessage.ID)?.name },
-            safeNow = SafeNow.of(data.summaries, data.ledger, data.plan, today, data.binance),
-            safeAfter = paid?.let { SafeNow.after(it, data.summaries, data.ledger, data.plan, today, data.binance) },
+            left = when {
+                form.kind == PayeeKind.BANK || !route.asksHowMuch -> null
+                amount == null -> LeftNow.of(data.summaries, data.ledger, LeftNow.monthly(data.budgets, data.ledger, today), data.plan, today, data.binance)
+                else -> paid?.let { LeftNow.after(it, data.summaries, data.ledger, data.budgets, data.plan, today, data.binance) }
+            },
             same = if (digits == null || amount == null || !route.asksHowMuch) null else same(route, payee, digits, amount, data, now),
             tooLarge = tooLarge,
             missing = missing,

@@ -1,8 +1,9 @@
 <resources>
     <color name="start_sky">#0D1F3E</color>
 
-    <color name="widget_paper">#16181A</color>
-    <color name="widget_box">#232628</color>
-    <color name="widget_ink">#F3F5F2</color>
-    <color name="widget_muted">#9BA19E</color>
+    <color name="widget_ray">#132A50</color>
+    <color name="widget_ray_gone">#00132A50</color>
+    <color name="widget_box">#1E3A68</color>
+    <color name="widget_ink">#FFFFFF</color>
+    <color name="widget_muted">#C6D9F2</color>
 </resources>

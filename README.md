@@ -8,7 +8,7 @@ Everything stays on the phone, in an SQLCipher-encrypted database, behind a PIN.
 | Module | What it is |
 |---|---|
 | `core:parser` | Pure Kotlin parser engine (one strategy per provider) with JUnit 5 tests. No Android dependency. |
-| `core:insights` | Pure Kotlin money logic: categories, loans, budgets, the salary plan, safe to spend, living off savings. |
+| `core:insights` | Pure Kotlin money logic: categories, loans, budgets, the salary plan, what is left today, living off savings. |
 | `core:pay` | Pure Kotlin rules for paying: MTN's codes, phone and account numbers, fees, who you paid before, and which MoMo message belongs to which payment. |
 | `app` | The Android app: Jetpack Compose (Material 3), Hilt, Room on SQLCipher, WorkManager. |
 
@@ -53,8 +53,23 @@ or with Binance Pay, is.
 - Transfers to and from other wallets are neither spending nor income until someone picks a category for them.
 - A payment in euros or another coin counts at Binance's closing price of its day (`UsdtPrices`), dollars one for one.
 - Paid from Binance, a payment to make seldom matches to the franc. Within 10% Home asks whether it was that payment.
-- What was last paid from Binance is expected to be paid from there again, as far as the balance goes, so safe to spend
-  keeps no MoMo or I&M money for it (`SafeToSpendCalculator`).
+- What was last paid from Binance is expected to be paid from there again, as far as the balance goes, so no MoMo or I&M
+  money is set aside for it (`SafeToSpendCalculator`).
+
+## What is left today
+
+One figure says what can still be spent today. Home, its widget, Budgets and the page of a payment all have the same one, from
+`LeftNow`, and say it in the same words, from `LeftText`.
+
+- A day may cost its share of the money until payday, or of the monthly budget until the month ends, whichever leaves less
+  (`LeftToday`). The money until payday is what MoMo and I&M hold, less what must come out before then: payments to make, regular
+  payments and what your plan saves (`SafeToSpendCalculator`).
+- What today cost so far comes off that share. It is what Activity has for today.
+- Bills take nothing from the day they are paid on, because the days only share what is left once those are set aside. So the
+  rent doesn't put a day hundreds of thousands over. Home says beside the figure what went to bills.
+- When more must come out before payday than there is, that is what the figure says instead: how much is short.
+- A tap on it opens the page with both sums, line by line (`TodayScreen`).
+- The sun beside it has 24 points, which go out one by one as the money is spent (`SunGauge`).
 
 ## Betting in the month's figures
 
@@ -79,9 +94,9 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
 - **The page is plain, and one thing leads it.** It is white, or near-black in the dark, without boxes around its parts.
   One figure or one note is much larger than all the rest (`PageLead`, `RollingAmount`). What only has to be read stands
   straight on the page, its rows from one side to the other (`PagePart`). A soft box is for what is pressed or filled in
-  (`AppCard`).
+  (`AppCard`), such as today's figure on Home.
 - **A tab begins with its land, and the hills are your figures** (`LandPart`, `Scenery`). On Home the page itself rises and
-  falls with the balance of the last 30 days, Activity has a peak for each of the last 14 days, in Insights this month's
+  falls with the balance of the last 30 days, with the first of them and today named under it, Activity has a peak for each of the last 14 days, in Insights this month's
   spending is the yellow hill in front of last month's pink one, and in Budgets what is left goes downhill to the end of the
   month. The sun always stands over today. A finger along the hills takes it to another day, and the figure above goes with
   it (`SunLine`). Pages that open over the tabs have no land: they are about one thing, which is on a note at the top.

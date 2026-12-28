@@ -20,14 +20,14 @@ import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.SavedPayee
 import app.myfinance.screenshots.SampleData
 import app.myfinance.ui.home.PlanSettings
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDateTime
-import java.time.ZoneOffset
 
 /** What the Pay screen makes of what is filled in. People, numbers, codes and amounts are made up. */
 class PayUiTest {
@@ -331,21 +331,22 @@ class PayUiTest {
     }
 
     @Test
-    fun `what stays safe to spend goes down by what a payment costs`() {
+    fun `what is left today goes down by what a payment costs`() {
         val plan = PlanSettings(salaryMinor = 900_000, savePercent = 0)
         val data = data(tx(Template.MOMO_RECEIVED, "BRIGHTWAVE LTD", 900_000, now.minusDays(1), direction = Direction.CREDIT), momo = 600_000, plan = plan)
-        val state = build(PayForm(query = "0780000001", amountText = "60000"), data)
-        assertEquals(state.safeNow!!.safeMinor - 60_250, state.safeAfter!!.safeMinor)
-        assertNull("your own money moving", build(PayForm(PayeeKind.BANK, amountText = "60000"), data).safeAfter)
+        val now = build(PayForm(query = "0780000001"), data).left!!
+        assertEquals("nothing is paid yet", now.shareMinor, now.leftMinor)
+        assertEquals(now.leftMinor - 60_250, build(PayForm(query = "0780000001", amountText = "60000"), data).left!!.leftMinor)
+        assertNull("your own money moving", build(PayForm(PayeeKind.BANK, amountText = "60000"), data).left)
     }
 
     @Test
-    fun `a payment to make isn't taken off twice when this pays it`() {
+    fun `a payment to make takes nothing from today, as it was set aside`() {
         val tuition = PlannedPaymentEntity(1, "Tuition", 450_000, "RWF", monthly = false, createdAt = now.minusDays(10).ms(), utcOffsetSeconds = zone.totalSeconds)
         val data = data(shop("SOMEWHERE", 4_000), planned = listOf(tuition), momo = 800_000)
         val state = build(PayForm(PayeeKind.SHOP, query = "052341", amountText = "450000"), data)
         assertEquals("Tuition", state.planned)
-        assertEquals(state.safeNow!!.safeMinor, state.safeAfter!!.safeMinor)
+        assertEquals(build(PayForm(PayeeKind.SHOP, query = "052341"), data).left!!.leftMinor, state.left!!.leftMinor)
         assertNull(build(PayForm(PayeeKind.SHOP, query = "052341", amountText = "45000"), data).planned)
     }
 

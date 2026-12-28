@@ -54,7 +54,7 @@
             </intent-filter>
         </service>
 
-        <!-- The home screen widget: your total, safe to spend, and this month's spending. -->
+        <!-- The home screen widget: what is left to spend today, your total, and this month's spending. -->
         <receiver
             android:name=".widget.MoneyWidget"
             android:exported="false"

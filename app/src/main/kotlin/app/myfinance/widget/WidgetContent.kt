@@ -1,38 +1,30 @@
 package app.myfinance.widget
 
 import app.myfinance.data.Money
-import app.myfinance.ui.Format
 import app.myfinance.ui.home.HomeUiState
+import app.myfinance.ui.home.LeftText
+import app.myfinance.ui.land.pointsLit
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** What the home screen widget says: your total, what is safe to spend a day, and this month's spending. */
+/** What the home screen widget says: what is left to spend today, everything you have, and this month's spending. */
 data class WidgetContent(
     val time: String,
+    /** The figure Home has for today, and what follows it. */
+    val today: String,
+    val todaySays: String,
+    /** How many points of the sun are lit; see [pointsLit]. */
+    val sunLit: Int,
     val total: String,
-    val safeLabel: String,
-    val safeValue: String,
-    val safeNote: String,
+    val totalNote: String,
     val spentLabel: String,
     val spentValue: String,
     val spentNote: String,
 ) {
-    /** The one line under the total on the small widget: "54,200 RWF a day", or "Short by 12,000 RWF". */
-    val smallNote: String
-        get() = when {
-            safeValue == "—" -> safeNote
-            safeLabel == SAFE -> "$safeValue a day"
-            else -> "Short by $safeValue"
-        }
-
-    /** [safeLabel] for where [safeNote] doesn't fit: the figure is still for one day. */
-    val safeLabelAlone: String get() = if (safeLabel == SAFE) "$SAFE a day" else safeLabel
-
     companion object {
-        private const val SAFE = "Safe to spend"
         private const val CURRENCY = "RWF"
         private const val HIDDEN = "••••••"
         private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
@@ -41,12 +33,8 @@ data class WidgetContent(
         fun from(home: HomeUiState, hideAmounts: Boolean, now: LocalDateTime): WidgetContent {
             val money = { minor: Long -> if (hideAmounts) HIDDEN else Money.format(minor, CURRENCY) }
             val today = now.toLocalDate()
-            val safe = home.safe
-            val until = safe?.let {
-                if (it.paydayFromSalary) Format.dayMonth(it.payday) else Format.dayMonth(it.payday.minusDays(1))
-            }
+            val left = home.left
             val summary = home.summary
-            val month = today.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
             val spentNote = summary?.takeIf { !hideAmounts && it.previousSpentSameDayMinor > 0 }?.let {
                 val before = today.minusMonths(1).month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
                 val change = ((it.spentMinor - it.previousSpentSameDayMinor) * 100.0 / it.previousSpentSameDayMinor).roundToInt()
@@ -56,21 +44,27 @@ data class WidgetContent(
                     else -> "Same as $before"
                 }
             } ?: "So far"
+            val accounts = home.wallets.count { it.sharePercent != null }
             return WidgetContent(
                 time = now.format(TIME),
+                today = when {
+                    left == null -> "—"
+                    hideAmounts -> HIDDEN
+                    else -> Money.number(LeftText.figure(left), CURRENCY)
+                },
+                todaySays = when {
+                    left == null -> "Needs a ${home.spendsFrom.joinToString(" or ")} balance"
+                    left.shortMinor > 0 -> "$CURRENCY short " + if (left.safe?.paydayFromSalary == true) "before payday" else "this month"
+                    else -> "$CURRENCY ${LeftText.says(left)}"
+                },
+                sunLit = left?.let { pointsLit(it.part) } ?: 0,
                 total = home.totalMinor?.let(money) ?: "—",
-                safeLabel = if (safe != null && safe.shortMinor > 0) "Short before payday" else SAFE,
-                safeValue = when {
-                    safe == null -> "—"
-                    safe.shortMinor > 0 -> money(safe.shortMinor)
-                    else -> money(safe.perDayMinor)
+                totalNote = when (accounts) {
+                    0 -> "No balance yet"
+                    1 -> "On one account"
+                    else -> "On $accounts accounts"
                 },
-                safeNote = when {
-                    safe == null -> "Needs a ${home.spendsFrom.joinToString(" or ")} balance"
-                    safe.shortMinor > 0 -> "by $until"
-                    else -> "a day to $until"
-                },
-                spentLabel = "Spent in $month",
+                spentLabel = "Spent in ${LeftText.month(today)}",
                 spentValue = summary?.let { money(it.spentMinor) } ?: "—",
                 spentNote = spentNote,
             )

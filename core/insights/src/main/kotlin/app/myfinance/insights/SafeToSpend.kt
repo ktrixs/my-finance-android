@@ -92,15 +92,10 @@ object SafeToSpendCalculator {
         }
 
         val plannedKeys = all.filter { it.txn.id in planned.links }.mapNotNull { it.matchKey }.toSet()
-        val bills = recurring.filter { it.matchKey !in plannedKeys }.mapNotNull { r ->
-            var due = r.nextDate
-            var times = 0
-            while (due.isBefore(period.payday)) {
-                if (!due.isBefore(today)) times++
-                due = due.plusDays(r.cadence.days.toLong())
-            }
-            SetAside(r.name, r.typicalMinor * times).takeIf { times > 0 }
-        }.sortedByDescending { it.amountMinor }
+        val bills = recurring.filter { it.matchKey !in plannedKeys }
+            .map { SetAside(it.name, it.typicalMinor * it.timesDue(today, period.payday)) }
+            .filter { it.amountMinor > 0 }
+            .sortedByDescending { it.amountMinor }
 
         val saved = Analytics.netSaved(all, period.start, today, currency) - fromBinance.sumOf { it.amountMinor }
         val savedBefore = Analytics.netSaved(all, period.start.minusMonths(1), period.start.minusDays(1), currency)

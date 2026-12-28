@@ -64,7 +64,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.myfinance.data.Money
 import app.myfinance.pay.KnownPayee
-import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.Sim
 import app.myfinance.pay.SimCard
 import app.myfinance.ui.components.AppCard
@@ -81,6 +80,7 @@ import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.categoryIcon
 import app.myfinance.ui.components.softColor
 import app.myfinance.ui.components.tightRows
+import app.myfinance.ui.home.LeftText
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.RollingNumber
 import app.myfinance.ui.motion.Sinks
@@ -216,11 +216,11 @@ private fun ColumnScope.CostLines(state: PayUiState, onChangeSim: () -> Unit) {
     }
     state.planned?.let { CostLine("Pays", "$it, already set aside") }
     // Your own money that moves stays yours to spend.
-    val safe = (if (cost == null) state.safeNow else state.safeAfter).takeUnless { state.kind == PayeeKind.BANK } ?: return
-    if (safe.shortMinor > 0) {
-        CostLine("Safe to spend after", "Nothing until payday", color = colors.warning)
-    } else {
-        TurningLine("Safe to spend after", safe.perDayMinor, suffix = " RWF a day")
+    val today = state.left ?: return
+    when {
+        today.shortMinor > 0 -> CostLine("Left today", "Nothing until payday", color = colors.warning)
+        today.leftMinor < 0 -> TurningLine("Over today", LeftText.figure(today), colors.warning)
+        else -> TurningLine("Left today", today.leftMinor)
     }
 }
 
