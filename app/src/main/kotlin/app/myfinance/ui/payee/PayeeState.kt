@@ -41,6 +41,8 @@ data class PayeeSum(
     val times: Int = 0,
     /** What came back, or what someone you pay sent you. No loans. */
     val cameInMinor: Long = 0,
+    /** What you sent someone who pays you. No loans. */
+    val wentOutMinor: Long = 0,
 ) {
     val nothing: Boolean get() = times == 0 && cameInMinor == 0L
 }
@@ -151,9 +153,10 @@ object PayeeStateBuilder {
     private const val LATELY = 15
 
     /**
-     * The page of the shop or person [payee] (see [Ledger.payeeOf]). It opens at the month [asked] for, or [picked] on it
-     * since, and otherwise at the latest with anything in it. What it says of a month is what every list says. Where a
-     * payment was [justFiled], that is said, and can be taken back, for as long as the page is open.
+     * The page of the shop or person [payee] (see [Ledger.payeeOf]). It opens at the month [asked] for by a list of what you
+     * paid, or [picked] on it since, and otherwise at the latest with anything in it. What it says of a month is what that
+     * list says, so asked for one it is about what you paid them, also when they sent you more. Where a payment was
+     * [justFiled], that is said, and can be taken back, for as long as the page is open.
      */
     fun build(
         ledger: Ledger, payee: String, today: LocalDate, asked: YearMonth? = null, picked: YearMonth? = null,
@@ -163,7 +166,7 @@ object PayeeStateBuilder {
         val rows = ledger.byPayee[key].orEmpty()
         if (rows.isEmpty()) return PayeeUiState(loading = false, today = today)
         val accounts = ledger.loans.accounts.filter { ledger.people.of(it.key) == key }
-        val sums = Sums(ledger, rows, currency)
+        val sums = Sums(ledger, rows, currency, paid = asked != null)
 
         val current = YearMonth.from(today)
         val last = if (asked != null && asked < current.minusMonths(MONTHS - 1L)) asked else current
@@ -250,11 +253,12 @@ object PayeeStateBuilder {
         else -> day.format(MONTH_YEAR)
     }
 
-    /** Adds up one payee's [rows] the way the lists do that lead here. */
-    private class Sums(private val ledger: Ledger, rows: List<LedgerRow>, currency: String) {
+    /** Adds up one payee's [rows] the way the lists do that lead here. For one of what you [paid], that comes first if there is any. */
+    private class Sums(private val ledger: Ledger, rows: List<LedgerRow>, currency: String, paid: Boolean = false) {
         val all: List<Categorized> = rows.map { it.countedIn(currency) }.filter { it.txn.currency == currency }
         private val income = all.filter { it.category.type == CategoryType.INCOME && it.txn.direction == Direction.CREDIT }
-        val paysYou: Boolean = income.sumOf { it.txn.amountMinor } > (place(all)?.let { it.amountMinor + it.backMinor } ?: 0)
+        private val paidMinor: Long? = place(all)?.let { it.amountMinor + it.backMinor }
+        val paysYou: Boolean = (paidMinor == null || !paid) && income.sumOf { it.txn.amountMinor } > (paidMinor ?: 0)
 
         /** The payments the months are made of. */
         val shown: List<Categorized> =
@@ -264,9 +268,9 @@ object PayeeStateBuilder {
         val category: Category? = if (paysYou) income.groupingBy { it.category }.eachCount().maxByOrNull { it.value }?.key else place(all)?.category
 
         fun of(part: (Categorized) -> Boolean): PayeeSum {
-            if (paysYou) return income.filter(part).let { list -> PayeeSum(list.sumOf { it.txn.amountMinor }, list.size) }
             val list = all.filter(part)
             val place = place(list)
+            if (paysYou) return income.filter(part).let { came -> PayeeSum(came.sumOf { it.txn.amountMinor }, came.size, wentOutMinor = place?.amountMinor ?: 0) }
             val other = list.filter { it.txn.direction == Direction.CREDIT && it.category.type != CategoryType.LOAN && it.category != Categories.BETTING }
             return PayeeSum(place?.amountMinor ?: 0, place?.count ?: 0, (place?.backMinor ?: 0) + other.sumOf { it.txn.amountMinor })
         }

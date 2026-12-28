@@ -96,7 +96,8 @@ you paid most and pay regularly, on a payment, in Loans, and at the top of what 
 
 - **What does this shop cost me?** The page says what the month came to, with the last six as bars that can be chosen, how often
   you go (`Rhythm`) and what you usually pay there, once there is enough to tell. It adds up as the lists do that lead to it
-  (`Analytics.places`), so that a shop never has two figures.
+  (`Analytics.places`), so that a shop never has two figures. Of someone who sends you more than you send them, the page has what
+  came from them, but opened from a list of what you paid it has what you paid. The other of the two is said under it.
 - **Between people, what is open comes first**: who owes whom since when, and how much of it is back. Under it stands everything
   that was sent, lent and paid back, and what was settled in cash, which can be taken back there.
 - **What to do next stands under it**: pay there again, pay someone back over MoMo, or file everything there under one category.

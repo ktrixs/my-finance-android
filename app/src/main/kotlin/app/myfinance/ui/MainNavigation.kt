@@ -123,7 +123,10 @@ object Routes {
     fun category(key: String, month: YearMonth? = null, currency: String = "RWF") =
         "category/$key?month=${month ?: YearMonth.now()}&currency=$currency"
 
-    /** The page of a shop or a person, by the key their payments have in common. It opens at [month], or at the latest with anything in it. */
+    /**
+     * The page of a shop or a person, by the key their payments have in common. It opens at the [month] of a list of what you
+     * paid, or at the latest with anything in it.
+     */
     fun payee(key: String, month: YearMonth? = null, currency: String = "RWF") =
         "payee/${Uri.encode(key)}?currency=$currency" + if (month == null) "" else "&month=$month"
 }

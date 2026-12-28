@@ -8,6 +8,8 @@ import app.myfinance.data.db.CategoryRuleEntity
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.insights.Analytics
 import app.myfinance.insights.Categories
+import app.myfinance.parser.Direction
+import app.myfinance.parser.Template
 import app.myfinance.screenshots.SampleData
 import java.time.Instant
 import java.time.LocalDate
@@ -45,7 +47,7 @@ class PayeeStateTest {
             val month = december.minusMonths(back)
             for (place in Analytics.month(ledger.countedIn(currency), month, currency, data.today, ledger.people).places) {
                 val page = page(place.matchKey!!, ledger, asked = month, currency = currency)
-                if (page.paysYou) continue
+                assertFalse(page.paysYou)
                 assertEquals("${place.name} in $month", place.amountMinor to place.count, page.shown.minor to page.shown.times)
                 assertEquals(month, page.month)
                 compared++
@@ -139,6 +141,25 @@ class PayeeStateTest {
         assertEquals(List(6) { 865_000L }, salary.months.map { it.second })
         assertEquals(Categories.SALARY, salary.category)
         assertNull("money that comes can't be paid again", salary.payAgain)
+    }
+
+    @Test
+    fun `who sent you more than you sent them has either, as the list says that leads there`() {
+        fun between(id: Long, direction: Direction, template: Template, amount: Long) = data.transactions.first { it.template == template && it.categoryKey == null }.copy(
+            id = id, direction = direction, dedupKey = "between-$id", externalId = "between-$id", counterparty = "JEAN HABIMANA", counterpartyPhone = null,
+            amountMinor = amount, occurredAt = data.transactions.first().occurredAt,
+        )
+        val sent = between(9_000_001, Direction.DEBIT, Template.MOMO_P2P_SENT, 12_000)
+        val came = between(9_000_002, Direction.CREDIT, Template.MOMO_RECEIVED, 400_000)
+        val ledger = AnalyticsRepository.build(listOf(sent, came) + data.transactions, data.wallets, data.rules, settings = data.settings)
+
+        val searched = page("n:JEAN HABIMANA", ledger)
+        assertTrue(searched.paysYou)
+        assertEquals(PayeeSum(400_000, 1, wentOutMinor = 12_000), searched.shown)
+        val fromPaidMost = page("n:JEAN HABIMANA", ledger, asked = december)
+        assertFalse("what you paid them stands in that list", fromPaidMost.paysYou)
+        assertEquals(PayeeSum(12_000, 1, cameInMinor = 400_000), fromPaidMost.shown)
+        assertTrue("who was never paid", page("n:BRIGHTWAVE LTD", asked = december).paysYou)
     }
 
     @Test

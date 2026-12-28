@@ -329,7 +329,7 @@ private fun monthTitle(state: PayeeUiState): String {
     return listOfNotNull(what, whenever).joinToString(" ").replaceFirstChar { it.uppercase() }
 }
 
-/** "3 payments, every Saturday. Usually about 15,600 RWF. 2,000 RWF came back." */
+/** "3 payments, every Saturday. Usually about 15,600 RWF. 2,000 RWF came back.", and "You sent them 5,000 RWF." of who pays you. */
 @Composable
 private fun monthWords(state: PayeeUiState): String {
     val shown = state.shown
@@ -345,6 +345,7 @@ private fun monthWords(state: PayeeUiState): String {
         listOfNotNull(payments, state.rhythm.takeIf { now && shown.times > 0 }).joinToString(", "),
         usual?.let { if (state.sameEachTime) "Always ${moneyText(it, state.currency)}" else "Usually about ${roughMoneyText(it, state.currency)}" },
         when {
+            shown.wentOutMinor > 0 -> "You ${if (state.person) "sent" else "paid"} them ${moneyText(shown.wentOutMinor, state.currency)}"
             shown.cameInMinor == 0L -> null
             state.person -> "They sent you ${moneyText(shown.cameInMinor, state.currency)}"
             else -> "${moneyText(shown.cameInMinor, state.currency)} came back"
