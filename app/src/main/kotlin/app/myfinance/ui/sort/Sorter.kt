@@ -11,6 +11,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.myfinance.data.AnalyticsRepository
+import app.myfinance.data.Ledger
 import app.myfinance.di.ApplicationScope
 import app.myfinance.insights.Category
 import app.myfinance.parser.Direction
@@ -33,11 +34,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Files payments wherever they are listed, and knows how they were filed before, so that it can be taken back. There is one
@@ -84,14 +87,20 @@ class Sorter @Inject constructor(
     /** Files the payment of [id], and what went along with it, as they were before. */
     fun undo(id: Long) {
         val way = ways.remove(id) ?: return
+        val filed = _filed.value[id]
         _filed.update { all -> all[id]?.let { all + (id to it.copy(takenBack = true)) } ?: all }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             writing.withLock { analytics.takeBack(way.before.await()) }
-            // Until the lists know it.
+            // It stays until the lists know it, however long that takes: what is still to be sorted would lose it for a moment.
+            if (filed != null) withTimeoutOrNull(KNOWN_WITHIN_MS) { analytics.ledger.first { it != null && filed.isBack(it) } }
             delay(TAKEN_BACK_MS)
             _filed.update { if (it[id]?.takenBack == true) it - id else it }
         }
     }
+
+    /** Whether [ledger] has the payment where it was before it was filed. */
+    private fun JustFiled.isBack(ledger: Ledger): Boolean =
+        ledger.rows.any { it.id == id && it.categorized.category == from && it.unsorted == unsorted }
 
     /** You went to another page, where all but the last few seconds' needn't be taken back any more. */
     fun turnPage() {
@@ -104,6 +113,7 @@ class Sorter @Inject constructor(
     private companion object {
         const val SAID_FOR_MS = 10_000L
         const val TAKEN_BACK_MS = 1_500L
+        const val KNOWN_WITHIN_MS = 30_000L
     }
 }
 

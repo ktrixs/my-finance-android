@@ -11,8 +11,11 @@ import app.myfinance.parser.SourceChannel
 import java.time.Duration
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -93,6 +96,21 @@ class SorterTest {
         ledgerWith("one under Health") { it.categories("KAMALIZA") == listOf(Categories.HEALTH, Categories.OTHER) }
         sorter.undo(row.id)
         ledgerWith("neither has a category") { found -> found.rows.all { it.unsorted } }
+    }
+
+    @Test
+    fun `what was taken back stays in its place until the lists know it, on a slow phone too`() {
+        val row = all().newest("KAMALIZA")
+        sorter.file(row.id, Categories.GROCERIES)
+        ledgerWith("both under Groceries") { it.categories("KAMALIZA").all { c -> c == Categories.GROCERIES } }
+        // Nothing is worked out for longer than it is said that it was taken back.
+        val busy = List(maxOf(2, Runtime.getRuntime().availableProcessors())) { app.scope.launch(Dispatchers.Default) { Thread.sleep(2_500) } }
+        sorter.undo(row.id)
+        runBlocking {
+            withTimeout(10_000) { sorter.filed.first { it.isEmpty() } }
+            assertTrue("gone from the list before it is asked about again", app.analytics.ledger.value!!.newest("KAMALIZA").unsorted)
+            busy.joinAll()
+        }
     }
 
     @Test
