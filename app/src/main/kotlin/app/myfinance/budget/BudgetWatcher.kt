@@ -1,5 +1,6 @@
 package app.myfinance.budget
 
+import app.myfinance.reminders.Reminders
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -80,11 +81,7 @@ class BudgetWatcher @Inject constructor(
     }
 
     private fun notify(status: BudgetStatus, level: Int): Boolean {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return false
-        }
+        if (!Reminders.canNotify(context)) return false
         ensureChannel(context)
         val name = status.category?.name ?: "Monthly"
         val title = if (level >= 100) "$name budget used up" else "$name budget ${(status.used * 100).toInt()}% used"

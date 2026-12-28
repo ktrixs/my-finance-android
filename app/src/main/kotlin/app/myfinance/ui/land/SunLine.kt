@@ -32,7 +32,7 @@ internal class SunLine(val trend: Trend, private val drawn: State<Float>, privat
     val end: Float get() = trend.at(trend.size - 1f)
 
     /** For the hills it is drawn on: what they are to a screen reader, and a finger along them reads the days. */
-    fun read(description: String): Modifier = with(trend) { Modifier.reads(TODAY_ASIDE) }.semantics { contentDescription = description }
+    fun Modifier.readsDays(description: String): Modifier = with(trend) { reads(TODAY_ASIDE) }.semantics { contentDescription = description }
 }
 
 @Composable

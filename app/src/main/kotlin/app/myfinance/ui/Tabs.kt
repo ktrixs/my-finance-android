@@ -177,7 +177,7 @@ fun TabPages(current: Tab, made: Collection<Tab>, modifier: Modifier = Modifier,
                 key(tab) { TabPage(tab, here = tab == current, moves) { page(tab) } }
             }
         }
-        moves.turning?.let { land -> LandOnTheWay(land, { moves.way }, Modifier.zIndex(1f)) }
+        LandOnTheWay({ moves.turning }, { moves.way }, Modifier.zIndex(1f))
     }
 }
 
@@ -219,8 +219,10 @@ private fun TabPage(tab: Tab, here: Boolean, moves: TabMoves, content: @Composab
 }
 
 /** A finger on a tab that is on its way out doesn't press anything there any more. */
-private suspend fun PointerInputScope.takeEverything() = awaitPointerEventScope {
-    while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+private suspend fun PointerInputScope.takeEverything() {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+    }
 }
 
 /** The current tab, each time it is tapped again. */

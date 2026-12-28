@@ -1,6 +1,7 @@
 package app.myfinance.ui
 
 import android.app.Application
+import android.graphics.Color
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,15 +18,16 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -63,7 +65,7 @@ class TabsTurnTest {
     private var tab by mutableStateOf(Tab.HOME)
     private var sunColor = 0
 
-    /** A level page under the sky, with nothing on it but the sun: each tab has it further to the right, and lower. */
+    /** A level page under the sky, with nothing on it but the sun: each tab has it further to the right, and lower. The last tab's page begins lower too. */
     private class OneSun(private val at: Tab, private val size: Size) : Scenery {
         private val hem = Ridge(floatArrayOf(0f, size.width), floatArrayOf(size.height, size.height))
 
@@ -85,8 +87,8 @@ class TabsTurnTest {
                     made = Tab.entries,
                     touched = LastTouched(),
                     page = { page ->
-                        LazyColumn(Modifier.fillMaxSize(), rememberTabListState(page)) {
-                            item { LandPart(above = 0.dp, high = 200.dp, scenery = { _: Density, size, _ -> OneSun(page, size) }) { Text("${page.label} words") } }
+                        LazyColumn(Modifier.fillMaxSize().testTag(page.name), rememberTabListState(page)) {
+                            item { LandPart(above = 0.dp, high = if (page == Tab.BUDGETS) LOW.dp else 200.dp, scenery = { _: Density, size, _ -> OneSun(page, size) }) { Text("${page.label} words") } }
                             item { Text("${page.label} card", Modifier.fillMaxWidth().height(200.dp).clickable { tapped += page }) }
                             items(40) { Text("${page.label} line $it", Modifier.height(40.dp)) }
                         }
@@ -129,6 +131,24 @@ class TabsTurnTest {
     }
 
     @Test
+    fun `under a hill that still has to go down there is none of the sky that comes`() {
+        choose(Tab.BUDGETS)
+        val edges = List(28) { frame ->
+            passes(16)
+            val picture = compose.onRoot().captureToImage().asAndroidBitmap()
+            // Where no sun comes by. The sky is far more blue than red, and what shimmers through the page still a little.
+            val blue = List(LOW) { y -> picture.getPixel(350, y).let { Color.blue(it) - Color.red(it) } }
+            val edge = blue.indexOfFirst { it < 110 }.let { if (it < 0) LOW else it }
+            val under = blue.drop(edge + 2)
+            assertTrue("$frame: the hill's edge is at $edge, and under it $under", under.all { it < 6 })
+            edge
+        }
+        assertEquals("never back up: $edges", edges.sorted(), edges)
+        assertTrue("$edges", edges.count { it in 210..LOW - 10 } >= 3)
+        assertEquals(LOW, edges.last())
+    }
+
+    @Test
     fun `a finger finds the tab that comes and not the one that goes`() {
         choose(Tab.PAY)
         passes(64)
@@ -160,8 +180,9 @@ class TabsTurnTest {
 
     @Test
     fun `a tab that was left further down comes in over the one before it`() {
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Home line 30"))
-        passes(32)
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithTag(Tab.HOME.name).performScrollToNode(hasText("Home line 30"))
+        compose.mainClock.autoAdvance = false
         choose(Tab.PAY)
         passes(80)
         compose.onNodeWithText("Home line 30").assertIsDisplayed()
@@ -172,5 +193,10 @@ class TabsTurnTest {
         passes(600)
         compose.onNodeWithText("Home line 30").assertIsDisplayed()
         compose.onNodeWithText("Pay words").assertIsNotDisplayed()
+    }
+
+    private companion object {
+        /** How far down the sky of the last tab goes, in dp, which are dots here. */
+        const val LOW = 320
     }
 }

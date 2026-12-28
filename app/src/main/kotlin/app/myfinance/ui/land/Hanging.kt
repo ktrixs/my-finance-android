@@ -14,11 +14,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import app.myfinance.ui.theme.AppColors
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.withSign
 
 // What hangs in the sky for the holidays: strings of pennants by day and of lights at night, and on threads a bauble, a
 // coin and an agaseke, the lidded basket in which Rwanda gives what is dear. All of them are printed with zigzags.
@@ -34,6 +36,11 @@ internal class Pendulum(var turn: Float = 0f, private var speed: Float = 0f) {
             val dt = time / steps
             speed += (-PULL / length.coerceAtLeast(SHORTEST) * sin(turn - down) - DRAG * speed) * dt
             turn += speed * dt
+            // The top of the screen, which it hangs from, stops it.
+            if (abs(turn) > AT_THE_TOP) {
+                turn = AT_THE_TOP.withSign(turn)
+                speed *= -0.3f
+            }
         }
     }
 
@@ -49,6 +56,7 @@ internal class Pendulum(var turn: Float = 0f, private var speed: Float = 0f) {
         const val LONGEST = 0.064f
         const val SHORTEST = 40f
         const val FASTEST = 6f
+        const val AT_THE_TOP = 1.5f
     }
 }
 

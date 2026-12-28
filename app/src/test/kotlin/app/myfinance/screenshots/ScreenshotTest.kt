@@ -53,7 +53,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.BinanceState
 import app.myfinance.data.BinanceStateBuilder
 import app.myfinance.data.CardEmailsState
@@ -115,6 +114,7 @@ import app.myfinance.ui.components.CategoryPickerContent
 import app.myfinance.ui.components.GmailSetupSection
 import app.myfinance.ui.components.GmailStatus
 import app.myfinance.ui.components.LocalHideAmounts
+import app.myfinance.ui.components.LocalOnBox
 import app.myfinance.ui.detail.TransactionContent
 import app.myfinance.ui.detail.TransactionDetail
 import app.myfinance.ui.home.AccountContent
@@ -133,6 +133,8 @@ import app.myfinance.ui.loans.LoansStateBuilder
 import app.myfinance.ui.loans.LoansUiState
 import app.myfinance.ui.lock.LockContent
 import app.myfinance.ui.lock.LockUiState
+import app.myfinance.ui.lock.PinAsk
+import app.myfinance.ui.lock.PinChoice
 import app.myfinance.ui.motion.LastTouched
 import app.myfinance.ui.onboarding.OnboardingContent
 import app.myfinance.ui.onboarding.OnboardingUiState
@@ -164,6 +166,7 @@ import app.myfinance.ui.rules.RulesContent
 import app.myfinance.ui.rules.RulesStateBuilder
 import app.myfinance.ui.settings.AppearancePart
 import app.myfinance.ui.settings.BackupPreview
+import app.myfinance.ui.settings.ChangePinContent
 import app.myfinance.ui.settings.DataStatus
 import app.myfinance.ui.settings.GmailConnected
 import app.myfinance.ui.settings.RestoreConfirmDialog
@@ -172,6 +175,7 @@ import app.myfinance.ui.settings.SettingsFacts
 import app.myfinance.ui.settings.YourDataPart
 import app.myfinance.ui.sort.SortContent
 import app.myfinance.ui.sort.SortStateBuilder
+import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.MyFinanceTheme
 import app.myfinance.widget.WidgetContent
 import app.myfinance.widget.WidgetViews
@@ -437,14 +441,10 @@ class ScreenshotTest {
 
     // What someone new meets once the app is set up with nothing but MoMo, until its first message comes in.
 
-    private val newWallets = data.wallets.filter { it.type == Wallet.MOMO || it.type == Wallet.MOMO_ADVANCE }
-    private val newLedger = AnalyticsRepository.build(emptyList(), newWallets, emptyList(), today = data.today)
-    private val newSummaries = newWallets.map { WalletSummary(it, balanceMinor = null, balanceAt = null, null, null, null) }
-
-    private val newState get() = HomeStateBuilder.build(newSummaries, newLedger, emptyList(), 0, data.today, zone = data.offset, bank = BankLink.NONE)
+    private val newcomer = SampleData.Newcomer
 
     @Composable
-    private fun NewHome(alertsOff: Boolean) = HomeContent(newState, momoAlertsOff = alertsOff, actions = HomeActions())
+    private fun NewHome(alertsOff: Boolean) = HomeContent(newcomer.home, momoAlertsOff = alertsOff, actions = HomeActions())
 
     @Test @Config(qualifiers = YOURS)
     fun newHome() = shoot("25-new-1-home") { NewHome(alertsOff = false) }
@@ -454,27 +454,27 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = YOURS)
     fun newActivity() = shoot("25-new-2-activity") {
-        ActivityContent(ActivityStateBuilder.build(newLedger, newWallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today), query = "")
+        ActivityContent(ActivityStateBuilder.build(newcomer.ledger, newcomer.wallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today), query = "")
     }
 
     @Test @Config(qualifiers = YOURS)
     fun newPay() = shoot("25-new-3-pay") {
-        PayTabContent(PayTab.build(PayData(newSummaries, newLedger), data.payAt), today = data.today, zone = data.offset)
+        PayTabContent(PayTab.build(PayData(newcomer.summaries, newcomer.ledger), data.payAt), today = data.today, zone = data.offset)
     }
 
     @Test @Config(qualifiers = YOURS)
     fun newInsights() = shoot("25-new-4-insights") {
-        InsightsContent(InsightsStateBuilder.build(newLedger, emptyList(), december, "RWF", data.today))
+        InsightsContent(InsightsStateBuilder.build(newcomer.ledger, emptyList(), december, "RWF", data.today))
     }
 
     @Test @Config(qualifiers = YOURS)
-    fun newBudgets() = shoot("25-new-5-budgets") { BudgetsContent(BudgetsStateBuilder.build(newLedger, emptyList(), true, data.today)) }
+    fun newBudgets() = shoot("25-new-5-budgets") { BudgetsContent(BudgetsStateBuilder.build(newcomer.ledger, emptyList(), true, data.today)) }
 
     @Test @Config(qualifiers = YOURS)
-    fun newMomo() = shoot("25-new-6-momo") { AccountContent(newState, Wallet.MOMO) }
+    fun newMomo() = shoot("25-new-6-momo") { AccountContent(newcomer.home, Wallet.MOMO) }
 
     @Test @Config(qualifiers = YOURS)
-    fun newPlan() = shoot("25-new-7-plan") { PlanContent(PlanStateBuilder.build(PlanBasis.from(newLedger, data.today), "", 20, hasBudgets = false)) }
+    fun newPlan() = shoot("25-new-7-plan") { PlanContent(PlanStateBuilder.build(PlanBasis.from(newcomer.ledger, data.today), "", 20, hasBudgets = false)) }
 
     private fun budgetsState() = BudgetsStateBuilder.build(data.ledger, data.budgets, true, data.today)
 
@@ -1353,6 +1353,35 @@ class ScreenshotTest {
     @Test @Config(qualifiers = YOURS)
     fun setupPin() = setup("24-setup-6-pin", Step.PIN)
 
+    @Test @Config(qualifiers = "w360dp-h592dp-xhdpi")
+    fun setupPinSmall() = setup("24-setup-6-pin-small", Step.PIN)
+
+    @Test @Config(qualifiers = "w846dp-h387dp-420dpi")
+    fun setupPinLow() = setup("24-setup-6-pin-low-dark", Step.PIN, dark = true)
+
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi")
+    fun setupPinLargestText() = setup("24-setup-6-pin-text-2.0", Step.PIN, textSize = 2f)
+
+    /** The second time, after a slip of the finger the first time that was tried. */
+    private fun notTheSame(first: PinAsk = PinAsk.NEW) = PinChoice(first, nowHas = 4).apply {
+        if (first == PinAsk.NOW) wasRight()
+        "2580".forEach(::type)
+        choose()
+        "2589".forEach(::type)
+        isSame()
+    }
+
+    @Test @Config(qualifiers = YOURS)
+    fun setupPinAgain() = still("24-setup-7-pin-again-dark", dark = true) {
+        OnboardingContent(OnboardingUiState(step = Step.PIN), StandInSms(available = false), pin = notTheSame())
+    }
+
+    @Test @Config(qualifiers = YOURS)
+    fun changePin() = still("20-change-pin") { OnSheet { ChangePinContent(PinChoice(PinAsk.NOW, nowHas = 4).apply { "25".forEach(::type) }) } }
+
+    @Test @Config(qualifiers = YOURS)
+    fun changePinAgain() = still("20-change-pin-again-dark", dark = true) { OnSheet { ChangePinContent(notTheSame(PinAsk.NOW)) } }
+
     /** The top of Settings, with [chosen] as the app's colours and the text size set on the phone. */
     @Composable
     private fun LightAndDark(chosen: Appearance, textSize: Float = 1f) {
@@ -1421,38 +1450,42 @@ class ScreenshotTest {
         compose.onNodeWithText("Nothing on this phone is deleted.", substring = true).assertExists()
     }
 
-    /** The category sheet's content, drawn on the sheet's colour (the sheet itself is a separate window). */
+    /** What is on a sheet, drawn on the sheet's colour: the sheet itself is a separate window. */
+    @Composable
+    private fun OnSheet(content: @Composable () -> Unit) =
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp), modifier = Modifier.padding(top = 24.dp)) {
+            CompositionLocalProvider(LocalOnBox provides AppTheme.colors.dark) { Box(Modifier.padding(top = 24.dp)) { content() } }
+        }
+
     @Test @Config(qualifiers = TALL)
     fun pickerLoanCaption() = still("11-picker-loan") {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), modifier = Modifier.padding(top = 24.dp)) {
+        OnSheet {
             CategoryPickerContent(
                 current = Categories.SENT_PEOPLE,
                 direction = Direction.DEBIT,
                 payee = "Sandrine Uwera",
                 canAlwaysLoan = true,
                 onPick = { _, _ -> },
-                modifier = Modifier.padding(top = 24.dp),
             )
         }
     }
 
     /** The same for money that came in: from a friend, from betting, or your own. */
     @Test fun pickerMoneyIn() = still("11-picker-money-in") {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), modifier = Modifier.padding(top = 24.dp)) {
+        OnSheet {
             CategoryPickerContent(
                 current = Categories.BETTING,
                 direction = Direction.CREDIT,
                 payee = "KIVU BET Ltd",
                 onPick = { _, _ -> },
-                modifier = Modifier.padding(top = 24.dp),
             )
         }
     }
 
-    /** The list behind "Add" on Budgets, on the sheet's colour too. */
+    /** The list behind "Add" on Budgets. */
     @Test fun budgetsWhichCategory() = still("04-budgets-which-category") {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), modifier = Modifier.padding(top = 24.dp)) {
-            CandidateList(budgetsState().candidates, onPick = {}, modifier = Modifier.padding(top = 24.dp))
+        OnSheet {
+            CandidateList(budgetsState().candidates, onPick = {})
         }
     }
 

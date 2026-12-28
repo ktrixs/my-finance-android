@@ -48,6 +48,10 @@ object SystemSettings {
         start(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
     }
 
+    /** Android's page with the switch for the app's notifications. False where there is none. */
+    fun openNotifications(context: Context): Boolean =
+        start(context, Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+
     fun openUrl(context: Context, url: String) {
         start(context, Intent(Intent.ACTION_VIEW, url.toUri()))
     }

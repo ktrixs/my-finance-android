@@ -223,10 +223,11 @@ class AppStartTest {
         start.seen()
         passes(2_800)
         val rested = compose.onNodeWithText("5").getBoundsInRoot()
-        shown = false
-        passes(48)
-        shown = true
-        passes(48)
+        for (now in listOf(false, true)) {
+            shown = now
+            compose.waitForIdle()
+            passes(32)
+        }
         assertEquals("the keys are there at once", rested, compose.onNodeWithText("5").getBoundsInRoot())
         compose.onNodeWithContentDescription("My Finance", substring = true).assertDoesNotExist()
     }

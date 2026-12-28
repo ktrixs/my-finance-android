@@ -299,7 +299,7 @@ private fun TotalPart(state: HomeUiState, above: Dp, onOpenInsights: () -> Unit)
         above,
         BalanceHills.HIGH,
         scenery = { density, size, top -> BalanceHills(density, size, top, days, colors) },
-        hills = if (days.known) days.read("Your total on each of the last ${trend.size} days") else Modifier,
+        hills = if (days.known) with(days) { Modifier.readsDays("Your total on each of the last ${trend.size} days") } else Modifier,
     ) {
         Column(Modifier.padding(horizontal = PageEdge)) {
             Text(read?.let { dayRead(it, state.trend, state.today) } ?: "Total balance", style = MaterialTheme.typography.titleMedium)

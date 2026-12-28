@@ -60,9 +60,9 @@ internal class DayPeaks(
 
     /** A tap on a peak, or a finger drawn along them and lifted there, goes to that day. */
     @Composable
-    fun goesTo(description: String, onDay: (DaySum) -> Unit): Modifier {
+    fun Modifier.goesTo(description: String, onDay: (DaySum) -> Unit): Modifier {
         val goes by rememberUpdatedState(onDay)
-        return Modifier
+        return this
             .semantics { contentDescription = description }
             .pointerInput(days) { detectTapGestures { goes(days[dayAt(it.x, size.width - TODAY_ASIDE.toPx())]) } }
             .pointerInput(days) {

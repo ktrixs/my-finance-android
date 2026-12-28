@@ -225,7 +225,7 @@ private fun LastDaysPart(state: ActivityUiState, above: Dp, onDay: (DaySum) -> U
         above,
         PeaksLand.HIGH,
         scenery = { density, size, top -> PeaksLand(density, size, top, peaks, colors, labels) },
-        hills = if (state.lastDays.isEmpty()) Modifier else peaks.goesTo("$what, ${moneyText(sum, "RWF")}, day by day", onDay),
+        hills = if (state.lastDays.isEmpty()) Modifier else with(peaks) { Modifier.goesTo("$what, ${moneyText(sum, "RWF")}, day by day", onDay) },
     ) {
         looksFor()
         Row(Modifier.fillMaxWidth().padding(horizontal = PageEdge).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {

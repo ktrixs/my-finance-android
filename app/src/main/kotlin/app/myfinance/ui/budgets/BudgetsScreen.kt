@@ -1,9 +1,5 @@
 package app.myfinance.ui.budgets
 
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
@@ -44,7 +40,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -54,7 +49,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewModelScope
 import app.myfinance.budget.BudgetWatcher
 import app.myfinance.data.AnalyticsRepository
@@ -64,7 +58,6 @@ import app.myfinance.insights.BudgetStatus
 import app.myfinance.insights.Category
 import app.myfinance.insights.Hue
 import app.myfinance.insights.SalaryPlanner
-import app.myfinance.reminders.Reminders
 import app.myfinance.ui.Format
 import app.myfinance.ui.LocalBarRoom
 import app.myfinance.ui.Tab
@@ -109,6 +102,7 @@ import app.myfinance.ui.motion.grownTo
 import app.myfinance.ui.plan.PaymentStateLabel
 import app.myfinance.ui.plan.paymentCaption
 import app.myfinance.ui.rememberTabListState
+import app.myfinance.ui.system.rememberNotifyAccess
 import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.Figures
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -164,28 +158,17 @@ class BudgetsViewModel @Inject constructor(
 @Composable
 fun BudgetsScreen(onOpenPlan: () -> Unit = {}, viewModel: BudgetsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectWhenSeen { it.loading }
-    val context = LocalContext.current
-    var canNotify by remember { mutableStateOf(Reminders.canNotify(context)) }
-    LifecycleResumeEffect(context) {
-        canNotify = Reminders.canNotify(context)
-        onPauseOrDispose {}
-    }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        canNotify = granted
-        viewModel.setAlerts(granted)
-    }
-    // Only Android 13 and later ask; before that the app may always notify.
-    val askToNotify = { if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    val notify = rememberNotifyAccess(viewModel::setAlerts)
     BudgetsContent(
-        state = state.copy(alertsOn = state.alertsOn && canNotify),
+        state = state.copy(alertsOn = state.alertsOn && notify.can),
         onOpenPlan = onOpenPlan,
         onSetBudget = { category, limit ->
             viewModel.setBudget(category, limit)
             // The alerts are on from the start, but Android wants to be asked: with the first budget it is clear what for.
-            if (state.alertsOn && !canNotify) askToNotify()
+            if (state.alertsOn && !notify.can) notify.ask(insists = false)
         },
         onRemoveBudget = viewModel::removeBudget,
-        onAlerts = { on -> if (on && !canNotify) askToNotify() else viewModel.setAlerts(on) },
+        onAlerts = { on -> if (on && !notify.can) notify.ask() else viewModel.setAlerts(on) },
     )
 }
 
@@ -413,7 +396,7 @@ private fun LeftPart(status: BudgetStatus?, state: BudgetsUiState, above: Dp, on
         above,
         LeftHill.HIGH,
         scenery = { density, size, top -> LeftHill(density, size, top, line, days, colors, labels) },
-        hills = if (line.known) line.read("What was left of the budget after each day") else Modifier,
+        hills = if (line.known) with(line) { Modifier.readsDays("What was left of the budget after each day") } else Modifier,
     ) {
         Column(Modifier.padding(horizontal = PageEdge)) {
             val then = read?.let(left::getOrNull)

@@ -4,6 +4,8 @@ import app.myfinance.insights.UsdtRates
 import app.myfinance.parser.Wallet
 import app.myfinance.screenshots.SampleData
 import app.myfinance.ui.components.TxItem
+import app.myfinance.ui.components.incomeMinor
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -101,12 +103,12 @@ class ActivityStateTest {
 
     @Test
     fun `money moved between two accounts that both list it counts once`() {
-        val moves = state(WalletFilter.ALL, FlowFilter.MOVES)
-        val both = moves.days.firstOrNull { day ->
+        fun moves(today: LocalDate) = ActivityStateBuilder.build(ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.MOVES, today)
+        val both = moves(data.today).days.firstOrNull { day ->
             val rwf = day.items.filter { it.currency == "RWF" }
-            day.date >= data.today.minusDays(13) && rwf.sumOf { it.signedMinor } == 0L && rwf.size == 2
+            rwf.size == 2 && rwf.sumOf { it.signedMinor } == 0L
         }
         assertNotNull("a day with nothing but one of them", both)
-        assertEquals(both!!.items.maxOf { it.signedMinor }, moves.lastDays.first { it.date == both.date }.minor)
+        assertEquals(both!!.items.maxOf { it.signedMinor }, moves(today = both.date).lastDays.last().minor)
     }
 }

@@ -106,9 +106,14 @@ private fun RowScope.Key(
     val down by press.collectIsPressedAsState()
     // Lights up at once and goes out slowly, so even the quickest tap is seen.
     val light = animateFloatAsState(if (down) 1f else 0f, if (down) snap() else tween(260), label = "light")
+    val soft = softColor()
+    val lit = when {
+        strong -> lerp(colors.ink, colors.page, 0.3f)
+        soft == colors.boxDeep -> lerp(soft, colors.ink, 0.12f)
+        else -> colors.boxDeep
+    }
     // A key without a number says what it does by its icon, and needs no ground until it is pressed.
-    val rest = if (strong) colors.ink else if (bare) colors.page else colors.box
-    val lit = if (strong) lerp(colors.ink, colors.page, 0.3f) else colors.boxDeep
+    val rest = if (strong) colors.ink else if (bare) lit.copy(alpha = 0f) else soft
     Box(
         Modifier
             .weight(1f)

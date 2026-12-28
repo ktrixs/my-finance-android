@@ -10,6 +10,7 @@ import app.myfinance.lock.PinHasher
 import app.myfinance.sms.SmsFeature
 import app.myfinance.ui.components.GmailStatus
 import app.myfinance.ui.components.SmsImportStatus
+import app.myfinance.ui.lock.PinChoice
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +34,6 @@ data class OnboardingUiState(
     val gmail: GmailStatus = GmailStatus.Idle,
     val smsImport: SmsImportStatus = SmsImportStatus.Idle,
     val biometric: Boolean = false,
-    val pinError: String? = null,
     val finishing: Boolean = false,
 ) {
     /** The steps that apply: no MoMo step without MoMo, no Gmail step without I&M. */
@@ -51,6 +51,9 @@ class OnboardingViewModel @Inject constructor(
 ) : ViewModel() {
     private val _state = MutableStateFlow(OnboardingUiState())
     val state: StateFlow<OnboardingUiState> = _state.asStateFlow()
+
+    /** Here, so that turning the phone doesn't take it away. */
+    val pin = PinChoice()
 
     fun next() = move(+1)
 
@@ -94,16 +97,11 @@ class OnboardingViewModel @Inject constructor(
         }
     }
 
-    fun clearPinError() = _state.update { it.copy(pinError = null) }
-
     fun setBiometric(on: Boolean) = _state.update { it.copy(biometric = on) }
 
-    fun finish(pin: String, pinConfirm: String) {
+    fun finish(pin: String) {
         val s = _state.value
-        when {
-            !PinHasher.isValid(pin) -> return _state.update { it.copy(pinError = "Use 4 to 8 digits.") }
-            pin != pinConfirm -> return _state.update { it.copy(pinError = "The two PINs are different.") }
-        }
+        if (s.finishing || !PinHasher.isValid(pin)) return
         _state.update { it.copy(finishing = true) }
         viewModelScope.launch {
             val hash = withContext(Dispatchers.Default) { PinHasher.hash(pin) }

@@ -111,13 +111,13 @@ private fun StackedNote(card: WalletCardUi, last: Boolean, onClick: () -> Unit, 
     }
 }
 
-/** What the account holds, or what it says instead ("Not connected"). A dash stands for what no message has stated yet. */
+/** What the account holds, or what it says instead ("Not connected"). Nothing until a message has stated it: the line under the name says so. */
 @Composable
 private fun NoteFigure(card: WalletCardUi, note: NoteColors, atEnd: Boolean) {
-    if (card.headline == null && card.amountMinor != null) {
+    if (card.headline != null) {
+        Text(card.headline, style = MaterialTheme.typography.titleMedium, color = note.ink, maxLines = 1)
+    } else if (card.amountMinor != null) {
         RollingAmount(card.amountMinor, card.currency, style = Figures.note, color = note.ink, currencyScale = 0.5f, atEnd = atEnd, counts = false)
-    } else {
-        Text(card.headline ?: "—", style = MaterialTheme.typography.titleMedium, color = note.ink, maxLines = 1)
     }
 }
 

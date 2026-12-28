@@ -2,6 +2,7 @@ package app.myfinance.lock
 
 import android.app.Application
 import android.os.Looper
+import androidx.lifecycle.viewModelScope
 import app.myfinance.data.TestLedger
 import app.myfinance.ui.lock.LockUiState
 import app.myfinance.ui.lock.LockViewModel
@@ -11,6 +12,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -50,6 +52,9 @@ class LockViewModelTest {
     @After
     fun close() {
         slow.values.forEach(CountDownLatch::countDown)
+        // It may be keeping how long the PIN is, which takes the thread that closing blocks.
+        page.viewModelScope.cancel()
+        settle()
         app.close()
     }
 

@@ -1,7 +1,14 @@
 package app.myfinance.ui.motion
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -49,3 +56,10 @@ fun Modifier.raises(sliding: Sliding, count: Int, color: Color, inset: Dp): Modi
 
 private const val LEADS = 760f
 private const val FOLLOWS = 260f
+
+/** From one page of several to the next one, which comes in from the right, or back to one before, from the left. */
+fun <T : Comparable<T>> AnimatedContentTransitionScope<T>.nextPage(): ContentTransform {
+    val way = if (targetState > initialState) 1 else -1
+    val comes = fadeIn(tween(200, delayMillis = 60)) + slideInHorizontally(tween(320, easing = Motion.Landing)) { way * it / 6 }
+    return comes togetherWith fadeOut(tween(90)) using null
+}

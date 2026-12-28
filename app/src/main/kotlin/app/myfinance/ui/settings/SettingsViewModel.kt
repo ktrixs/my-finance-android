@@ -37,7 +37,6 @@ data class SettingsForm(
     val gmailEmail: String? = null,
     val gmail: GmailStatus = GmailStatus.Idle,
     val smsImport: SmsImportStatus = SmsImportStatus.Idle,
-    val pinMessage: String? = null,
 )
 
 @HiltViewModel
@@ -162,27 +161,16 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.setBiometricEnabled(on) }
     }
 
-    /** Changes the PIN after checking the current one. */
-    fun changePin(current: String, new: String, confirm: String, onDone: () -> Unit) {
-        viewModelScope.launch {
-            val stored = settingsRepository.current().pinHash
-            val message = when {
-                stored == null || !withContext(Dispatchers.Default) { PinHasher.verify(current, stored) } -> "The current PIN is wrong."
-                !PinHasher.isValid(new) -> "Use 4 to 8 digits."
-                new != confirm -> "The two new PINs are different."
-                else -> null
-            }
-            if (message != null) {
-                _form.update { it.copy(pinMessage = message) }
-                return@launch
-            }
-            settingsRepository.setPinHash(withContext(Dispatchers.Default) { PinHasher.hash(new) }, new.length)
-            _form.update { it.copy(pinMessage = null) }
-            onDone()
-        }
+    /** Whether [pin] is the one that opens the app now. */
+    suspend fun isPin(pin: String): Boolean {
+        val stored = settingsRepository.current().pinHash ?: return false
+        return withContext(Dispatchers.Default) { PinHasher.verify(pin, stored) }
     }
 
-    fun clearPinMessage() = _form.update { it.copy(pinMessage = null) }
+    fun setPin(new: String) {
+        if (!PinHasher.isValid(new)) return
+        viewModelScope.launch { settingsRepository.setPinHash(withContext(Dispatchers.Default) { PinHasher.hash(new) }, new.length) }
+    }
 
     fun lockNow() = appLock.lock()
 }

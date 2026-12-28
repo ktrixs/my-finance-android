@@ -44,6 +44,7 @@ import app.myfinance.pay.PayRoute
 import app.myfinance.sms.StandInSms
 import app.myfinance.ui.Lockable
 import app.myfinance.ui.OverTabs
+import app.myfinance.ui.RootState
 import app.myfinance.ui.Routes
 import app.myfinance.ui.Shell
 import app.myfinance.ui.Tab
@@ -73,13 +74,16 @@ import app.myfinance.ui.land.Season
 import app.myfinance.ui.land.StartScreen
 import app.myfinance.ui.lock.LockContent
 import app.myfinance.ui.lock.LockUiState
+import app.myfinance.ui.lock.PinChoice
 import app.myfinance.ui.motion.AppStart
 import app.myfinance.ui.motion.ColourChange
 import app.myfinance.ui.motion.LastTouched
 import app.myfinance.ui.motion.LocalAppStart
 import app.myfinance.ui.motion.collectWhenSeen
+import app.myfinance.ui.onboarding.OnboardingActions
 import app.myfinance.ui.onboarding.OnboardingContent
 import app.myfinance.ui.onboarding.OnboardingUiState
+import app.myfinance.ui.onboarding.Step
 import app.myfinance.ui.pay.BoughtToken
 import app.myfinance.ui.pay.PayActions
 import app.myfinance.ui.pay.PayContent
@@ -223,8 +227,8 @@ class MotionFilm {
             MyFinanceTheme(dark) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     Lockable(
-                        locked = pin.length < 4,
-                        lock = { leaves -> LockContent(LockUiState(pin, length = 4, biometricEnabled = true), onDigit = { pin += it }, onFingerprint = {}, season = season, leaves = leaves) },
+                        if (pin.length < 4) RootState.LOCKED else RootState.UNLOCKED,
+                        over = { _, leaves -> LockContent(LockUiState(pin, length = 4, biometricEnabled = true), onDigit = { pin += it }, onFingerprint = {}, season = season, leaves = leaves) },
                     ) { App() }
                 }
             }
@@ -236,6 +240,52 @@ class MotionFilm {
                 roll(64)
             }
             roll(1_300)
+        }
+    }
+
+    /** The end of the setup: the PIN is chosen, and with its last digit the strip of sky over the pages turns into Home. */
+    @Test
+    @Config(qualifiers = PHONE)
+    fun setUp() = setUp("set-up", dark = false)
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun setUpDark() = setUp("set-up-dark", dark = true)
+
+    private fun setUp(name: String, dark: Boolean) {
+        val dir = folder(name)
+        home.value = SampleData.Newcomer.home
+        var state by mutableStateOf(OnboardingUiState(step = Step.MOMO))
+        var root by mutableStateOf(RootState.ONBOARDING)
+        val pin = PinChoice()
+        val actions = OnboardingActions(onNext = { state = state.copy(step = Step.PIN) }, onFinish = { state = state.copy(finishing = true) })
+        compose.setContent {
+            MyFinanceTheme(dark) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Lockable(
+                        root,
+                        over = { _, leaves -> OnboardingContent(state, StandInSms(available = false), actions, pin, Season.EVERY_DAY, leaves) },
+                    ) { App() }
+                }
+            }
+        }
+        with(Camera(dir)) {
+            compose.mainClock.advanceTimeBy(1_200)
+            tap(text("Next"))
+            roll(700)
+            for (digit in "2580") {
+                tap(text("$digit"))
+                roll(90)
+            }
+            tap(text("Next"))
+            roll(700)
+            for (digit in "2580") {
+                tap(text("$digit"))
+                roll(90)
+            }
+            roll(250)
+            root = RootState.UNLOCKED
+            roll(1_900)
         }
     }
 

@@ -39,7 +39,7 @@ class HangingTest {
         repeat(20) {
             one.push(50f)
             one.swing(3f, length = 200f, down = 0f)
-            assertTrue("${one.turn}", abs(one.turn) < 3.1f)
+            assertTrue("${one.turn}", abs(one.turn) <= 1.5f)
         }
     }
 

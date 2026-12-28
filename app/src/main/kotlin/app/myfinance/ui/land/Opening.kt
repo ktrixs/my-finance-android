@@ -135,8 +135,8 @@ internal fun AppNameComes(
     came: () -> Float,
     stands: Density.(Size) -> Stand,
     name: () -> Float,
-    line: () -> Float = name,
     modifier: Modifier = Modifier,
+    line: () -> Float = name,
 ) {
     val land = AppTheme.colors.land
     val measurer = rememberTextMeasurer()

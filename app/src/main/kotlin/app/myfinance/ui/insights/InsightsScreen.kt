@@ -324,7 +324,7 @@ private fun SpentPart(state: InsightsUiState, above: Dp, onCurrency: (String) ->
         above,
         MonthHills.HIGH,
         scenery = { density, size, top -> MonthHills(density, size, top, months, colors, labels) },
-        hills = if (months.now.known) months.now.read(spentUntil(months, state.currency)) else Modifier,
+        hills = if (months.now.known) with(months.now) { Modifier.readsDays(spentUntil(months, state.currency)) } else Modifier,
     ) {
         CurrencyChoice(state, onCurrency)
         Column(Modifier.padding(horizontal = PageEdge)) {

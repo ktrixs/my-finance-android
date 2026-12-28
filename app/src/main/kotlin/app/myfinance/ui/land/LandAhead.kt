@@ -91,35 +91,46 @@ internal object Turning {
     fun paper(way: Float): Float = 1f - ((turned(way) - 0.15f) / 0.6f).coerceIn(0f, 1f)
 }
 
-/** The closest hill while one land turns into another. For the page to show through, the land has to be a layer of its own. */
-internal fun DrawScope.drawTurningHill(edge: Ridge, page: Color, way: Float) =
-    drawPath(edge.ground(size.height), page.copy(alpha = Turning.paper(way)), blendMode = BlendMode.Src)
+/**
+ * The closest hill while one land turns [into] another. The page that comes shows through it, for which the land has to be a
+ * layer of its own; but not the sky of that page, over which the hill still has to go down.
+ */
+internal fun DrawScope.drawTurningHill(edge: Ridge, into: Ridge, page: Color, way: Float) {
+    val paper = Turning.paper(way)
+    drawPath(edge.ground(size.height), page.copy(alpha = paper), blendMode = BlendMode.Src)
+    if (paper < 1f) drawPath(edge.downTo(into), page)
+}
 
 /** The land of one tab turning into that of the next. */
 @Immutable
-internal class LandBetween(private val from: Standing, private val to: Standing) {
+internal class LandBetween(private val from: Standing, val to: Standing) {
     fun at(way: Float): Standing = from.towards(to, Turning.turned(way))
 }
 
-/** Draws [land] over the tab that comes, which shows through its closest hill, and in the end is all there is to see. */
+/**
+ * Draws the [land] over the tab that comes, which shows through its closest hill, and in the end is all there is to see.
+ * There is none unless one turns into another. This is there all the same: so nothing has to be put together first, and no
+ * picture can have the one without the other.
+ */
 @Composable
-internal fun LandOnTheWay(land: LandBetween, way: () -> Float, modifier: Modifier = Modifier) {
+internal fun LandOnTheWay(land: () -> LandBetween?, way: () -> Float, modifier: Modifier = Modifier) {
     val colors = AppTheme.colors
     Spacer(
         modifier.fillMaxSize()
             .graphicsLayer {
-                alpha = Turning.left(way())
+                alpha = if (land() == null) 0f else Turning.left(way())
                 compositingStrategy = CompositingStrategy.Offscreen
             }
             .drawWithCache {
                 val ray = ray(2 * hypot(size.width, size.height))
                 val point = sunPoint()
                 onDrawBehind {
-                    val now = land.at(way())
+                    val turns = land() ?: return@onDrawBehind
+                    val now = turns.at(way())
                     drawRect(colors.land.sky)
                     drawRays(now.sun.middle, ray, colors.land.ray, turned = LEVEL)
                     drawSun(now.sun.middle, now.sun.radius, point, colors.land)
-                    drawTurningHill(now.edge, colors.page, way())
+                    drawTurningHill(now.edge, turns.to.edge, colors.page, way())
                 }
             },
     )

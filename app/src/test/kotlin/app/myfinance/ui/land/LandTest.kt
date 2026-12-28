@@ -56,6 +56,13 @@ class LandTest {
     }
 
     @Test
+    fun `between a hill and one that is lower is only what the higher one still covers`() {
+        assertTrue("nothing where the other is the higher one", flat.downTo(Ridge(floatArrayOf(0f, 100f), floatArrayOf(10f, 30f))).getBounds().height == 0f)
+        val between = flat.downTo(peak).getBounds()
+        assertEquals("from the level hill down to the foot of the peak", 50f to 80f, between.top to between.bottom)
+    }
+
+    @Test
     fun `zigzags go past both sides, however far they are shifted`() {
         for (shift in listOf(-300f, 0f, 40f, 900f)) {
             val hills = zigzags(width = 360f, wave = 100f, rise = 30f, shift, top = 10f)

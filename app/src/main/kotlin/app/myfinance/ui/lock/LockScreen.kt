@@ -122,7 +122,7 @@ class LockViewModel internal constructor(
      */
     fun onDigit(digit: Char) {
         val now = _state.value
-        if (now.pin.length < (now.length ?: 8) && now.pausedSeconds == 0) type(now.pin + digit)
+        if (now.pin.length < (now.length ?: PinHasher.LONGEST) && now.pausedSeconds == 0) type(now.pin + digit)
     }
 
     fun onDelete() = type(_state.value.pin.dropLast(1))

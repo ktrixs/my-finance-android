@@ -287,25 +287,26 @@ internal class LandHills(density: Density, private val size: Size, land: LandCol
 
     private fun row(wave: Float, rise: Float, shift: Float, bands: Int, paper: Color, ink: Color): Row {
         val hills = zigzags(size.width, wave.dp.toPx() * wide.coerceAtMost(1.6f), rise.dp.toPx(), shift.dp.toPx())
-        return Row(hills, hills.ground(2 * size.height), hills.band(step), bands, paper, ink)
+        return Row(hills, hills.ground(size.height / FLATTEST), hills.band(step), bands, paper, ink)
     }
 
     fun closest(now: Stand): Ridge = rows.last().edge.moved(0f, now.hills, now.steep)
 
     /**
      * [time] is how many milliseconds ago they began to come up; null when they are there. The closest hill may be turning
-     * [into] the edge of another land, having gone some part of the [way].
+     * [into] the edge of another land, having gone some part of the [way], and the ones behind it go down with it.
      */
     fun DrawScope.draw(now: Stand, time: Float?, aslant: Float = 0f, into: Ridge? = null, way: Float = 0f) = rows.forEachIndexed { i, row ->
         if (i == rows.lastIndex && into != null) {
             val part = Turning.turned(way)
             val edge = closest(now).towards(into, part)
-            drawTurningHill(edge, row.paper, way)
+            drawTurningHill(edge, into, row.paper, way)
             val band = edge.band(step * now.steep)
             repeat(row.bands) { translate(top = 2 * step * now.steep * it) { drawPath(band, row.ink, alpha = ((row.bands - it) / 3f).coerceAtMost(1f) * (1f - part)) } }
             return@forEachIndexed
         }
-        val peaks = now.hills - (2 - i) * now.apart
+        val stood = now.hills - (2 - i) * now.apart
+        val peaks = if (into == null) stood else maxOf(stood, lerp(stood, into.lowest, Turning.turned(way)))
         val up = if (time == null) 1f else sprung(time - 40f - 70f * i, damping = 0.72f, stiffness = 170f)
         val aside = aslant * (1 - i * 0.5f) * 9.dp.toPx()
         val down = peaks + (1f - up) * (size.height - peaks + 60.dp.toPx())
@@ -338,6 +339,9 @@ internal val START_SUN = 92.dp
 
 /** The tile of the logo, which is the same by day and at night: it always stands on the sun. */
 internal val LOGO_TILE = Color(0xFF121514)
+
+/** No hills are as flat as this: what is under them reaches down to the end of the screen all the same. */
+private const val FLATTEST = 0.25f
 
 /** How far the rays turn in a second, in degrees. */
 private const val TURNS = 4f

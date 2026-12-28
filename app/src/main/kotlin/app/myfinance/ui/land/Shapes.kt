@@ -17,6 +17,9 @@ import kotlin.math.sin
  * follows it.
  */
 internal class Ridge(private val xs: FloatArray, private val ys: FloatArray) {
+    /** How far down it goes. */
+    val lowest: Float get() = ys.max()
+
     /** How far down the edge is at [x]. Past its ends it goes on as level as it was there. */
     fun at(x: Float): Float {
         if (x <= xs.first()) return ys.first()
@@ -51,10 +54,23 @@ internal class Ridge(private val xs: FloatArray, private val ys: FloatArray) {
     /** The same edge with these corners after its last one, each given as x and y. */
     fun goingOn(vararg corners: Pair<Float, Float>) = Ridge(xs + corners.map { it.first }, ys + corners.map { it.second })
 
+    /** Every place where this edge or the [other] has a corner. */
+    private fun corners(other: Ridge) = (xs + other.xs).apply { sort() }
+
     /** The edge on its way from this one to the [other]. */
     fun towards(other: Ridge, part: Float): Ridge {
-        val all = (xs + other.xs).apply { sort() }
+        val all = corners(other)
         return Ridge(all, FloatArray(all.size) { lerp(at(all[it]), other.at(all[it]), part) })
+    }
+
+    /** What lies between this edge and the [other], where that one is lower. */
+    fun downTo(other: Ridge): Path {
+        val all = corners(other)
+        return Path().apply {
+            all.forEachIndexed { i, x -> if (i == 0) moveTo(x, at(x)) else lineTo(x, at(x)) }
+            for (i in all.indices.reversed()) lineTo(all[i], maxOf(at(all[i]), other.at(all[i])))
+            close()
+        }
     }
 }
 
