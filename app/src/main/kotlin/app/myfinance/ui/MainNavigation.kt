@@ -33,6 +33,8 @@ import app.myfinance.ui.binance.BinanceScreen
 import app.myfinance.ui.binance.BuyUsdtScreen
 import app.myfinance.ui.budgets.BudgetsScreen
 import app.myfinance.ui.category.CategoryScreen
+import app.myfinance.ui.components.ExampleSheet
+import app.myfinance.ui.components.LocalExplainExample
 import app.myfinance.ui.components.LocalHideAmounts
 import app.myfinance.ui.detail.TransactionScreen
 import app.myfinance.ui.home.AccountActions
@@ -135,7 +137,7 @@ object Routes {
         "payee/${Uri.encode(key)}?currency=$currency" + if (month == null) "" else "&month=$month"
 }
 
-/** What every screen goes by: whether amounts are hidden, and what files a payment where it is listed. */
+/** What every screen goes by: whether amounts are hidden, what files a payment where it is listed, and what explains an example. */
 @HiltViewModel
 class MainViewModel @Inject constructor(private val settings: SettingsRepository, val sorter: Sorter) : ViewModel() {
     /** Null for the moment before the setting is read. */
@@ -144,6 +146,11 @@ class MainViewModel @Inject constructor(private val settings: SettingsRepository
 
     fun toggleHideAmounts() {
         viewModelScope.launch { settings.setHideAmounts(hideAmounts.value == false) }
+    }
+
+    /** From now on what isn't there yet is said to be missing, without made-up payments in its place. */
+    fun takeExampleAway() {
+        viewModelScope.launch { settings.takeExampleAway() }
     }
 }
 
@@ -154,7 +161,8 @@ fun MainNavigation(
     activity: ActivityViewModel = hiltViewModel(),
     requests: OpenRequests = viewModel(),
 ) {
-    val screens = rememberScreens()
+    var explaining by rememberSaveable { mutableStateOf(false) }
+    val screens = rememberScreens(explainExample = { explaining = true })
     // Hidden until it is known: an amount that should be hidden must not show for even one frame.
     val hide = viewModel.hideAmounts.collectAsStateWithLifecycle().value ?: true
     // What is paid is paid from MoMo: without it there is no Pay.
@@ -191,7 +199,7 @@ fun MainNavigation(
         onStopOrDispose {}
     }
 
-    ForEveryScreen(hide, viewModel.sorter) {
+    ForEveryScreen(hide, viewModel.sorter, explainExample = { explaining = true }) {
         Shell(screens, tab, onTab = { chosen = it }, madeTabs(tabs, tab, touched, home), touched, tabs, page = { page ->
             when (page) {
                 Tab.HOME -> HomeScreen(
@@ -201,7 +209,7 @@ fun MainNavigation(
                         onOpenSettings = { screens.open(Routes.SETTINGS) },
                         onConnectBank = { screens.open(Routes.accountSettings(Wallet.IM_BANK)) },
                         onOpenToday = { screens.open(Routes.TODAY) },
-                        onOpenTransaction = { screens.open(Routes.transaction(it)) },
+                        onOpenTransaction = screens::openPayment,
                         onOpenInsights = { chosen = Tab.INSIGHTS },
                         onOpenActivity = {
                             activity.showAllOf(null)
@@ -215,7 +223,7 @@ fun MainNavigation(
                     ),
                 )
                 Tab.ACTIVITY -> ActivityScreen(
-                    onOpenTransaction = { screens.open(Routes.transaction(it)) },
+                    onOpenTransaction = screens::openPayment,
                     onOpenPayee = { screens.open(Routes.payee(it)) },
                     onAddBinance = { screens.open(Routes.BINANCE) },
                 )
@@ -253,12 +261,23 @@ fun MainNavigation(
                 },
             )
         }
+        if (explaining) {
+            ExampleSheet(
+                onWithout = {
+                    explaining = false
+                    // What is open over the tabs is about the example.
+                    screens.closeAll()
+                    viewModel.takeExampleAway()
+                },
+                onDismiss = { explaining = false },
+            )
+        }
     }
 }
 
 @Composable
-private fun ForEveryScreen(hideAmounts: Boolean, sorter: Sorter, content: @Composable () -> Unit) =
-    CompositionLocalProvider(LocalHideAmounts provides hideAmounts) { SortsPayments(sorter, content) }
+private fun ForEveryScreen(hideAmounts: Boolean, sorter: Sorter, explainExample: () -> Unit, content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalHideAmounts provides hideAmounts, LocalExplainExample provides explainExample) { SortsPayments(sorter, content) }
 
 /**
  * The tabs that have been put together. Once Home has something to show and nobody is touching the screen, the
@@ -285,7 +304,7 @@ private fun madeTabs(tabs: List<Tab>, current: Tab, touched: LastTouched, home: 
 /** Every screen that opens over the tabs. [onOpenActivity] shows everything on one account, in its tab, and [onOpenBudgets] that tab. */
 private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenActivity: (Wallet) -> Unit, onOpenBudgets: () -> Unit) {
     screen(Routes.TODAY) { onBack ->
-        TodayScreen(TodayActions(onBack, onOpenTransaction = { screens.open(Routes.transaction(it)) }, onOpenBudgets), home)
+        TodayScreen(TodayActions(onBack, onOpenTransaction = screens::openPayment, onOpenBudgets), home)
     }
     screen(Routes.ACCOUNT, listOf(WALLET)) { onBack ->
         // What the page shows is part of what Home knows.
@@ -295,7 +314,7 @@ private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenAc
             AccountActions(
                 onBack = onBack,
                 onOpenSettings = { screens.open(Routes.accountSettings(wallet)) },
-                onOpenTransaction = { screens.open(Routes.transaction(it)) },
+                onOpenTransaction = screens::openPayment,
                 onOpenActivity = { onOpenActivity(wallet) },
                 onPay = { screens.open(Routes.pay(it)) },
             ),
@@ -308,7 +327,7 @@ private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenAc
             onOpenLoans = { screens.open(Routes.LOANS) },
             onBoughtUsdt = { screens.open(Routes.buyUsdt(it)) },
             onOpenBinance = { screens.open(Routes.BINANCE) },
-            onOpenTransaction = { screens.open(Routes.transaction(it)) },
+            onOpenTransaction = screens::openPayment,
             onOpenPayee = { if (screens.cameFromPayee(it)) onBack() else screens.open(Routes.payee(it)) },
             onPickPayment = { screens.open(Routes.payForUsdt(it)) },
             onPayAgain = { screens.open(Routes.payAgain(it)) },
@@ -340,12 +359,12 @@ private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenAc
     ) { onBack ->
         PayScreen(
             onBack = onBack,
-            onOpenTransaction = { screens.open(Routes.transaction(it)) },
+            onOpenTransaction = screens::openPayment,
             onOpenSettings = { screens.open(Routes.accountSettings(Wallet.MOMO)) },
             onPaid = home::paid,
         )
     }
-    screen(Routes.TOKENS) { onBack -> TokensScreen(onBack, onOpenTransaction = { screens.open(Routes.transaction(it)) }) }
+    screen(Routes.TOKENS) { onBack -> TokensScreen(onBack, onOpenTransaction = screens::openPayment) }
     screen(
         Routes.CATEGORY,
         listOf(
@@ -363,7 +382,7 @@ private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenAc
     ) { onBack ->
         CategoryScreen(
             onBack = onBack,
-            onOpenTransaction = { screens.open(Routes.transaction(it)) },
+            onOpenTransaction = screens::openPayment,
             onOpenPayee = { key, month, currency -> screens.open(Routes.payee(key, month, currency)) },
         )
     }
@@ -384,7 +403,7 @@ private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenAc
     ) { onBack ->
         PayeeScreen(
             onBack = onBack,
-            onOpenTransaction = { screens.open(Routes.transaction(it)) },
+            onOpenTransaction = screens::openPayment,
             onPayAgain = { screens.open(Routes.payAgain(it)) },
             onPayBack = { screens.open(Routes.payBack(it)) },
         )
@@ -395,7 +414,7 @@ private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenAc
                 onBack = onBack,
                 onBuy = { screens.open(Routes.buyUsdt(it)) },
                 onAdd = { screens.open(Routes.addBinance(it?.name)) },
-                onOpenTransaction = { screens.open(Routes.transaction(it)) },
+                onOpenTransaction = screens::openPayment,
                 onConnect = { screens.open(Routes.BINANCE_CONNECT) },
                 onPickPayment = { screens.open(Routes.payForUsdt(it)) },
                 onConnectGmail = { screens.open(Routes.accountSettings(Wallet.IM_BANK)) },

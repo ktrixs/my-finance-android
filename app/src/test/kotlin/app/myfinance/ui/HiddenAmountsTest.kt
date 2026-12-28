@@ -26,6 +26,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
 import app.myfinance.data.IndependenceInputs
 import app.myfinance.data.IndependenceSettings
+import app.myfinance.insights.Budget
 import app.myfinance.insights.Categories
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.MomoSim
@@ -156,6 +157,10 @@ class HiddenAmountsTest {
 
     @Test
     fun home() = check { HomeContent(homeState, momoAlertsOff = false, actions = HomeActions()) }
+
+    /** With a budget of your own among the first steps. */
+    @Test
+    fun homeOfAnExample() = check { HomeContent(SampleData.FirstDay.home(budgets = listOf(Budget(null, 350_000))), momoAlertsOff = false, actions = HomeActions()) }
 
     @Test
     fun today() = check { TodayContent(homeState) }

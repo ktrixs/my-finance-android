@@ -125,6 +125,23 @@ Insights begins with what made the month cost more or less than the one before (
 - **The name of the month lists the others** (`MonthsSheet`), with what each of them cost.
 - Everything counts in RWF. The month in USDT is behind "Paid from Binance".
 
+## The first day
+
+Until something of your own comes in, the pages show an example: half a year on the MoMo of someone who doesn't exist
+(`ExampleMonths`). So someone new sees what the app is for before their first message.
+
+- **Every page of it is marked** (`ExamplePill`). A tap on the mark, or on one of its payments, says what it is. The example can
+  be taken away there as well.
+- **It makes way for the first payment of your own** (`FirstDay`). A page is never partly an example: there is none without
+  MoMo, and none once something is known of Binance.
+- **Only pages show it.** It is never saved, and its payments have ids below zero, which no saved one has. The widget,
+  notifications, paying and backups go by your own ledger, and nothing can be filed, paid or set from the example.
+- **What happens on a day goes by its date alone**, so the example stays the same however often it is looked at, and goes on with
+  the days. Its names say what they are for ("Corner Market", "Landlord") instead of being anybody's, and the app files them by
+  its own rules.
+- **Three first steps stand on Home** (`FirstStepsCard`): MoMo's messages, the next payday and a budget for the month. These are
+  yours already, and count from your first message on.
+
 ## Betting in the month's figures
 
 What goes to a betting company and what comes back from it are both filed under Betting, so that a month has one figure
@@ -150,7 +167,8 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
   straight on the page, its rows from one side to the other (`PagePart`). A soft box is for what is pressed or filled in
   (`AppCard`), such as today's figure on Home.
 - **A tab begins with its land, and the hills are your figures** (`LandPart`, `Scenery`). On Home the page itself rises and
-  falls with the balance of the last 30 days, with the first of them and today named under it, Activity has a peak for each of the last 14 days, in Insights this month's
+  falls with the balance of the last 30 days, with the first of them and today named under it; where the days hardly differ
+  it stays low, since a few percent are no cliff. Activity has a peak for each of the last 14 days, in Insights this month's
   spending is the yellow hill in front of last month's pink one, and in Budgets what is left goes downhill to the end of the
   month. The sun always stands over today. A finger along the hills takes it to another day, and the figure above goes with
   it (`SunLine`). Pages that open over the tabs have no land: they are about one thing, which is on a note at the top.

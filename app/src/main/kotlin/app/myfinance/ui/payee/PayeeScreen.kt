@@ -39,6 +39,7 @@ import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.LedgerRow
 import app.myfinance.data.Money
+import app.myfinance.example.FirstDay
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Category
 import app.myfinance.insights.CategoryType
@@ -57,6 +58,7 @@ import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.CategoryPickerSheet
 import app.myfinance.ui.components.Company
 import app.myfinance.ui.components.EmptyState
+import app.myfinance.ui.components.ExamplePill
 import app.myfinance.ui.components.LocalSorting
 import app.myfinance.ui.components.LogoTile
 import app.myfinance.ui.components.MonthBars
@@ -92,7 +94,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -101,6 +102,7 @@ import kotlinx.coroutines.launch
 class PayeeViewModel @Inject constructor(
     private val savedState: SavedStateHandle,
     private val analytics: AnalyticsRepository,
+    firstDay: FirstDay,
     private val sorter: Sorter,
 ) : ViewModel() {
     private val payee: String = checkNotNull(savedState.get<String>("key"))
@@ -108,7 +110,7 @@ class PayeeViewModel @Inject constructor(
     private val currency: String = savedState.get<String>("currency") ?: LedgerRow.RWF
 
     val state: StateFlow<PayeeUiState> = combine(
-        analytics.ledger.filterNotNull(), savedState.getStateFlow<String?>(PICKED, null), sorter.filed { true },
+        firstDay.ledger, savedState.getStateFlow<String?>(PICKED, null), sorter.filed { true },
     ) { ledger, picked, justFiled ->
         PayeeStateBuilder.build(ledger, payee, LocalDate.now(), asked, picked?.let(::monthOf), currency, justFiled)
     }
@@ -178,7 +180,7 @@ fun PayeeContent(state: PayeeUiState, actions: PayeeActions = PayeeActions()) {
     var settling by remember { mutableStateOf<LoanSum?>(null) }
     var filing by remember { mutableStateOf(false) }
     Scaffold(
-        topBar = { AppTopBar(state.name, onBack = actions.onBack, over = list, subtitle = state.known) },
+        topBar = { AppTopBar(state.name, onBack = actions.onBack, over = list, subtitle = state.known, actions = { if (state.example) ExamplePill(Modifier.padding(start = 8.dp)) }) },
         containerColor = AppTheme.colors.page,
     ) { padding ->
         ArrivingList(

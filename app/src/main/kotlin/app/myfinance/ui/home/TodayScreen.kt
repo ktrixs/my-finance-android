@@ -34,6 +34,7 @@ import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
+import app.myfinance.ui.components.ExamplePill
 import app.myfinance.ui.components.Key
 import app.myfinance.ui.components.LegendRow
 import app.myfinance.ui.components.LocalHideAmounts
@@ -96,6 +97,7 @@ fun TodayContent(state: HomeUiState, actions: TodayActions = TodayActions()) {
                 subtitle = left?.takeIf { noteGone }?.let { moneyText(LeftText.figure(it), "RWF") },
                 onBack = actions.onBack,
                 over = list,
+                actions = { if (state.example) ExamplePill() },
             )
         },
         containerColor = AppTheme.colors.page,
@@ -116,7 +118,9 @@ fun TodayContent(state: HomeUiState, actions: TodayActions = TodayActions()) {
             val safe = left.safe
             val byMoney = left.byMoney
             if (safe != null && byMoney != null) {
-                item("money") { MoneyPart(safe, byMoney, state.spendsFrom, onPayday = { pickingPayday = true }) }
+                // Yours can't be said of an example: Home asks for it there.
+                val payday = { pickingPayday = true }.takeIf { !state.example }
+                item("money") { MoneyPart(safe, byMoney, state.spendsFrom, payday) }
             }
             val budget = left.budget
             val byBudget = left.byBudget
@@ -129,7 +133,7 @@ fun TodayContent(state: HomeUiState, actions: TodayActions = TodayActions()) {
             actions.onSetPayday(date)
             pickingPayday = false
         }
-        PaydayPicker(safe, state.today, onPick = set, onForget = { set(null) }, onDismiss = { pickingPayday = false })
+        PaydayPicker(safe.payday, safe.paydaySetByYou, state.today, onPick = set, onForget = { set(null) }, onDismiss = { pickingPayday = false })
     }
 }
 
@@ -223,7 +227,7 @@ private fun SpentTitle(left: LeftToday) {
 
 /** How the money until payday comes to a day's share: what there is, what has to come out of it first, and how many days it is for. */
 @Composable
-private fun MoneyPart(safe: SafeToSpend, byMoney: DaysMoney, from: List<String>, onPayday: () -> Unit) {
+private fun MoneyPart(safe: SafeToSpend, byMoney: DaysMoney, from: List<String>, onPayday: (() -> Unit)?) {
     PagePart("Your money", subtitle = SafeText.until(safe).replaceFirstChar(Char::uppercase)) {
         if (safe.setAsideMinor > 0 && safe.availableMinor > 0) {
             SafeBar(safe, from, Modifier.padding(horizontal = PageEdge).padding(top = 4.dp, bottom = 8.dp))
@@ -246,7 +250,7 @@ private fun MoneyPart(safe: SafeToSpend, byMoney: DaysMoney, from: List<String>,
                 color = AppTheme.colors.muted,
             )
         }
-        SmallButton(paydayAction(safe), onPayday, Modifier.padding(horizontal = ScreenPadding).padding(top = 8.dp), icon = AppIcons.CalendarCheck)
+        onPayday?.let { SmallButton(paydayAction(safe), it, Modifier.padding(horizontal = ScreenPadding).padding(top = 8.dp), icon = AppIcons.CalendarCheck) }
     }
 }
 

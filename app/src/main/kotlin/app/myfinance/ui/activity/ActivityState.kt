@@ -63,6 +63,8 @@ data class ActivityUiState(
     /** Of what is listed, the last days until today. */
     val lastDays: List<DaySum> = emptyList(),
     val binanceShown: Boolean = false,
+    /** None of this is yours yet. */
+    val example: Boolean = false,
 )
 
 object ActivityStateBuilder {
@@ -103,6 +105,7 @@ object ActivityStateBuilder {
             inMinor = rows.sumOf { it.incomeMinor() }.coerceAtLeast(0),
             lastDays = lastDays(rows, flow, today),
             binanceShown = Wallet.BINANCE in shownTypes,
+            example = ledger.example != null,
         )
     }
 

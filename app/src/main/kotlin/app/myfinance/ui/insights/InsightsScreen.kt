@@ -32,12 +32,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.IndependenceRepository
+import app.myfinance.example.FirstDay
 import app.myfinance.insights.MonthSummary
 import app.myfinance.ui.Format
 import app.myfinance.ui.LocalBarRoom
 import app.myfinance.ui.Tab
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.ChangeLine
+import app.myfinance.ui.components.ExamplePill
 import app.myfinance.ui.components.Key
 import app.myfinance.ui.components.LegendRow
 import app.myfinance.ui.components.MONTH
@@ -72,20 +74,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 
 @HiltViewModel
 class InsightsViewModel @Inject constructor(
     analytics: AnalyticsRepository,
+    firstDay: FirstDay,
     independence: IndependenceRepository,
 ) : ViewModel() {
     private val month = MutableStateFlow(YearMonth.now())
     private val currency = MutableStateFlow("RWF")
 
     val state: StateFlow<InsightsUiState> = combine(
-        analytics.ledger.filterNotNull(),
+        firstDay.ledger,
         analytics.budgets,
         month,
         currency,
@@ -144,7 +146,8 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            TabTopBar(scroll, list, actions = { MonthArrows(state.month, state.currentMonth, actions.onMonth) }) {
+            // The mark takes the arrows' place: with both there is no room for the month's name, and a tap on that leads to the others.
+            TabTopBar(scroll, list, actions = { if (state.example) ExamplePill() else MonthArrows(state.month, state.currentMonth, actions.onMonth) }) {
                 MonthButton(state, Modifier.getsSmaller(scroll), onClick = { picking = true })
             }
         },

@@ -57,6 +57,8 @@ data class CategoryUiState(
     val days: List<DayGroup> = emptyList(),
     /** Only for Betting, once there is any. */
     val betting: BettingUi? = null,
+    /** None of this is yours yet, the budget neither. */
+    val example: Boolean = false,
 )
 
 object CategoryStateBuilder {
@@ -74,7 +76,7 @@ object CategoryStateBuilder {
         fun belongs(row: LedgerRow) = row.categorized.category.key == key || (isFees && row.feeMinor > 0)
         val rows = inMonth.filter { belongs(it) }
         val spending = category.type == CategoryType.SPENDING
-        val budget = budgets.firstOrNull { it.categoryKey == key && it.currency == currency }
+        val budget = (ledger.example?.budgets ?: budgets).firstOrNull { it.categoryKey == key && it.currency == currency }
         val average = if (spending) Analytics.averageMonthly(all, key, current, 3, currency) else null
         val listed = if (justFiled.isEmpty()) rows else inMonth.filter { belongs(it) || it.id in justFiled }
         val asks = ledger.asks(listed, today)
@@ -95,6 +97,7 @@ object CategoryStateBuilder {
             suggestedBudgetMinor = BudgetMath.suggestFor(category, average),
             places = if (spending && !isFees) Analytics.places(rows.map { it.countedIn(currency) }, ledger.people) else emptyList(),
             betting = if (category == Categories.BETTING) betting(all, month, currency) else null,
+            example = ledger.example != null,
             days = groupByDay(
                 listed,
                 today,

@@ -77,6 +77,8 @@ data class InsightsUiState(
     val loans: LoanMonthUi? = null,
     /** How long until your savings could pay for your life; shown with the current month, in RWF. */
     val independence: IndependenceUi? = null,
+    /** None of this is yours yet. */
+    val example: Boolean = false,
 )
 
 /** The way into "Live off your savings": its answer, and what that is based on. */
@@ -103,7 +105,7 @@ object InsightsStateBuilder {
         val shownMonth = if (month.isAfter(current)) current else month
         val summary = Analytics.month(all, shownMonth, chosen, today, ledger.people)
         val budgetSummary = ledger.budgetMonth(shownMonth, chosen, today, summary)
-        val statuses = budgets.filter { it.currency == chosen }.map { BudgetMath.status(it, budgetSummary) }
+        val statuses = (ledger.example?.budgets ?: budgets).filter { it.currency == chosen }.map { BudgetMath.status(it, budgetSummary) }
         val writer = InsightWriter { Money.format(it, chosen) }
         val comparison = writer.comparison(summary)
         val recurring = if (shownMonth == current) RecurringDetector.detect(all, today, chosen) else emptyList()
@@ -125,7 +127,8 @@ object InsightsStateBuilder {
             recurring = recurring.sortedBy { it.nextDate },
             recurringMonthlyMinor = recurring.sumOf { it.monthlyMinor },
             loans = loanMonth(ledger, shownMonth, chosen),
-            independence = independence?.takeIf { shownMonth == current && chosen == "RWF" }?.let(::independence),
+            independence = independence?.takeIf { shownMonth == current && chosen == "RWF" && ledger.example == null }?.let(::independence),
+            example = ledger.example != null,
         )
     }
 

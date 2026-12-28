@@ -70,6 +70,7 @@ class ShellTest {
     private lateinit var screens: Screens
     private val touched = LastTouched()
     private val tapped = mutableListOf<Tab>()
+    private var explained = 0
     private val lines = mutableListOf<Tab>()
     private val news = MutableStateFlow(100)
     private var tab by mutableStateOf(Tab.HOME)
@@ -80,7 +81,7 @@ class ShellTest {
     @Before
     fun show() = compose.setContent {
         MyFinanceTheme {
-            screens = rememberScreens()
+            screens = rememberScreens(explainExample = { explained++ })
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) { Frame() }
         }
     }
@@ -265,6 +266,13 @@ class ShellTest {
         compose.onNodeWithText("First screen").assertIsDisplayed()
         back()
         compose.onNodeWithText("Home card").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a payment of an example opens no page, but what an example is`() {
+        compose.runOnIdle { screens.openPayment(-1_000_000_000) }
+        compose.onNodeWithText("Home card").assertIsDisplayed()
+        assertEquals(1, explained)
     }
 
     @Test

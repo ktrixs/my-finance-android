@@ -7,6 +7,7 @@ import app.myfinance.data.BinanceRepository
 import app.myfinance.data.LedgerRepository
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.example.FirstDay
 import app.myfinance.ingest.imap.GmailConnection
 import app.myfinance.pay.KnownPayees
 import app.myfinance.pay.PayeeKind
@@ -23,7 +24,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 class HomeViewModel @Inject constructor(
     ledger: LedgerRepository,
     private val analytics: AnalyticsRepository,
+    firstDay: FirstDay,
     binance: BinanceRepository,
     reviewItems: ReviewItemDao,
     payments: PaymentsRepository,
@@ -42,7 +43,7 @@ class HomeViewModel @Inject constructor(
 ) : ViewModel() {
     val state: StateFlow<HomeUiState> = combine(
         ledger.walletSummaries,
-        analytics.ledger.filterNotNull(),
+        firstDay.ledger,
         combine(analytics.budgets, reviewItems.observeCount(), payments.saved.map { KnownPayees.yours(PayeeKind.BANK, it) }.distinctUntilChanged(), ::Triple),
         binance.state,
         combine(settings.settings, ledger.alertsMissingDetails) { s, missing ->
@@ -74,6 +75,18 @@ class HomeViewModel @Inject constructor(
     /** Sets the day the next salary comes; null goes back to the day of the last one. */
     fun setPayday(date: LocalDate?) {
         viewModelScope.launch { settings.setNextPayday(date, LocalDate.now()) }
+    }
+
+    /** Sets the budget for a month, or takes it away with null. */
+    fun setBudget(limitMinor: Long?) {
+        viewModelScope.launch { if (limitMinor == null) analytics.removeBudget(null) else analytics.setBudget(null, limitMinor) }
+    }
+
+    /** Whether you want to hear of a budget that runs out. */
+    val budgetAlerts: StateFlow<Boolean> = settings.settings.map { it.budgetAlerts }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun setBudgetAlerts(on: Boolean) {
+        viewModelScope.launch { settings.setBudgetAlerts(on) }
     }
 
     fun answer(maybe: MaybePaid, yes: Boolean) {

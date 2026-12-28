@@ -452,12 +452,16 @@ internal class Trend(
 internal fun rememberTrend(values: List<Long?>, onRead: (Int?) -> Unit = {}): Trend {
     val points = remember(values) { values.withIndex().mapNotNull { (i, v) -> v?.let { i to it } } }
     val across = remember(values) { points.map { (i, _) -> i / max(1f, values.size - 1f) } }
-    val heights = remember(values) {
-        val low = points.minOfOrNull { it.second } ?: 0
-        val span = ((points.maxOfOrNull { it.second } ?: 0) - low).coerceAtLeast(1).toDouble()
-        points.map { (_, v) -> ((v - low) / span).toFloat() }
-    }
+    val heights = remember(values) { points.map { it.second }.partsOfRange() }
     return rememberTrend(values, across, heights) { place -> onRead(place?.let { points.getOrNull(it)?.first }) }
+}
+
+/** How high each of these stands between the lowest and the highest. Where they hardly differ they stay low: a few percent is no cliff. */
+internal fun List<Long>.partsOfRange(): List<Float> {
+    if (isEmpty()) return emptyList()
+    val low = min()
+    val span = maxOf(max() - low, maxOf(abs(max()), abs(low)) / 10, 1L).toDouble()
+    return map { ((it - low) / span).toFloat() }
 }
 
 /** The same for [heights] that are already parts of a scale, from 0 to 1. Reading them starts afresh when the [key] changes. */

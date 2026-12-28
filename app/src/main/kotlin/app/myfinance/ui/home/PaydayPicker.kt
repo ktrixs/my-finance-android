@@ -32,9 +32,17 @@ fun paydayAction(safe: SafeToSpend): String = when {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PaydayPicker(safe: SafeToSpend, today: LocalDate, onPick: (LocalDate) -> Unit, onForget: () -> Unit, onDismiss: () -> Unit) {
+fun PaydayPicker(
+    /** Where the calendar begins: what it is now, or null if there is nothing to go by yet. */
+    payday: LocalDate?,
+    setByYou: Boolean,
+    today: LocalDate,
+    onPick: (LocalDate) -> Unit,
+    onForget: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val state = rememberDatePickerState(
-        initialSelectedDateMillis = safe.payday.toUtcMillis(),
+        initialSelectedDateMillis = payday?.toUtcMillis(),
         yearRange = today.year..today.year + 1,
         selectableDates = object : SelectableDates {
             override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis.toUtcDate().isAfter(today)
@@ -47,7 +55,7 @@ fun PaydayPicker(safe: SafeToSpend, today: LocalDate, onPick: (LocalDate) -> Uni
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (safe.paydaySetByYou) SmallButton("Forget it", onForget)
+                if (setByYou) SmallButton("Forget it", onForget)
                 SmallButton("Cancel", onDismiss)
             }
         },

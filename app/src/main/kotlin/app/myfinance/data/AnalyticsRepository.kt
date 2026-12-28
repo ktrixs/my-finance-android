@@ -14,6 +14,7 @@ import app.myfinance.data.db.WalletDao
 import app.myfinance.data.db.WalletEntity
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.di.ApplicationScope
+import app.myfinance.example.Example
 import app.myfinance.insights.Analytics
 import app.myfinance.insights.BalancePoint
 import app.myfinance.insights.Betting
@@ -100,6 +101,8 @@ data class Ledger(
     val overdraft: OverdraftState = OverdraftState.NEVER_USED,
     /** Payments to make (school fees, a loan), and the transactions that paid them. */
     val planned: PlannedBook = PlannedBook.EMPTY,
+    /** Set while none of this is yours: it shows someone new what a month looks like. */
+    val example: Example? = null,
 ) {
     val categorized: List<Categorized> by lazy { rows.map { it.categorized } }
 
