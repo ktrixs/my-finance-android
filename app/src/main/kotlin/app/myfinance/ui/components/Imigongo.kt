@@ -1,7 +1,10 @@
 package app.myfinance.ui.components
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -45,17 +48,24 @@ enum class Pattern {
 
 /**
  * Prints this on the paper of a [note]: all over on one that stands by itself ([whole]), and otherwise only towards its
- * right side, clear of the name. The print is kept as a picture, so that a page of notes scrolls without drawing it again.
+ * right side, clear of the name. The print is kept as a picture, so that a page of notes scrolls without drawing it
+ * again. It is made once, however often what stands on the note changes.
  */
-fun Modifier.printed(note: NoteColors, pattern: Pattern, whole: Boolean = false): Modifier = drawWithCache {
-    val bands = bands(pattern, whole)
-    val ink = if (whole) Brush.linearGradient(listOf(note.pattern, note.pattern)) else fadingIn(note.pattern, size)
-    val print = obtainGraphicsLayer().apply { compositingStrategy = CompositingStrategy.Offscreen }
-    print.record {
-        drawRect(note.paper)
-        drawPath(bands, ink)
+@Composable
+fun Modifier.printed(note: NoteColors, pattern: Pattern, whole: Boolean = false): Modifier {
+    val printing: CacheDrawScope.() -> DrawResult = remember(note, pattern, whole) {
+        {
+            val bands = bands(pattern, whole)
+            val ink = if (whole) Brush.linearGradient(listOf(note.pattern, note.pattern)) else fadingIn(note.pattern, size)
+            val print = obtainGraphicsLayer().apply { compositingStrategy = CompositingStrategy.Offscreen }
+            print.record {
+                drawRect(note.paper)
+                drawPath(bands, ink)
+            }
+            onDrawBehind { drawLayer(print) }
+        }
     }
-    onDrawBehind { drawLayer(print) }
+    return drawWithCache(printing)
 }
 
 private fun fadingIn(color: Color, size: Size): Brush =
