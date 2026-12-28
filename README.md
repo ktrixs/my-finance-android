@@ -140,7 +140,8 @@ Until something of your own comes in, the pages show an example: half a year on 
   the days. Its names say what they are for ("Corner Market", "Landlord") instead of being anybody's, and the app files them by
   its own rules.
 - **Three first steps stand on Home** (`FirstStepsCard`): MoMo's messages, the next payday and a budget for the month. These are
-  yours already, and count from your first message on.
+  yours already, and count from your first message on. In the `sms` build "Turn on" lets Android ask right there
+  (`rememberSmsQuestion`), and a yes brings in the months that are in the inbox already; the other build opens notification access.
 
 ## Betting in the month's figures
 

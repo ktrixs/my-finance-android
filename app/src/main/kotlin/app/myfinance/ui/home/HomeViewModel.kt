@@ -1,5 +1,6 @@
 package app.myfinance.ui.home
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
@@ -17,6 +18,7 @@ import app.myfinance.ui.plan.MaybePaid
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -82,6 +84,20 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { if (limitMinor == null) analytics.removeBudget(null) else analytics.setBudget(null, limitMinor) }
     }
 
+    /** Reads the MoMo SMS that are in the inbox already, for whoever has just let the app read them. */
+    fun readInbox() {
+        viewModelScope.launch {
+            try {
+                sms.importInbox()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RuntimeException) {
+                // Settings offers it as well, and says what went wrong.
+                Log.w(TAG, "Can't read the SMS inbox", e)
+            }
+        }
+    }
+
     /** Whether you want to hear of a budget that runs out. */
     val budgetAlerts: StateFlow<Boolean> = settings.settings.map { it.budgetAlerts }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
@@ -91,5 +107,9 @@ class HomeViewModel @Inject constructor(
 
     fun answer(maybe: MaybePaid, yes: Boolean) {
         viewModelScope.launch { analytics.answer(maybe.txId, maybe.paymentId, yes) }
+    }
+
+    private companion object {
+        const val TAG = "Home"
     }
 }

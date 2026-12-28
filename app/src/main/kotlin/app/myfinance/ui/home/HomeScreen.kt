@@ -87,6 +87,7 @@ import app.myfinance.ui.plan.MaybePaidCard
 import app.myfinance.ui.rememberTabListState
 import app.myfinance.ui.system.SystemSettings
 import app.myfinance.ui.system.rememberNotifyAccess
+import app.myfinance.ui.system.rememberSmsQuestion
 import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.Figures
 import java.time.LocalDate
@@ -128,13 +129,16 @@ fun HomeScreen(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel())
     val toTop by viewModel.toTop.collectAsStateWithLifecycle()
     val budgetAlerts by viewModel.budgetAlerts.collectAsStateWithLifecycle()
     val notify = rememberNotifyAccess(viewModel::setBudgetAlerts)
-    val momo = rememberMomoAccess(viewModel.sms)
+    val sms = viewModel.sms
+    val momo = rememberMomoAccess(sms)
+    // With the new messages come the ones that are already in the inbox: your own months instead of the example.
+    val askForSms = rememberSmsQuestion(sms, onAllowed = viewModel::readInbox)
     val context = LocalContext.current
     HomeContent(
         state = state,
         momoAlertsOff = state.momoShown && !momo.sms && !momo.notifications,
         actions = actions.copy(
-            onTurnOnMomo = { SystemSettings.openNotificationAccess(context) },
+            onTurnOnMomo = { if (sms.available) askForSms() else SystemSettings.openNotificationAccess(context) },
             onMaybePaid = viewModel::answer,
             onSetPayday = viewModel::setPayday,
             onSetBudget = { limit ->
@@ -371,7 +375,7 @@ private fun LazyListScope.notices(state: HomeUiState, momoAlertsOff: Boolean, ac
         box("momo-off") {
             NoticeCard(
                 title = "MoMo alerts are off",
-                text = "Turn on notification access so new MoMo SMS show up here within seconds.",
+                text = "Let My Finance read MoMo's SMS, and every payment shows up here within seconds.",
                 action = "Turn on",
                 onAction = actions.onTurnOnMomo,
                 icon = AppIcons.BellRinging,

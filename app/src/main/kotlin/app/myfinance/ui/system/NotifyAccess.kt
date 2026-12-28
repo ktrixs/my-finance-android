@@ -83,4 +83,5 @@ fun rememberNotifyAccess(onAnswer: (Boolean) -> Unit): NotifyAccess {
 /** Android's page with the app's notifications: it comes a moment after it was asked for, and the app may be seen until then. */
 private enum class ItsPage { CLOSED, OPENED, LEFT_FOR }
 
-private const val NOBODY_ANSWERS_SO_FAST_MS = 1_200L
+/** An answer that comes sooner is Android's own: it has stopped asking you. */
+internal const val NOBODY_ANSWERS_SO_FAST_MS = 1_200L

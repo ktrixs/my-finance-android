@@ -1,8 +1,6 @@
 package app.myfinance.ui.components
 
 import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -41,6 +39,7 @@ import app.myfinance.ingest.imap.GmailConnection
 import app.myfinance.sms.SmsFeature
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.SystemSettings
+import app.myfinance.ui.system.rememberSmsQuestion
 import app.myfinance.ui.theme.AppTheme
 
 /** A part of a page that is words, fields and buttons, with none that goes from one side of the screen to the other. */
@@ -123,11 +122,9 @@ fun rememberMomoAccess(sms: SmsFeature): MomoAccess {
 fun MomoSections(sms: SmsFeature, importStatus: SmsImportStatus, onImport: () -> Unit, alone: Boolean = false) {
     val access = rememberMomoAccess(sms)
     if (sms.available) {
-        // Android's question covers the app, so its answer is seen on coming back.
-        val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
         SmsSection(
             permissionGranted = access.sms,
-            onRequestPermission = { launcher.launch(sms.permissions.toTypedArray()) },
+            onRequestPermission = rememberSmsQuestion(sms, onAllowed = onImport),
             importStatus = importStatus,
             onImport = onImport,
             alone = alone,
@@ -191,7 +188,7 @@ private fun SmsSection(
 ) {
     AskingPart(
         "MoMo SMS",
-        "My Finance reads MoMo's SMS as they arrive, and can read the ones already in your inbox. " +
+        "My Finance reads MoMo's SMS: the ones already in your inbox, and new ones as they arrive. " +
             "It looks only at messages from M-Money and MoKash; chats with people are skipped without being read or saved.",
         alone,
     ) {
