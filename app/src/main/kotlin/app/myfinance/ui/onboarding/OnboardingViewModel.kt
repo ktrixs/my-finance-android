@@ -11,6 +11,7 @@ import app.myfinance.sms.SmsFeature
 import app.myfinance.ui.components.GmailStatus
 import app.myfinance.ui.components.SmsImportStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,16 +19,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import javax.inject.Inject
 
 enum class Step { WELCOME, NAME, WALLETS, MOMO, GMAIL, PIN }
 
 data class OnboardingUiState(
     val step: Step = Step.WELCOME,
     val name: String = "",
+    /** Nearly everyone here has MoMo. The other two are for whoever has them to turn on. */
     val momo: Boolean = true,
-    val imBank: Boolean = true,
-    val binance: Boolean = true,
+    val imBank: Boolean = false,
+    val binance: Boolean = false,
     val gmailEmail: String = "",
     val gmail: GmailStatus = GmailStatus.Idle,
     val smsImport: SmsImportStatus = SmsImportStatus.Idle,

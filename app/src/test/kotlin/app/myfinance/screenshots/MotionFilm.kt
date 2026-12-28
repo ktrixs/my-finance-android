@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,7 @@ import app.myfinance.pay.FilledIn
 import app.myfinance.pay.MomoSim
 import app.myfinance.pay.Opened
 import app.myfinance.pay.PayRoute
+import app.myfinance.sms.StandInSms
 import app.myfinance.ui.OverTabs
 import app.myfinance.ui.Routes
 import app.myfinance.ui.Shell
@@ -53,6 +55,7 @@ import app.myfinance.ui.budgets.BudgetsStateBuilder
 import app.myfinance.ui.category.CategoryContent
 import app.myfinance.ui.category.CategoryStateBuilder
 import app.myfinance.ui.components.LocalHideAmounts
+import app.myfinance.ui.components.StartScreen
 import app.myfinance.ui.detail.TransactionContent
 import app.myfinance.ui.detail.TransactionDetail
 import app.myfinance.ui.home.AccountActions
@@ -66,9 +69,15 @@ import app.myfinance.ui.home.PlanSettings
 import app.myfinance.ui.insights.InsightsActions
 import app.myfinance.ui.insights.InsightsContent
 import app.myfinance.ui.insights.InsightsStateBuilder
+import app.myfinance.ui.lock.LockContent
+import app.myfinance.ui.lock.LockUiState
+import app.myfinance.ui.motion.AppStart
 import app.myfinance.ui.motion.ColourChange
 import app.myfinance.ui.motion.LastTouched
+import app.myfinance.ui.motion.LocalAppStart
 import app.myfinance.ui.motion.collectWhenSeen
+import app.myfinance.ui.onboarding.OnboardingContent
+import app.myfinance.ui.onboarding.OnboardingUiState
 import app.myfinance.ui.pay.BoughtToken
 import app.myfinance.ui.pay.PayActions
 import app.myfinance.ui.pay.PayContent
@@ -143,12 +152,54 @@ class MotionFilm {
     @Test
     fun colours() = film("colours", dark = false) { colours() }
 
-    private fun film(name: String, dark: Boolean, scenes: Camera.() -> Unit) {
+    /** The first moment of the app, from the logo in the middle of the screen that Android shows before it. */
+    @Test
+    fun startLocked() = start("start-locked", dark = false) { LockContent(LockUiState(biometricEnabled = true), onFingerprint = {}) }
+
+    @Test
+    fun startLockedDark() = start("start-locked-dark", dark = true) { LockContent(LockUiState(biometricEnabled = true), onFingerprint = {}) }
+
+    @Test
+    fun startNew() = start("start-new", dark = false) { OnboardingContent(OnboardingUiState(), StandInSms(available = false)) }
+
+    @Test
+    fun startNewDark() = start("start-new-dark", dark = true) { OnboardingContent(OnboardingUiState(), StandInSms(available = false)) }
+
+    private fun start(name: String, dark: Boolean, page: @Composable () -> Unit) {
+        val dir = folder(name)
+        val start = AppStart()
+        var known by mutableStateOf(false)
+        compose.setContent {
+            MyFinanceTheme(dark) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    if (known) {
+                        LaunchedEffect(start) { start.run() }
+                        CompositionLocalProvider(LocalAppStart provides start, content = page)
+                    } else {
+                        StartScreen()
+                    }
+                }
+            }
+        }
+        with(Camera(dir)) {
+            roll(96)
+            known = true
+            start.seen()
+            roll(1_600)
+        }
+    }
+
+    private fun folder(name: String): File {
         assumeTrue("only with -Pfilm", System.getProperty("film.dir") != null)
-        val dir = File(out, name)
-        dir.deleteRecursively()
-        dir.mkdirs()
         compose.mainClock.autoAdvance = false
+        return File(out, name).also {
+            it.deleteRecursively()
+            it.mkdirs()
+        }
+    }
+
+    private fun film(name: String, dark: Boolean, scenes: Camera.() -> Unit) {
+        val dir = folder(name)
         appearance = if (dark) Appearance.DARK else Appearance.LIGHT
         compose.setContent {
             ColourChange(appearance.isDark()) {

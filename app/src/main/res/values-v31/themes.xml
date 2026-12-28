@@ -1,0 +1,9 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Android 12 and later draw the screen the app starts with themselves, from these. -->
+    <style name="Theme.MyFinance" parent="Theme.MyFinance.Page">
+        <item name="android:windowSplashScreenBackground">@color/window_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/start_logo</item>
+        <!-- With the logo from wherever the app is opened, such as the widget, a reminder or the store: not only from its icon. -->
+        <item name="android:windowSplashScreenBehavior" tools:targetApi="33">icon_preferred</item>
+    </style>
+</resources>

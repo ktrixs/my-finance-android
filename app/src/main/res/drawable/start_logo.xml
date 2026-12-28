@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The logo that Android shows while the app starts: the app's icon as a tile of 128dp, in the middle of the 288dp that
+    Android 12 and later take for it, of which a circle of 192dp is sure to be seen. AppLogo draws the same one where the
+    app takes over, so that nothing jumps (AppStartTest compares the two).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="162"
+    android:viewportHeight="162"
+    tools:ignore="VectorRaster">
+    <!-- 162 units are 288dp, so the icon's 108 stand in the middle, each as large as on the tile. -->
+    <group
+        android:translateX="27"
+        android:translateY="27">
+        <path
+            android:fillColor="@color/start_tile"
+            android:pathData="M41.04,18 H66.96 A23.04,23.04 0 0 1 90,41.04 V66.96 A23.04,23.04 0 0 1 66.96,90 H41.04 A23.04,23.04 0 0 1 18,66.96 V41.04 A23.04,23.04 0 0 1 41.04,18 Z" />
+        <path
+            android:fillColor="#FFD233"
+            android:pathData="M30,45.3 L42,31.8 L54,45.3 L66,31.8 L78,45.3 L78,53.8 L66,40.3 L54,53.8 L42,40.3 L30,53.8 Z" />
+        <path
+            android:fillColor="#AFD6FF"
+            android:pathData="M30,56.5 L42,43 L54,56.5 L66,43 L78,56.5 L78,65 L66,51.5 L54,65 L42,51.5 L30,65 Z" />
+        <path
+            android:fillColor="#FFB8DA"
+            android:pathData="M30,67.7 L42,54.2 L54,67.7 L66,54.2 L78,67.7 L78,76.2 L66,62.7 L54,76.2 L42,62.7 L30,76.2 Z" />
+    </group>
+</vector>

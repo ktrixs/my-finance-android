@@ -98,15 +98,15 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/mo
   (`ColourChange`) and isn't put together again for it, so nothing may keep a colour it was first drawn in: `ScreenshotTest`
   changes every page over and compares. Android 12 and later are told too (`tellAndroid`), so that the screen Android shows
   while the app starts has the same colours. The widget goes by the phone, like the rest of the home screen.
-
+- **The app starts with its logo** (`AppStart`). Android shows it in the middle of the screen from the tap on
+  (`start_logo.xml` since Android 12, `start_window.xml` before that). The app's first picture has it at the same place, and
+  from there it goes to where the first page has it: over the PIN, or into the wallet of the setup. The page comes in around
+  it and can be used at once. `AppStartTest` compares both with `AppLogo` dot by dot, so change the three together.
 - **Nothing important is cut.** With large text or on a narrow phone a figure goes under its name (`WordsAndEnd`), names get
   a second line (`RowName`), a line that has to stay one gets smaller (`Shrinking`), and so do words side by side, all by
   the same amount (`rememberFitting`). In a sentence no line ends between an amount and its currency (`moneyText`).
 
 All of it stands still where Android's animations are off, and a screen reader hears figures as words.
-
-The app says that it was programmed by AI: on the page that asks for the PIN, where the setup starts and in Settings
-(`ByAi`).
 
 ### The typeface
 

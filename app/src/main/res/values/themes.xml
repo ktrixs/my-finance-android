@@ -1,7 +1,14 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <style name="Theme.MyFinance" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/window_background</item>
+    <!-- The same on every Android. How the app starts comes on top of it, see below and in values-v31. -->
+    <style name="Theme.MyFinance.Page" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@drawable/start_window</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">@color/window_background</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
         <!-- Some phones darken light apps by themselves. This one has colours of its own for that, and stays light when asked to. -->
         <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
     </style>
+
+    <style name="Theme.MyFinance" parent="Theme.MyFinance.Page" />
 </resources>

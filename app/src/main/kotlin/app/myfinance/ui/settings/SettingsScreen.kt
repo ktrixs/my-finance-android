@@ -6,11 +6,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -26,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -42,16 +45,15 @@ import app.myfinance.parser.Wallet
 import app.myfinance.reminders.Reminders
 import app.myfinance.ui.components.AccountLinkRow
 import app.myfinance.ui.components.AppDialog
+import app.myfinance.ui.components.AppLogo
 import app.myfinance.ui.components.AppTextField
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingColumn
-import app.myfinance.ui.components.ByAiNote
 import app.myfinance.ui.components.LINE_WORDS
 import app.myfinance.ui.components.LinkRow
 import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.PagePart
 import app.myfinance.ui.components.PinField
-import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.SwitchRow
 import app.myfinance.ui.components.rememberMomoAccess
@@ -269,10 +271,17 @@ fun SettingsContent(
             data()
 
             PagePart("About My Finance") {
-                ByAiNote(Modifier.padding(horizontal = ScreenPadding))
+                Row(Modifier.padding(horizontal = PageEdge), verticalAlignment = Alignment.CenterVertically) {
+                    AppLogo(56.dp)
+                    Spacer(Modifier.width(16.dp))
+                    Column {
+                        Text("My Finance", style = MaterialTheme.typography.titleLarge)
+                        Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium, color = AppTheme.colors.muted)
+                    }
+                }
                 Column(Modifier.padding(horizontal = PageEdge).padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Version ${BuildConfig.VERSION_NAME}. Your data stays on this phone in an encrypted database. " +
+                        "Your data stays on this phone in an encrypted database. " +
                             "Only the backups you make under Your data keep a copy anywhere else. The app only reads from " +
                             "the accounts you connect (Gmail for I&M's alerts and, if you turn that on, Binance's about card " +
                             "payments; Binance with a read-only key) and sends them nothing.",

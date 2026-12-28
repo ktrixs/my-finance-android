@@ -9,8 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import app.myfinance.ingest.IngestSummary
-import app.myfinance.sms.SmsFeature
+import app.myfinance.sms.StandInSms
 import app.myfinance.ui.theme.MyFinanceTheme
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -30,18 +29,8 @@ class MomoSectionsTest {
 
     private val context = RuntimeEnvironment.getApplication()
 
-    private class Sms(override val available: Boolean) : SmsFeature {
-        override val permissions = listOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
-
-        override suspend fun importInbox(): IngestSummary = error("not read here")
-
-        override suspend fun catchUp() = error("not read here")
-
-        override suspend fun momoSim(cards: List<Int>): Int? = error("not read here")
-    }
-
     private fun show(smsBuild: Boolean) = compose.setContent {
-        MyFinanceTheme { Column { MomoSections(Sms(smsBuild), SmsImportStatus.Idle, onImport = {}) } }
+        MyFinanceTheme { Column { MomoSections(StandInSms(smsBuild), SmsImportStatus.Idle, onImport = {}) } }
     }
 
     private fun allowSms() = shadowOf(context).grantPermissions(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
