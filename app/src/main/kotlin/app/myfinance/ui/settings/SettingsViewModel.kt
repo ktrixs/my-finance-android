@@ -14,14 +14,13 @@ import app.myfinance.ingest.binance.BinanceConnection
 import app.myfinance.ingest.imap.GmailConnection
 import app.myfinance.ingest.imap.GmailState
 import app.myfinance.lock.AppLock
-import app.myfinance.lock.PinHasher
+import app.myfinance.lock.AppPin
 import app.myfinance.parser.Wallet
 import app.myfinance.sms.SmsFeature
 import app.myfinance.ui.components.GmailStatus
 import app.myfinance.ui.components.SmsImportStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +29,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** What is being typed on the Settings screen, before it is saved. */
 data class SettingsForm(
@@ -50,6 +48,7 @@ class SettingsViewModel @Inject constructor(
     transactions: TransactionDao,
     analytics: AnalyticsRepository,
     val sms: SmsFeature,
+    val appPin: AppPin,
 ) : ViewModel() {
     val settings: StateFlow<AppSettings?> =
         settingsRepository.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -159,17 +158,6 @@ class SettingsViewModel @Inject constructor(
 
     fun setBiometric(on: Boolean) {
         viewModelScope.launch { settingsRepository.setBiometricEnabled(on) }
-    }
-
-    /** Whether [pin] is the one that opens the app now. */
-    suspend fun isPin(pin: String): Boolean {
-        val stored = settingsRepository.current().pinHash ?: return false
-        return withContext(Dispatchers.Default) { PinHasher.verify(pin, stored) }
-    }
-
-    fun setPin(new: String) {
-        if (!PinHasher.isValid(new)) return
-        viewModelScope.launch { settingsRepository.setPinHash(withContext(Dispatchers.Default) { PinHasher.hash(new) }, new.length) }
     }
 
     fun lockNow() = appLock.lock()

@@ -112,7 +112,7 @@ data class SettingsFacts(
 )
 
 @Composable
-fun SettingsScreen(actions: SettingsActions, viewModel: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(actions: SettingsActions, viewModel: SettingsViewModel = hiltViewModel(), data: @Composable () -> Unit = { YourDataSection() }) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val wallets by viewModel.wallets.collectAsStateWithLifecycle()
     val reviewCount by viewModel.reviewCount.collectAsStateWithLifecycle()
@@ -129,6 +129,7 @@ fun SettingsScreen(actions: SettingsActions, viewModel: SettingsViewModel = hilt
     }
     var changingPin by remember { mutableStateOf(false) }
     var pinChanged by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val current = settings ?: return
 
     SettingsContent(
@@ -164,16 +165,20 @@ fun SettingsScreen(actions: SettingsActions, viewModel: SettingsViewModel = hilt
             onChangePin = { changingPin = true },
             onLockNow = viewModel::lockNow,
         ),
-    ) { YourDataSection() }
+        data,
+    )
 
     if (changingPin) {
         ChangePinSheet(
             current.pinLength,
-            isPin = viewModel::isPin,
+            isPin = viewModel.appPin::isRight,
             onChosen = {
-                viewModel.setPin(it)
-                changingPin = false
-                pinChanged = true
+                pinChanged = false
+                scope.launch {
+                    viewModel.appPin.change(it)
+                    changingPin = false
+                    pinChanged = true
+                }
             },
             onDismiss = { changingPin = false },
         )
@@ -386,7 +391,7 @@ private fun NameDialog(name: String, learned: Set<String>, onDismiss: () -> Unit
     )
 }
 
-/** A new PIN, for whoever knows the one there is. The sheet goes with the last digit of the new one. */
+/** A new PIN, for whoever knows the one there is. After the last digit of the new one the sheet stays until that opens the app. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChangePinSheet(length: Int?, isPin: suspend (String) -> Boolean, onChosen: (String) -> Unit, onDismiss: () -> Unit) {
@@ -404,7 +409,10 @@ private fun ChangePinSheet(length: Int?, isPin: suspend (String) -> Boolean, onC
                 Unit
             }
             PinAsk.NEW -> pin.choose()
-            PinAsk.AGAIN -> if (pin.isSame()) onChosen(pin.typed)
+            PinAsk.AGAIN -> if (pin.isSame()) {
+                checking = true
+                onChosen(pin.typed)
+            }
         }
     }
     AppSheet(onDismiss) { ChangePinContent(pin, checking, whole) }

@@ -6,6 +6,7 @@ import app.myfinance.data.LedgerRepository
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ingest.imap.GmailConnection
 import app.myfinance.lock.AppLock
+import app.myfinance.lock.AppPin
 import app.myfinance.lock.PinHasher
 import app.myfinance.sms.SmsFeature
 import app.myfinance.ui.components.GmailStatus
@@ -13,13 +14,11 @@ import app.myfinance.ui.components.SmsImportStatus
 import app.myfinance.ui.lock.PinChoice
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 enum class Step { WELCOME, NAME, WALLETS, MOMO, GMAIL, PIN }
 
@@ -47,6 +46,7 @@ class OnboardingViewModel @Inject constructor(
     private val ledger: LedgerRepository,
     private val gmail: GmailConnection,
     private val appLock: AppLock,
+    private val appPin: AppPin,
     val sms: SmsFeature,
 ) : ViewModel() {
     private val _state = MutableStateFlow(OnboardingUiState())
@@ -104,10 +104,9 @@ class OnboardingViewModel @Inject constructor(
         if (s.finishing || !PinHasher.isValid(pin)) return
         _state.update { it.copy(finishing = true) }
         viewModelScope.launch {
-            val hash = withContext(Dispatchers.Default) { PinHasher.hash(pin) }
             ledger.setUpWallets(momo = s.momo, imBank = s.imBank, binance = s.binance)
             settings.setOwnerName(s.name)
-            settings.setPinHash(hash, pin.length)
+            appPin.change(pin)
             settings.setBiometricEnabled(s.biometric)
             appLock.unlock()
             settings.setOnboarded()

@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.lock.AppLock
+import app.myfinance.lock.AppPin
 import app.myfinance.lock.PinHasher
 import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.PinDots
@@ -71,7 +72,6 @@ import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,7 +80,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 data class LockUiState(
     val pin: String = "",
@@ -96,13 +95,11 @@ data class LockUiState(
 )
 
 @HiltViewModel
-class LockViewModel internal constructor(
+class LockViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val appLock: AppLock,
-    private val verify: (pin: String, stored: String) -> Boolean,
+    private val appPin: AppPin,
 ) : ViewModel() {
-    @Inject constructor(settings: SettingsRepository, appLock: AppLock) : this(settings, appLock, PinHasher::verify)
-
     private val _state = MutableStateFlow(LockUiState())
     val state: StateFlow<LockUiState> = _state.asStateFlow()
 
@@ -138,10 +135,7 @@ class LockViewModel internal constructor(
         if (pin.length == length) submit()
     }
 
-    private fun check(pin: String): Deferred<Boolean> = viewModelScope.async {
-        val stored = settings.current().pinHash
-        stored != null && withContext(Dispatchers.Default) { verify(pin, stored) }
-    }
+    private fun check(pin: String): Deferred<Boolean> = viewModelScope.async { appPin.isRight(pin) }
 
     fun submit() {
         val pin = _state.value.pin

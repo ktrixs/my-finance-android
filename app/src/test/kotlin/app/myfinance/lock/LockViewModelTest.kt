@@ -42,11 +42,12 @@ class LockViewModelTest {
     /** Checks of these PINs take until their latch is opened. */
     private val slow = ConcurrentHashMap<String, CountDownLatch>()
     private val page by lazy {
-        LockViewModel(app.settings, lock) { pin, stored ->
+        val appPin = AppPin(app.settings, app.scope, hash = { it }) { pin, stored ->
             checked += pin
             slow[pin]?.await(10, TimeUnit.SECONDS)
             pin == stored
         }
+        LockViewModel(app.settings, lock, appPin)
     }
 
     @After

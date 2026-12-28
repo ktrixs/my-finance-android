@@ -264,9 +264,11 @@ no harm, so it only needs recording again after bigger changes:
 
 - Database key: 32 random bytes, encrypted by an AES key in the Android Keystore, kept in no-backup storage.
 - The Gmail app password and the Binance key are stored the same way.
-- PIN: PBKDF2-HMAC-SHA256, 120,000 iterations, random salt. That is slow on purpose, so it starts with the fourth digit
-  and is mostly over by the time you tap Unlock. Nothing is told, or counted as a try, before that. The app locks after a
-  minute in the background.
+- PIN: PBKDF2-HMAC-SHA256, 120,000 iterations, random salt. That is slow on purpose. The app keeps how many digits the PIN
+  has, so the last one opens it. With a PIN from before it did, the check starts with the fourth digit and is mostly over
+  by the time you tap Unlock. Nothing is told, or counted as a try, before that. A new PIN is kept by the app and not by the
+  page it is chosen on (`AppPin`), and nothing says that it is changed before it is. The app locks after a minute in the
+  background.
 - Backups and device-to-device transfer are off (`allowBackup=false`, `data_extraction_rules.xml`).
 - The app never asks for the MoMo PIN. It uses no accessibility service and doesn't read MTN's window.
 - A payment only starts with a tap on Pay. What other apps can send (the shortcuts' intents) opens the empty screen.
