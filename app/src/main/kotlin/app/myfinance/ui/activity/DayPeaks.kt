@@ -1,7 +1,5 @@
 package app.myfinance.ui.activity
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
@@ -30,6 +28,7 @@ import app.myfinance.ui.land.Scenery
 import app.myfinance.ui.land.Standing
 import app.myfinance.ui.land.SunAt
 import app.myfinance.ui.land.TODAY_ASIDE
+import app.myfinance.ui.land.sunOver
 import app.myfinance.ui.motion.Moving
 import app.myfinance.ui.motion.rememberColumns
 import app.myfinance.ui.theme.AppColors
@@ -90,7 +89,7 @@ internal fun rememberDayPeaks(days: List<DaySum>): DayPeaks {
     val land = LocalLandHere.current
     val risen = rememberColumns(parts, atOnce = { land?.turnedInto?.invoke() == true })
     val reading = rememberReading(days.lastOrNull()?.date)
-    val place = animateFloatAsState((reading.place ?: days.lastIndex).coerceAtLeast(0).toFloat(), spring(stiffness = 700f), label = "sun")
+    val place = sunOver(days.size, reading.place)
     return remember(days, risen, reading, place) { DayPeaks(days, parts, risen, reading, place) }
 }
 

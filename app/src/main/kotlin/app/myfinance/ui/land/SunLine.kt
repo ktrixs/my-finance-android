@@ -5,6 +5,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -39,9 +40,17 @@ internal class SunLine(val trend: Trend, private val drawn: State<Float>, privat
 internal fun rememberSunLine(trend: Trend): SunLine {
     val land = LocalLandHere.current
     val drawn = grownTo(if (trend.size > 1) 1f else 0f, atOnce = { land?.turnedInto?.invoke() == true })
-    // It goes along with a finger, and back to today by itself.
-    val place = animateFloatAsState((trend.reading.place ?: (trend.size - 1)).coerceAtLeast(0).toFloat(), spring(stiffness = 700f), label = "sun")
+    val place = sunOver(trend.size, trend.reading.place)
     return remember(trend, drawn, place) { SunLine(trend, drawn, place) }
+}
+
+/**
+ * Which of so [many] days the sun is over, counted from the first. It goes along with a finger that is on one of them ([read]),
+ * and back to the last by itself. That is also where it is when there are days for the first time.
+ */
+@Composable
+internal fun sunOver(many: Int, read: Int?): State<Float> = key(many > 1) {
+    animateFloatAsState((read ?: (many - 1)).coerceAtLeast(0).toFloat(), spring(stiffness = 700f), label = "sun")
 }
 
 /** The day that the sun is over, as a dot in [ink] that reads on the sun as well. */

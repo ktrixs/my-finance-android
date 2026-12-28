@@ -159,6 +159,11 @@ class MotionFilm {
     @Test
     fun colours() = film("colours", dark = false) { colours() }
 
+    /** Home when its figures are only read once it is there, as on a phone that takes its time. */
+    @Test
+    @Config(qualifiers = PHONE)
+    fun late() = film("late", dark = false) {}
+
     /** All of it in one go: the app opens, a finger goes back along Home's hills, then round the tabs and into a payment. */
     @Test
     @Config(qualifiers = PHONE)

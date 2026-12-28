@@ -6,13 +6,22 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
+import app.myfinance.ui.activity.DayPeaks
+import app.myfinance.ui.activity.DaySum
+import app.myfinance.ui.activity.rememberDayPeaks
+import app.myfinance.ui.components.rememberTrend
 import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.MyFinanceTheme
+import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -110,6 +119,30 @@ class LandTest {
         assertSame(first, ahead.at(0.5f))
         assertEquals("the next time", null, ahead.at(0f))
         assertSame(now, ahead.at(0.1f))
+    }
+
+    @Test
+    fun `days that are read late find the sun over today`() {
+        compose.mainClock.autoAdvance = false
+        var values by mutableStateOf(emptyList<Long>())
+        lateinit var line: SunLine
+        lateinit var peaks: DayPeaks
+        compose.setContent {
+            line = rememberSunLine(rememberTrend(values))
+            peaks = rememberDayPeaks(values.mapIndexed { i, minor -> DaySum(LocalDate.of(2026, 12, 1 + i), minor) })
+        }
+        compose.mainClock.advanceTimeByFrame()
+        assertFalse(line.known)
+
+        values = List(14) { it * 100L }
+        repeat(40) { i ->
+            compose.mainClock.advanceTimeByFrame()
+            if (line.known) {
+                assertEquals("on Home, after $i pictures", 1f, line.sun, 0.001f)
+                assertEquals("in Activity, after $i pictures", 13f, peaks.sun, 0.001f)
+            }
+        }
+        assertTrue(line.known)
     }
 
     @Test
