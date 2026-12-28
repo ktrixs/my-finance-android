@@ -174,12 +174,23 @@ class AppStartTest {
     }
 
     @Test
-    fun `it goes without Android's word when that never comes`() {
+    fun `it goes without Android's word when that hasn't come after the time Android has for it`() {
+        show()
+        compose.mainClock.advanceTimeBy(1_950)
+        assertEquals(0f, start.came)
+        compose.mainClock.advanceTimeBy(200)
+        assertTrue(start.came > 0f)
+    }
+
+    @Test
+    fun `whoever opens the app for something doesn't wait that long for it`() {
+        start.hurry()
         show()
         compose.mainClock.advanceTimeBy(650)
         assertEquals(0f, start.came)
         compose.mainClock.advanceTimeBy(200)
         assertTrue(start.came > 0f)
+        assertTrue(start.over)
     }
 
     @Test

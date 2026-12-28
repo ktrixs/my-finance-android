@@ -58,8 +58,9 @@ class AppStart : ViewModel() {
         if (settled) return
         if (!over) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                // Android says when it hands over. It doesn't when it showed nothing of its own.
-                withTimeoutOrNull(SEEN_BY_MS) { seen.await() }
+                // Android says when it hands over. It gives itself and the app two seconds for that, and until then nobody
+                // would see the land come up. It says nothing if it showed nothing of its own.
+                withTimeoutOrNull(if (hurried.isCompleted) HURRIED_BY_MS else SEEN_BY_MS) { seen.await() }
             } else {
                 // Before that its screen goes with the first picture of the app.
                 repeat(2) { withFrameNanos {} }
@@ -77,7 +78,8 @@ class AppStart : ViewModel() {
 
     companion object {
         const val STANDS_MS = 1_800f
-        private const val SEEN_BY_MS = 700L
+        private const val SEEN_BY_MS = 2_000L
+        private const val HURRIED_BY_MS = 700L
 
         /** The name has come up by then, and stood for half a second. */
         private const val LOOKED_AT_MS = 1_250L

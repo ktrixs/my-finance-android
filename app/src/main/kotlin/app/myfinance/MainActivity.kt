@@ -2,13 +2,13 @@ package app.myfinance
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -26,6 +26,7 @@ import app.myfinance.ui.motion.AppStart
 import app.myfinance.ui.motion.ColourChange
 import app.myfinance.ui.motion.LocalAppStart
 import app.myfinance.ui.system.paintAround
+import app.myfinance.ui.system.paintBars
 import app.myfinance.ui.system.tellAndroid
 import app.myfinance.ui.theme.MyFinanceTheme
 import app.myfinance.ui.theme.isDark
@@ -53,7 +54,8 @@ class MainActivity : FragmentActivity() {
     private var paint: () -> Unit = {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // In the colours that Android starts the app in, until the app's own are known.
+        paintBars(dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES, opens = true)
         super.onCreate(savedInstanceState)
         val opens = opensFrom(intent)
         if (savedInstanceState == null) requests.ask(opens)
