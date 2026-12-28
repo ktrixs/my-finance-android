@@ -45,16 +45,16 @@ fun rememberFitting(texts: List<String>, style: TextStyle, room: Dp): TextStyle 
     }
 }
 
-/** One line that gets smaller where it would be cut, down to what small print is without large text. */
+/** One line, or as many as [lines], that gets smaller where it would be cut, down to what small print is without large text. */
 @Composable
-fun Shrinking(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
+fun Shrinking(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified, lines: Int = 1) {
     val least = with(LocalDensity.current) { 10.dp.toSp() }
     Text(
         text,
         modifier,
         color = color,
         style = style,
-        maxLines = 1,
+        maxLines = lines,
         overflow = TextOverflow.Ellipsis,
         autoSize = TextAutoSize.StepBased(minFontSize = least, maxFontSize = style.fontSize, stepSize = 0.5.sp),
     )

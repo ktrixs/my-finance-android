@@ -162,11 +162,29 @@ fun PayScreen(
     val paid = started?.status == PaymentStatus.PAID
     LaunchedEffect(paid) { if (paid) onPaid() }
 
+    fun openContacts() = try {
+        contacts.launch(Unit)
+    } catch (e: ActivityNotFoundException) {
+        viewModel.noContactsApp()
+    }
+    if (viewModel.opensContacts) {
+        LaunchedEffect(viewModel) {
+            viewModel.contactsOpened()
+            openContacts()
+        }
+    }
+
     val page = started?.let { PayPage.Started(it) } ?: viewModel.ready?.let { PayPage.Ready(it) } ?: PayPage.Form
-    BackHandler(enabled = page is PayPage.Ready, onBack = viewModel::notYet)
-    // Back from how much is back to who gets it, if that is where you came from.
-    val fromWho = page is PayPage.Form && state.step == PayStep.HOW_MUCH && viewModel.form.step == PayStep.HOW_MUCH
-    BackHandler(enabled = fromWho, onBack = viewModel::backToWho)
+    val back: (() -> Unit)? = when {
+        page is PayPage.Ready -> viewModel::notYet
+        page !is PayPage.Form -> null
+        // Back from how much is back to who gets it, if that is where you came from.
+        state.step == PayStep.HOW_MUCH && viewModel.form.step == PayStep.HOW_MUCH -> viewModel::backToWho
+        // And from a bill's page to where you found it.
+        viewModel.form.cameFrom != null -> viewModel::backToAnyone
+        else -> null
+    }
+    BackHandler(enabled = back != null) { back?.invoke() }
     AnimatedContent(
         targetState = page,
         contentKey = { it.step },
@@ -209,17 +227,15 @@ fun PayScreen(
                 viewModel.form,
                 state,
                 PayActions(
-                    onBack = if (fromWho) viewModel::backToWho else onBack,
+                    onBack = back ?: onBack,
                     onSim = viewModel::chooseSim,
-                    onRoute = viewModel::setRoute,
-                    onQuery = viewModel::setQuery,
-                    onContacts = {
-                        try {
-                            contacts.launch(Unit)
-                        } catch (e: ActivityNotFoundException) {
-                            viewModel.noContactsApp()
-                        }
+                    onRoute = {
+                        // A bill has a page of its own, where the keyboard isn't needed yet.
+                        if (it.to.isBill) focus.clearFocus()
+                        viewModel.setRoute(it)
                     },
+                    onQuery = viewModel::setQuery,
+                    onContacts = ::openContacts,
                     onPick = {
                         focus.clearFocus()
                         viewModel.pick(it)
@@ -253,6 +269,7 @@ fun PayScreen(
                 ),
                 sim = sim,
                 contactProblem = viewModel.contactProblem,
+                typesAtOnce = viewModel.typesAtOnce,
             )
         }
     }
@@ -288,6 +305,7 @@ fun PayContent(
     contactProblem: String? = null,
     today: LocalDate = LocalDate.now(),
     zone: ZoneId = ZoneId.systemDefault(),
+    typesAtOnce: Boolean = false,
 ) {
     var forgetting by remember { mutableStateOf<KnownPayee?>(null) }
     var choosingCategory by remember { mutableStateOf(false) }
@@ -296,7 +314,10 @@ fun PayContent(
     Scaffold(
         topBar = {
             AppTopBar(
-                Bills.of(state.kind)?.title ?: if (state.step == PayStep.WHO) "Pay" else "How much?",
+                when {
+                    state.step == PayStep.WHO && state.anyone -> "Pay"
+                    else -> Bills.of(state.kind)?.title ?: if (state.step == PayStep.WHO) "Pay" else "How much?"
+                },
                 subtitle = momoHad(state.momoMinor, state.momoAt, today, zone),
                 onBack = actions.onBack,
                 over = scrolls[state.step],
@@ -309,8 +330,12 @@ fun PayContent(
             Steps(form, state, Modifier.fillMaxSize().padding(padding)) { shownForm, shown ->
                 val scroll = scrolls.getValue(shown.step)
                 when (shown.step) {
-                    PayStep.WHO ->
-                        WhoStep(shownForm, shown, actions, sim, contactProblem, scroll, onForget = { forgetting = it }, onChangeSim = { changingSim = true })
+                    PayStep.WHO -> WhoStep(
+                        shownForm, shown, actions, sim, contactProblem, scroll,
+                        onForget = { forgetting = it },
+                        onChangeSim = { changingSim = true },
+                        typesAtOnce = typesAtOnce,
+                    )
                     PayStep.HOW_MUCH ->
                         HowMuchStep(shownForm, shown, actions, sim, scroll, onChangeSim = { changingSim = true }, onCategory = { choosingCategory = true })
                 }
@@ -437,7 +462,7 @@ private fun NextBar(form: PayForm, state: PayUiState, actions: PayActions) {
 
 /** Whether the page asks for an account, a meter or the like of yours: another one, or the first. */
 internal fun addsYours(form: PayForm, state: PayUiState): Boolean =
-    form.kind.isYours && state.kind == form.kind && !state.loading && (form.adding || state.choices.isEmpty())
+    form.kind.isYours && !form.anyone && state.kind == form.kind && !state.loading && (form.adding || state.choices.isEmpty())
 
 @Composable
 private fun SimDialog(sim: MomoSim, onChoose: (SimCard) -> Unit, onDismiss: () -> Unit) {

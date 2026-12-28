@@ -1,7 +1,9 @@
 package app.myfinance.pay
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class PhoneNumbersTest {
@@ -36,6 +38,12 @@ class PhoneNumbersTest {
             assertEquals("073", PhoneNumbers.start(it), it)
         }
         listOf("", "0", "07", "7", "250", "+250 7", "2", "0252", "aline 073", "Patrick").forEach { assertNull(PhoneNumbers.start(it), it) }
+    }
+
+    @Test
+    fun `tells a number in the making from a shop's code`() {
+        listOf("07", "0780", "+", "+250", "2507", "250 78", "00250 7", "+250 078", "25007").forEach { assertTrue(PhoneNumbers.begins(it), it) }
+        listOf("", "0", "05234", "123456", "78123", "250", "25012", "Aline").forEach { assertFalse(PhoneNumbers.begins(it), it) }
     }
 
     @Test

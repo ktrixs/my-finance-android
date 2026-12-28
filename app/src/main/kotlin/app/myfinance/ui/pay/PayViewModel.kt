@@ -26,6 +26,7 @@ import app.myfinance.pay.Sim
 import app.myfinance.pay.SimCard
 import app.myfinance.sms.SmsFeature
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -44,7 +45,6 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import javax.inject.Inject
 
 /**
  * Fills in a payment, opens MTN's code for it and follows what becomes of it. The payment itself is made in MTN's
@@ -61,7 +61,7 @@ class PayViewModel @Inject constructor(
     val sms: SmsFeature,
 ) : ViewModel() {
     /** What you typed is kept here as it is, so no letter gets lost on its way round through [state]. */
-    var form by mutableStateOf(routeAsked().let { PayForm(it.to, network = it.network) })
+    var form by mutableStateOf(if (anyoneAsked()) PayForm(anyone = true) else routeAsked().let { PayForm(it.to, network = it.network) })
         private set
 
     /** Filled in, with something to read before MTN's window opens and covers it; null otherwise. */
@@ -88,7 +88,11 @@ class PayViewModel @Inject constructor(
         .conflate()
         .map { (form, data, sim) -> build(form, data, sim) }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PayUiState(step = stepAsked(), kind = form.kind, network = form.network))
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            PayUiState(step = stepAsked(), kind = form.kind, anyone = form.anyone, network = form.network),
+        )
 
     /** The SIM card the code went out on; null on a phone where there is nothing to choose. */
     val simUsed: StateFlow<SimUsed?> = combine(sims.filterNotNull(), savedState.getStateFlow(OTHER_SIM_TRIED, false)) { sim, tried ->
@@ -111,6 +115,14 @@ class PayViewModel @Inject constructor(
 
     val sim: Sim get() = opener.sim
     val severalSims: Boolean get() = opener.severalSims
+
+    /** Your contacts are what this page was opened for, and they haven't been yet. */
+    val opensContacts: Boolean get() = contactsAsked && savedState.get<Boolean>(CONTACTS_OPENED) != true
+
+    /** The keyboard is there from the start: this page was opened to type in it, and nothing has been typed or picked yet. */
+    val typesAtOnce: Boolean get() = !contactsAsked && form == PayForm(anyone = true)
+
+    private val contactsAsked: Boolean get() = savedState.get<Boolean>("contacts") == true
 
     init {
         viewModelScope.launch { settleTrials() }
@@ -135,6 +147,9 @@ class PayViewModel @Inject constructor(
         }
     }
 
+    /** Whether this page was opened for its one field that takes anyone, instead of for one way to pay. */
+    private fun anyoneAsked(): Boolean = savedState.get<String>("kind") == ANYONE
+
     /** The way to pay this page was opened for. In a page that an older version left open, only the kind of payee is there. */
     private fun routeAsked(): PayRoute {
         val name = savedState.get<String>("kind")
@@ -155,6 +170,9 @@ class PayViewModel @Inject constructor(
 
     /** Back to who gets it. What is filled in stays. */
     fun backToWho() = change { it.copy(step = PayStep.WHO) }
+
+    /** Back from the page of a bill to where it was found. */
+    fun backToAnyone() = change { it.cameFrom ?: it }
 
     fun setQuery(text: String) = change { it.looking(text.take(MAX_QUERY)) }
 
@@ -206,6 +224,11 @@ class PayViewModel @Inject constructor(
         val kind = if (form.kind == PayeeKind.LINE) PayeeKind.LINE else PayeeKind.NUMBER
         val known = data.value?.known(kind)?.firstOrNull { it.digits == number }
         pick((known ?: KnownPayee(kind, number)).copy(given = contact?.name ?: known?.given))
+    }
+
+    /** They open by themselves only once: not again when you come back from them, or turn the phone. */
+    fun contactsOpened() {
+        savedState[CONTACTS_OPENED] = true
     }
 
     fun noContactsApp() {
@@ -383,11 +406,15 @@ class PayViewModel @Inject constructor(
     private fun build(form: PayForm, data: PayData, sim: MomoSim): PayUiState =
         synchronized(data) { PayUi.build(form, data, PayUi.inKigali(System.currentTimeMillis()), sim) }
 
-    private companion object {
-        const val STARTED = "started"
-        const val FILLED_IN = "filledIn"
-        const val OTHER_SIM_TRIED = "otherSimTried"
-        const val NONE = 0L
-        const val MAX_QUERY = 40
+    companion object {
+        /** What this page is opened with, in the place of a way to pay, for the one field that takes anyone. */
+        const val ANYONE = "ANYONE"
+
+        private const val STARTED = "started"
+        private const val FILLED_IN = "filledIn"
+        private const val OTHER_SIM_TRIED = "otherSimTried"
+        private const val CONTACTS_OPENED = "contactsOpened"
+        private const val NONE = 0L
+        private const val MAX_QUERY = 40
     }
 }

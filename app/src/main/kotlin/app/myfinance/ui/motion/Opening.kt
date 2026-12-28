@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -229,7 +232,9 @@ fun AnimatedContentScope.howOpen(openings: Openings) =
 @Composable
 fun AnimatedContentScope.OpeningScreen(id: String, openings: Openings, content: @Composable () -> Unit) {
     val origin = remember(id) { openings.originOf(id) }
-    val open by howOpen(openings)
+    val opening = howOpen(openings)
+    val open by opening
+    val opened = remember(opening) { derivedStateOf { opening.value == 1f } }
     val colors = AppTheme.colors
     val page = MaterialTheme.colorScheme.background
     Box(
@@ -254,9 +259,12 @@ fun AnimatedContentScope.OpeningScreen(id: String, openings: Openings, content: 
                 alpha = Opening.wordsAt(open)
                 asPicture(open != 1f)
             },
-        ) { content() }
+        ) { CompositionLocalProvider(LocalOpened provides opened, content = content) }
     }
 }
+
+/** Whether the screen around this has opened all the way. What would get in the way of that, such as the keyboard, waits for it. */
+val LocalOpened = staticCompositionLocalOf<State<Boolean>> { mutableStateOf(true) }
 
 /** Steps back under an opening screen: [covered] says how far that one is, from 0 to 1. */
 fun Modifier.stepsBack(covered: () -> Float): Modifier = this

@@ -25,8 +25,13 @@ class Bill internal constructor(
     /** What opens MTN's window, where that is the next to say how much. */
     val button: String = "",
     val number: BillNumber? = null,
+    /** What people call it besides its [title], to find it by. */
+    others: String = "",
 ) {
     val route: PayRoute = PayRoute.of(kind)
+
+    /** Every name it goes by. */
+    val called: String = "$title $others"
 
     /** MTN's code holds the number, so it has to be there before MTN's window opens. */
     val needsNumber: Boolean get() = number != null && route.most > FilledIn.KIND
@@ -53,6 +58,7 @@ object Bills {
         menu = "Airtime and bundles" to "airtime",
         asks = "whose line it is for, how much and your PIN",
         shows = "the number and the amount",
+        others = "Units Top-up",
     )
     private val bundles = Bill(
         PayeeKind.BUNDLES, "Bundles", AppIcons.SimCard, Hue.ORANGE,
@@ -60,6 +66,7 @@ object Bills {
         asks = "the bundle you want, how you pay and your PIN",
         shows = "what is in the bundle and what it costs",
         button = "See MTN's bundles",
+        others = "Data Internet Calls SMS",
     )
     private val electricity = Bill(
         PayeeKind.METER, "Electricity", AppIcons.Lightning, Hue.YELLOW,
@@ -67,6 +74,7 @@ object Bills {
         asks = "the meter number, how much and your PIN",
         shows = "the meter, its owner's name and the amount",
         number = BillNumber("Meter number", "the meter number", "Mostly 11 digits, on the meter or a receipt.", "Your meters", "Add another meter"),
+        others = "Cash Power",
     )
     private val water = Bill(
         PayeeKind.WATER, "Water", AppIcons.Drop, Hue.BLUE,
@@ -75,6 +83,7 @@ object Bills {
         shows = "whose water it is and what there is to pay",
         button = "Pay for water",
         number = BillNumber("Customer number", "your customer number", "It's on your WASAC bill.", "Your water", "Add another customer number"),
+        others = "WASAC",
     )
     private val tv = Bill(
         PayeeKind.TV, "TV", AppIcons.Television, Hue.VIOLET,
@@ -83,6 +92,7 @@ object Bills {
         shows = "the name on the card and the amount",
         button = "Open MTN's TV menu",
         number = BillNumber("Card number", "your card number", "It's on your card or decoder.", "Your TV", "Add another card"),
+        others = "Television CANAL+ StarTimes DStv",
     )
     private val canalbox = Bill(
         PayeeKind.CANALBOX, "CanalBox", AppIcons.Wifi, Hue.MAGENTA,
@@ -91,6 +101,7 @@ object Bills {
         shows = "whose internet it is and the amount",
         button = "Open MTN's CanalBox menu",
         number = BillNumber("Router number", "your router number", "It's on the router and on receipts.", "Your CanalBox", "Add another router"),
+        others = "Internet Wi-Fi",
     )
     private val irembo = Bill(
         PayeeKind.IREMBO, "Irembo", AppIcons.Bank, Hue.GREEN,
@@ -99,6 +110,7 @@ object Bills {
         shows = "what the bill is for and how much it is",
         button = "Pay this bill",
         number = BillNumber("Bill number", "the bill number", "Irembo sends it when you ask for a service. It mostly starts with 88."),
+        others = "Government",
     )
     private val taxes = Bill(
         PayeeKind.TAXES, "Taxes", AppIcons.Receipt, Hue.GRAY,
@@ -107,6 +119,7 @@ object Bills {
         shows = "the declaration and how much it is",
         button = "Pay this declaration",
         number = BillNumber("RRA reference number", "the reference number", "It's on the receipt that RRA gives you when you declare."),
+        others = "RRA Rwanda Revenue Authority",
     )
 
     val ALL: List<Bill> = listOf(airtime, bundles, electricity, water, tv, canalbox, irembo, taxes)

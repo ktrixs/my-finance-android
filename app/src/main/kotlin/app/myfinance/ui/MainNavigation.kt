@@ -49,6 +49,7 @@ import app.myfinance.ui.motion.LastTouched
 import app.myfinance.ui.pay.PayScreen
 import app.myfinance.ui.pay.PayTabActions
 import app.myfinance.ui.pay.PayTabScreen
+import app.myfinance.ui.pay.PayViewModel
 import app.myfinance.ui.pay.TokensScreen
 import app.myfinance.ui.payee.PayeeScreen
 import app.myfinance.ui.plan.PlanScreen
@@ -88,7 +89,7 @@ object Routes {
     const val LOANS = "loans"
     const val PLAN = "plan"
     const val INDEPENDENCE = "independence?share={share}"
-    const val PAY = "pay/{kind}?tx={tx}&loan={loan}&to={to}"
+    const val PAY = "pay/{kind}?tx={tx}&loan={loan}&to={to}&contacts={contacts}"
     const val TOKENS = "tokens"
     const val TODAY = "today"
     const val ACCOUNT = "account/{wallet}"
@@ -113,6 +114,9 @@ object Routes {
 
     /** Paying from MoMo, by [route]: to a number on MTN or Airtel, a shop, your bank or a bill. [to] is one the app knows, by number. */
     fun pay(route: PayRoute, to: String? = null) = "pay/${route.name}" + if (to == null) "" else "?to=${Uri.encode(to)}"
+
+    /** Paying from MoMo, whoever is typed or picked there: from your [contacts], which open at once then. */
+    fun payAnyone(contacts: Boolean = false) = "pay/${PayViewModel.ANYONE}" + if (contacts) "?contacts=true" else ""
 
     /** Paying whoever got the payment [txId], again. */
     fun payAgain(txId: Long) = "${pay(PayRoute.MOMO_NUMBER)}?tx=$txId"
@@ -217,6 +221,8 @@ fun MainNavigation(
                 )
                 Tab.PAY -> PayTabScreen(
                     PayTabActions(
+                        onFind = { screens.open(Routes.payAnyone()) },
+                        onContacts = { screens.open(Routes.payAnyone(contacts = true)) },
                         onPay = { screens.open(Routes.pay(it)) },
                         onPayAgain = { screens.open(Routes.pay(it.route, to = it.payee.digits)) },
                         onOpenTokens = { screens.open(Routes.TOKENS) },
@@ -325,6 +331,10 @@ private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenAc
                 type = NavType.StringType
                 nullable = true
                 defaultValue = null
+            },
+            navArgument("contacts") {
+                type = NavType.BoolType
+                defaultValue = false
             },
         ),
     ) { onBack ->

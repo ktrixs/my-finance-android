@@ -219,13 +219,24 @@ MTN shows the name and asks for the PIN, in a window the app can't see into.
 | Taxes (RRA) | `*182*3*6*DECLARATION#` | `*182*3*6#` |
 | TV, CanalBox, bundles | `*182*3*1#`, `*182*2*4#`, `*345#` | |
 
-The Pay tab leads to all of them (`PayTab`), and to whoever and whatever was paid before with only the amount left to say.
-MoMo's card on Home, the pages themselves and the app's icon have a button for each of the first four. Without MoMo among
-the accounts there is no Pay tab.
+The Pay tab leads to all of them (`PayTab`), and begins with one field that takes a name, a number or a shop's code. Under
+it is whoever and whatever was paid before: a tap there fills in what they got the last time, and the first digit typed
+puts another amount in its place. The first four of these payments have a button too, as they have on MoMo's own page and
+behind the app's icon. Without MoMo among the accounts there is no Pay tab.
 
-Paying is two pages: who gets it, then how much, with the fee and what is left next to the amount as it is typed. A number
-typed under the wrong network moves to its own by how it starts (078 and 079 are MTN's, 072 and 073 Airtel's), unless an
-earlier payment to it, or the person paying, says otherwise (`PayUi`).
+Paying is two pages: who gets it, then how much, with the fee and what is left next to the amount as it is typed. What the
+one field makes of what is typed in it (`PayForm.anyone`, `PayUi`):
+
+- Letters find everyone paid before, the person's own accounts and meters, and bills by any of their names ("Cash Power").
+- Digits are a mobile number if they begin like one (07, +250), and a shop's code otherwise. A few codes begin with 07 too,
+  so such digits can be picked as a code while there are as many of them as a code has.
+- The network of someone paid before is the one an earlier payment showed. A new number's is told by how it starts (078 and
+  079 are MTN's, 072 and 073 Airtel's), with a button to correct that. The app asks only when neither tells. A number that
+  moves to the other network keeps its start, and its mobile money wallet stays where it was, so the start goes on telling
+  which wallet it has.
+
+The pages behind the four buttons know the way to pay already. There a number typed under the wrong network moves to its own
+by how it starts, unless an earlier payment to it, or the person paying, says otherwise.
 
 The codes on the left are what people pass on and what other apps in Rwanda open (December 2026). Those on the right
 are the ones MTN and Airtel tell people to dial, and if they fail too there is MTN's whole menu, `*182#`. All codes are

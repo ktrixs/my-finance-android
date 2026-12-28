@@ -102,6 +102,7 @@ import app.myfinance.ui.pay.PayStep
 import app.myfinance.ui.pay.PayTab
 import app.myfinance.ui.pay.PayTabActions
 import app.myfinance.ui.pay.PayTabContent
+import app.myfinance.ui.pay.PayText
 import app.myfinance.ui.pay.PayUi
 import app.myfinance.ui.pay.StartedActions
 import app.myfinance.ui.pay.StartedContent
@@ -212,6 +213,43 @@ class MotionFilm {
     @Test
     @Config(qualifiers = PHONE)
     fun namesDark() = film("names-dark", dark = true) { intoAShop() }
+
+    /** From the field on the Pay tab to the page with everyone on it, and to someone found there. Then to them by their circle. */
+    @Test
+    @Config(qualifiers = PHONE)
+    fun anyone() = film("anyone", dark = false) { findSomeone() }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun anyoneDark() = film("anyone-dark", dark = true) { findSomeone() }
+
+    private fun Camera.findSomeone() {
+        tap(tab(Tab.PAY))
+        roll(1_600)
+        scene("field")
+        tap(text(PayText.ANYONE))
+        roll(1_300)
+        scene("typed")
+        // The phone's keyboard isn't in the picture.
+        form = form.looking("al")
+        roll(900)
+        scene("how much")
+        tap(text("MTN, 0780 000 001"))
+        roll(1_200)
+        tap(text("6"))
+        roll(500)
+        tap(back())
+        roll(900)
+        tap(back())
+        roll(1_000)
+        scene("again")
+        // The other one with this name is for airtime.
+        val circles = compose.onAllNodesWithText("Aline")
+        tap(List(circles.fetchSemanticsNodes().size) { circles[it].getBoundsInRoot() }.minBy { it.left })
+        roll(1_300)
+        tap(back())
+        roll(1_000)
+    }
 
     private fun Camera.intoAShop() {
         tap(tab(Tab.INSIGHTS))
@@ -719,11 +757,14 @@ class MotionFilm {
                         Tab.ACTIVITY -> ActivityContent(activity, query = "", onFlow = { flow = it }, onOpenTransaction = { screens.open(Routes.transaction(it)) })
                         Tab.PAY -> {
                             val shown by payTab.collectWhenSeen { it.loading }
+                            fun open(from: PayForm) {
+                                form = from
+                                screens.open(PAY)
+                            }
                             val actions = PayTabActions(
-                                onPay = {
-                                    form = PayForm(it.to)
-                                    screens.open(PAY)
-                                },
+                                onFind = { open(PayForm(anyone = true)) },
+                                onPay = { open(PayForm(it.to)) },
+                                onPayAgain = { again -> open(PayUi.to(again.payee.digits!!, again.route, data.payData())!!) },
                             )
                             PayTabContent(shown, actions, today = data.today, zone = data.offset)
                         }
@@ -793,7 +834,8 @@ class MotionFilm {
                     form,
                     remember(form) { PayUi.build(form, known, data.today.atTime(21, 57), MomoSim.among(emptyList(), null, null)) },
                     PayActions(
-                        onBack = onBack,
+                        onBack = { if (form.step == PayStep.HOW_MUCH) form = form.copy(step = PayStep.WHO) else onBack() },
+                        onQuery = { form = form.looking(it) },
                         onPick = { form = form.withPayee(it) },
                         onWho = { form = form.copy(step = PayStep.WHO) },
                         onAmount = { form = form.withAmount(it) },
@@ -803,6 +845,7 @@ class MotionFilm {
                     ),
                     today = data.today,
                     zone = data.offset,
+                    typesAtOnce = form == PayForm(anyone = true),
                 )
             }
         }

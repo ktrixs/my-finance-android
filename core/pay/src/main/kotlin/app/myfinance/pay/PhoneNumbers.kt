@@ -46,6 +46,15 @@ object PhoneNumbers {
         return digits.take(START).takeIf { it.length == START && it.startsWith("07") }
     }
 
+    /**
+     * Whether [text] begins the way a mobile number is written: "07", "+", "250 7". What is typed so far is most likely
+     * one in the making then, though a few shops have a code that begins with 07 too.
+     */
+    fun begins(text: String): Boolean {
+        val digits = text.filter { it in DIGITS }.removePrefix("00")
+        return text.trimStart().startsWith("+") || digits.startsWith("07") || digits.startsWith("${COUNTRY}7") || digits.startsWith("${COUNTRY}07")
+    }
+
     /** A [local] number the way MoMo's messages write it: "250780000001". */
     fun abroad(local: String): String = COUNTRY + local.removePrefix("0")
 

@@ -28,6 +28,7 @@ import app.myfinance.data.IndependenceInputs
 import app.myfinance.data.IndependenceSettings
 import app.myfinance.insights.Categories
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.MomoSim
 import app.myfinance.screenshots.SampleData
 import app.myfinance.ui.activity.ActivityContent
 import app.myfinance.ui.activity.ActivityStateBuilder
@@ -57,8 +58,11 @@ import app.myfinance.ui.insights.InsightsContent
 import app.myfinance.ui.insights.InsightsStateBuilder
 import app.myfinance.ui.loans.LoansContent
 import app.myfinance.ui.loans.LoansStateBuilder
+import app.myfinance.ui.pay.PayContent
+import app.myfinance.ui.pay.PayForm
 import app.myfinance.ui.pay.PayTab
 import app.myfinance.ui.pay.PayTabContent
+import app.myfinance.ui.pay.PayUi
 import app.myfinance.ui.pay.TokensContent
 import app.myfinance.ui.payee.PayeeActions
 import app.myfinance.ui.payee.PayeeContent
@@ -202,6 +206,13 @@ class HiddenAmountsTest {
 
     @Test
     fun payTab() = check { PayTabContent(PayTab.build(data.payData(), data.payAt), today = data.today, zone = data.offset) }
+
+    /** With what each of them got the last time. */
+    @Test
+    fun payAnyone() = check {
+        val form = PayForm(anyone = true)
+        PayContent(form, PayUi.build(form, data.payData(), data.today.atTime(18, 30), MomoSim()), today = data.today, zone = data.offset)
+    }
 
     @Test
     fun tokens() = check { TokensContent(PayTab.tokens(data.payData()), today = data.today) }

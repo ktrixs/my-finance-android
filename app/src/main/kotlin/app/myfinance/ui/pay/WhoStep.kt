@@ -25,14 +25,22 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -53,9 +61,11 @@ import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.PhoneNumbers
 import app.myfinance.pay.Sim
 import app.myfinance.pay.SimCard
+import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppTextField
 import app.myfinance.ui.components.CardGap
+import app.myfinance.ui.components.Company
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.Initials
 import app.myfinance.ui.components.LogoTile
@@ -69,12 +79,19 @@ import app.myfinance.ui.components.SlidingChoice
 import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.TileShape
 import app.myfinance.ui.components.nameLines
+import app.myfinance.ui.components.tightRows
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.motion.LocalOpened
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.theme.Figures
 import kotlin.math.absoluteValue
+import kotlinx.coroutines.flow.first
 
-/** Who gets it: a number on MTN or Airtel, a shop or your own bank. Or whose bill it is, which has a page to itself. */
+/**
+ * Who gets it: anyone, by the one field, or a number on the network, a shop or the bank that was chosen first. Or whose
+ * bill it is, which has a page to itself. With [typesAtOnce] the keyboard is there from the start.
+ */
 @Composable
 internal fun WhoStep(
     form: PayForm,
@@ -85,13 +102,14 @@ internal fun WhoStep(
     scroll: ScrollState,
     onForget: (KnownPayee) -> Unit,
     onChangeSim: () -> Unit,
+    typesAtOnce: Boolean = false,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(top = 4.dp, bottom = 12.dp)) {
         // The number itself can move the choice, which the state knows. For a moment after a tap it is still about the kind before.
         val route = PayRoute.of(form.kind, state.network.takeIf { state.kind == form.kind } ?: form.network ?: Network.MTN)
         val bill = Bills.of(form.kind)
         val boxed = Modifier.padding(horizontal = ScreenPadding).padding(bottom = CardGap)
-        if (bill == null) {
+        if (bill == null && !form.anyone) {
             SlidingChoice(
                 PayText.ROUTES.map(PayText::route),
                 PayText.ROUTES.indexOf(route),
@@ -101,12 +119,13 @@ internal fun WhoStep(
         }
         SimNotices(sim, state.sim, actions.onSim, boxed)
         when {
+            form.anyone -> PayeePart(form, state, route, actions, contactProblem, onForget, typesAtOnce)
             form.kind.isYours -> YoursPart(form, state, bill, actions, onForget)
             bill?.number != null -> NumberField(form, bill, bill.number, actions, boxed)
             form.kind == PayeeKind.BUNDLES -> PayeeRow(OWN_BUNDLES)
             else -> PayeePart(form, state, route, actions, contactProblem, onForget)
         }
-        if (bill != null && !route.asksHowMuch) AtMtnPart(state, onChangeSim)
+        if (bill != null && !form.anyone && !route.asksHowMuch) AtMtnPart(state, onChangeSim)
     }
 }
 
@@ -153,31 +172,57 @@ internal fun SimRows(sim: MomoSim, onChoose: (SimCard) -> Unit) {
     }
 }
 
-/** A person or a shop: found by number, code or name, among those you paid before, or in your contacts. */
+/**
+ * A person or a shop: found by number, code or name, among those you paid before, or in your contacts. Where anyone
+ * fits, so are your meters and what else is yours, each says what it is and what it got last, and a bill's name leads to
+ * its page.
+ */
 @Composable
-private fun PayeePart(form: PayForm, state: PayUiState, route: PayRoute, actions: PayActions, contactProblem: String?, onForget: (KnownPayee) -> Unit) {
+private fun PayeePart(
+    form: PayForm,
+    state: PayUiState,
+    route: PayRoute,
+    actions: PayActions,
+    contactProblem: String?,
+    onForget: (KnownPayee) -> Unit,
+    typesAtOnce: Boolean = false,
+) {
+    val anyone = form.anyone
     val shop = route == PayRoute.MOMO_PAY
+    fun about(payee: KnownPayee) = if (anyone) PayText.found(payee) else PayText.about(payee)
     Column(Modifier.fillMaxWidth().arrives().animateContentSize()) {
         if (form.picked != null && form.picked.digits == null) {
             NumberNeeded(form, state, form.picked, shop, actions, contactProblem)
         } else {
-            FindField(form.query, if (shop) "Code or name" else "Number or name", actions.onQuery, actions.onContacts.takeUnless { shop }, onNext = { if (state.payee?.digits != null) actions.onNext() })
+            FindField(
+                form.query,
+                if (anyone) PayText.ANYONE else if (shop) "Code or name" else "Number or name",
+                actions.onQuery,
+                actions.onContacts.takeIf { anyone || !shop },
+                onNext = { if (state.payee?.digits != null) actions.onNext() },
+                typesAtOnce,
+            )
             contactProblem?.let { Hint(it, color = AppTheme.colors.bad) }
-            if (state.payee == null) NetworkHint(state, actions.onRoute)
+            if (state.payee == null && !anyone) NetworkHint(state, actions.onRoute)
             Spacer(Modifier.height(6.dp))
         }
         state.payee?.takeIf { it.digits != null }?.let { payee ->
             if (form.picked == null || form.picked.digits != null) {
-                PayeeRow(payee, onClick = actions.onNext) { ChosenMark() }
+                PayeeRow(payee, about(payee), onClick = actions.onNext) { ChosenMark() }
             }
+            if (state.asksNetwork) WhichNetwork(state, actions.onRoute)
             NetworkHint(state, actions.onRoute)
             PayText.check(state)?.let { Hint(it) }
             if (payee.savedId != null) {
-                SmallButton(if (shop) "Forget this code" else "Forget this number", onClick = { onForget(payee) }, Modifier.padding(horizontal = ScreenPadding))
+                SmallButton("Forget this ${PayText.digitsWord(payee.kind)}", onClick = { onForget(payee) }, Modifier.padding(horizontal = ScreenPadding))
             }
         }
         // What is typed can be someone's whole code and the start of another's, so the others stay.
-        state.choices.forEach { choice -> PayeeRow(choice, onClick = { actions.onPick(choice) }) }
+        val lastTime = anyone && !tightRows()
+        if (anyone && state.choices.isNotEmpty()) PaidBefore(lastTime)
+        state.choices.forEach { choice ->
+            PayeeRow(choice, about(choice), onClick = { actions.onPick(choice) }) { if (lastTime) LastAmount(choice) }
+        }
         if (state.moreChoices > 0) {
             SmallButton(
                 if (state.moreChoices > PayUi.MORE) "Show more" else "Show ${state.moreChoices} more",
@@ -185,12 +230,62 @@ private fun PayeePart(form: PayForm, state: PayUiState, route: PayRoute, actions
                 Modifier.padding(horizontal = ScreenPadding, vertical = 4.dp),
             )
         }
-        if (!state.loading && state.payee == null && state.choices.isEmpty()) Hint(PayText.nobody(form.query.isBlank(), route))
+        state.bills.forEach { bill -> BillRow(bill, onClick = { actions.onRoute(bill.route) }) }
+        state.orShop?.let { code -> PayeeRow(code, PayText.OR_SHOP, onClick = { actions.onPick(code) }) }
+        if (!state.loading && state.payee == null && state.choices.isEmpty() && state.bills.isEmpty() && state.orShop == null) {
+            Hint(PayText.nobody(form.query.isBlank(), route.takeUnless { anyone }))
+        }
     }
 }
 
 @Composable
 private fun ChosenMark() = Icon(AppIcons.CheckCircle, contentDescription = "Chosen", tint = AppTheme.colors.ink)
+
+/** What the list is of, and with [lastTime] what the figures at the end of its rows are. */
+@Composable
+private fun PaidBefore(lastTime: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = PageEdge).padding(top = 6.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(PayText.BEFORE, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+        if (lastTime) Text(PayText.LAST_TIME, style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.muted)
+    }
+}
+
+@Composable
+private fun LastAmount(payee: KnownPayee) {
+    val last = payee.lastAmounts.firstOrNull() ?: return
+    Spacer(Modifier.width(10.dp))
+    AmountText(last, "RWF", style = Figures.small, color = AppTheme.colors.muted, showCurrency = false)
+}
+
+/** A bill found by its name. It has a page of its own. */
+@Composable
+private fun BillRow(bill: Bill, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = PageEdge, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        HueAvatar(bill.icon, bill.hue, size = PAYEE)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            RowName(bill.title)
+            Text(PayText.BILLS, style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.muted)
+        }
+        Icon(AppIcons.CaretRight, contentDescription = null, tint = AppTheme.colors.muted, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** Neither a payment nor how it starts says whose number this is, so that is for you to say. */
+@Composable
+private fun WhichNetwork(state: PayUiState, onRoute: (PayRoute) -> Unit) {
+    val wallets = PayText.WALLETS
+    Hint(PayText.WHICH_NETWORK)
+    SlidingChoice(
+        wallets.map { it.first },
+        chosen = wallets.indexOfFirst { (_, route) -> route.network == state.network },
+        onChoose = { onRoute(wallets[it].second) },
+        Modifier.fillMaxWidth().padding(horizontal = ScreenPadding).padding(top = 2.dp, bottom = 8.dp),
+    )
+}
 
 /** Someone whose messages leave out the number, or a shop's its code: that is typed once. */
 @Composable
@@ -216,15 +311,26 @@ private fun Offered(text: String, onUse: () -> Unit) {
 /** How the money gets to their number, where that needs saying, and a way to correct it. */
 @Composable
 internal fun NetworkHint(state: PayUiState, onRoute: (PayRoute) -> Unit, modifier: Modifier = Modifier) {
-    val text = PayText.network(state) ?: return
-    Hint(text, modifier)
+    PayText.network(state)?.let { Hint(it, modifier) }
     PayText.otherNetwork(state)?.let { (words, route) -> SmallButton(words, onClick = { onRoute(route) }, modifier.padding(horizontal = ScreenPadding)) }
 }
 
-/** One field for a number, a code or a name. It starts with the number keys, which most payments need. */
+/**
+ * One field for a number, a code or a name. It starts with the number keys, which most payments need, and [atOnce] with them
+ * there, unless they would leave no room for whom you paid before.
+ */
 @Composable
-private fun FindField(query: String, hint: String, onQuery: (String) -> Unit, onContacts: (() -> Unit)?, onNext: () -> Unit) {
+private fun FindField(query: String, hint: String, onQuery: (String) -> Unit, onContacts: (() -> Unit)?, onNext: () -> Unit, atOnce: Boolean = false) {
     var letters by rememberSaveable { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val roomForKeys = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } >= HIGH_ENOUGH
+    if (atOnce && roomForKeys && !LocalInspectionMode.current) {
+        val opened = LocalOpened.current
+        LaunchedEffect(focus) {
+            snapshotFlow { opened.value }.first { it }
+            focus.requestFocus()
+        }
+    }
     AppTextField(
         value = query,
         onValueChange = onQuery,
@@ -247,12 +353,12 @@ private fun FindField(query: String, hint: String, onQuery: (String) -> Unit, on
                 onContacts?.let { ContactsButton(it) }
             }
         },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding).focusRequester(focus),
     )
 }
 
 @Composable
-private fun ContactsButton(onContacts: () -> Unit) {
+internal fun ContactsButton(onContacts: () -> Unit) {
     IconButton(onClick = onContacts) {
         Icon(AppIcons.PeopleThree, contentDescription = "Pick from your contacts", tint = AppTheme.colors.ink)
     }
@@ -304,7 +410,9 @@ private fun PayeeRow(
 @Composable
 internal fun PayeeName(payee: KnownPayee, about: String, modifier: Modifier = Modifier) {
     Row(modifier.flies(payee), verticalAlignment = Alignment.CenterVertically) {
-        PayeeAvatar(payee)
+        // Without a name, the network it is on is the most that is known of a number.
+        val network = payee.network?.takeIf { payee.kind == PayeeKind.NUMBER && payee.given == null && payee.momoName == null }?.let(Company::of)
+        if (network != null) LogoTile(network, size = PAYEE) else PayeeAvatar(payee)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             RowName(payee.name)
@@ -321,7 +429,7 @@ internal fun PayeeName(payee: KnownPayee, about: String, modifier: Modifier = Mo
 
 /** Always the same colour for the same payee, to find them faster. It says nothing else. */
 @Composable
-internal fun PayeeAvatar(payee: KnownPayee, modifier: Modifier = Modifier, size: Dp = 44.dp, shape: Shape = TileShape) {
+internal fun PayeeAvatar(payee: KnownPayee, modifier: Modifier = Modifier, size: Dp = PAYEE, shape: Shape = TileShape) {
     val hue = AVATAR_HUES[(payee.key.hashCode() % AVATAR_HUES.size).absoluteValue]
     // Someone else's line is a person; everything else a bill is for looks like that bill.
     val bill = Bills.of(payee.kind)?.takeIf { payee.kind != PayeeKind.LINE || payee.digits == OWN_LINE }
@@ -466,6 +574,12 @@ private fun AccountFields(form: PayForm, state: PayUiState, actions: PayActions)
 @Composable
 internal fun Hint(text: String, modifier: Modifier = Modifier, color: Color = AppTheme.colors.muted) =
     Text(text, style = MaterialTheme.typography.bodyMedium, color = color, modifier = modifier.fillMaxWidth().padding(horizontal = PageEdge, vertical = 6.dp))
+
+/** Lower than this, as a phone on its side is, the keyboard leaves room for the field and nothing else. */
+private val HIGH_ENOUGH = 480.dp
+
+/** How large the picture of a payee is in a list. */
+private val PAYEE = 44.dp
 
 /** Bundles go to the line they are paid from. */
 private val OWN_BUNDLES = KnownPayee(PayeeKind.BUNDLES, OWN_LINE)
