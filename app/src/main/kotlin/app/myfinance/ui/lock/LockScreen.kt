@@ -1,37 +1,38 @@
 package app.myfinance.ui.lock
 
 import android.os.SystemClock
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.center
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,13 +40,15 @@ import androidx.lifecycle.viewModelScope
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.lock.AppLock
 import app.myfinance.lock.PinHasher
-import app.myfinance.ui.components.ByAi
+import app.myfinance.ui.components.AppLogo
 import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.PinDots
 import app.myfinance.ui.components.PinPad
-import app.myfinance.ui.components.TileShape
-import app.myfinance.ui.components.diamondsBehind
-import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.components.diamondsAround
+import app.myfinance.ui.motion.LocalAppStart
+import app.myfinance.ui.motion.comesAroundLogo
+import app.myfinance.ui.motion.comesOutOfLogo
+import app.myfinance.ui.motion.logoLands
 import app.myfinance.ui.system.SystemSettings
 import app.myfinance.ui.system.findFragmentActivity
 import app.myfinance.ui.theme.AppTheme
@@ -169,7 +172,7 @@ fun LockScreen(viewModel: LockViewModel = hiltViewModel()) {
     LockContent(state, viewModel::onDigit, viewModel::onDelete, viewModel::submit, askBiometric.takeIf { canUseBiometric })
 }
 
-/** The page before the app: on a phone on its side, the keys stand beside the dots. */
+/** The page before the app, with its logo on top. On a phone on its side, the keys stand beside the dots. */
 @Composable
 fun LockContent(
     state: LockUiState,
@@ -178,53 +181,51 @@ fun LockContent(
     onSubmit: () -> Unit = {},
     onFingerprint: (() -> Unit)? = null,
 ) {
-    val colors = AppTheme.colors
+    val start = LocalAppStart.current
+    // The pattern on the page goes out from the logo, wherever that has its place.
+    var logo by remember { mutableStateOf(Offset.Zero) }
     val typed: @Composable () -> Unit = {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(60.dp).clip(TileShape).background(colors.ink), contentAlignment = Alignment.Center) {
-                Icon(AppIcons.Lock, contentDescription = null, tint = colors.onInk, modifier = Modifier.size(30.dp))
+            AppLogo(
+                72.dp,
+                Modifier.onPlaced { logo = it.positionInRoot() + it.size.toSize().center }.logoLands(),
+                behind = { band -> start?.behind(band) ?: 0f },
+            )
+            Column(Modifier.comesAroundLogo(away = 0.88f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(18.dp))
+                Text("Enter your PIN", style = MaterialTheme.typography.headlineMedium)
+                Spacer(Modifier.height(18.dp))
+                PinDots(state.pin.length, wrong = state.wrong)
+                Spacer(Modifier.height(10.dp))
+                Text(state.error ?: " ", color = AppTheme.colors.bad, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
             }
-            Spacer(Modifier.height(16.dp))
-            Text("Enter your PIN", style = MaterialTheme.typography.headlineMedium)
-            Spacer(Modifier.height(18.dp))
-            PinDots(state.pin.length, wrong = state.wrong)
-            Spacer(Modifier.height(10.dp))
-            Text(state.error ?: " ", color = colors.bad, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
         }
     }
     val keys: @Composable (Dp) -> Unit = { height ->
-        Column(Modifier.widthIn(max = 360.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(max = 360.dp).comesAroundLogo(), horizontalAlignment = Alignment.CenterHorizontally) {
             PinPad(onDigit, onDelete, enabled = state.pausedSeconds == 0, keyHeight = height, onFingerprint = onFingerprint)
             Spacer(Modifier.height(14.dp))
             MainButton("Unlock", onSubmit, enabled = state.pin.length >= 4 && !state.checking)
         }
     }
-    val top = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
-    BoxWithConstraints(
-        Modifier.fillMaxSize()
-            .diamondsBehind(colors.print, below = { (top + 84.dp).toPx() }, gone = { (top + 320.dp).toPx() })
-            .safeDrawingPadding()
-            .padding(horizontal = 24.dp),
-    ) {
+    Spacer(Modifier.fillMaxSize().comesOutOfLogo({ logo }).diamondsAround({ logo }, AppTheme.colors.print))
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
         val room = maxHeight
         if (maxWidth > room && room < ON_ITS_SIDE) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    typed()
-                    ByAi(Modifier.padding(top = 18.dp))
-                }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { typed() }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { keys(((room - 106.dp) / 4).coerceIn(44.dp, 64.dp)) }
             }
         } else {
             // What isn't keys needs this much; whatever is left goes to the keys, up to where they are large enough.
-            val rest = 356.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val rest = 340.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
             val high = ((room - rest) / 4).coerceIn(44.dp, 66.dp)
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.weight(1f).heightIn(min = 8.dp, max = 72.dp))
                 typed()
                 Spacer(Modifier.weight(1.4f))
                 keys(high)
-                ByAi(Modifier.padding(vertical = 16.dp))
+                Spacer(Modifier.height(20.dp))
             }
         }
     }

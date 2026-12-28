@@ -384,7 +384,7 @@ private fun SalaryPart(state: PlanUiState, onSalary: (String) -> Unit) {
         val edge = Modifier.padding(horizontal = PageEdge)
         if (found != null) {
             Small(
-                "Your I&M alerts show about ${moneyText(found.monthlyMinor, "RWF")} a month" +
+                "Your alerts show about ${moneyText(found.monthlyMinor, "RWF")} a month" +
                     (found.payer?.let { " from ${Names.display(it)}" } ?: "") +
                     ", last on ${Format.dayMonth(found.lastDate)}.",
                 edge,
@@ -393,7 +393,7 @@ private fun SalaryPart(state: PlanUiState, onSalary: (String) -> Unit) {
                 SmallButton("Use ${moneyText(found.monthlyMinor, "RWF")}", onClick = { onSalary(found.monthlyMinor.toString()) }, Modifier.padding(horizontal = ScreenPadding).padding(top = 6.dp))
             }
         } else {
-            Small("No salary found in your I&M alerts yet, so type it in. When it is paid into I&M, the app picks it up from the alert.", edge)
+            Small("No salary found in your alerts yet, so type it in. Once one arrives and is filed under Salary, the app picks it up.", edge)
         }
     }
 }

@@ -29,18 +29,22 @@ import androidx.lifecycle.viewModelScope
 import app.myfinance.data.settings.Appearance
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.lock.AppLock
+import app.myfinance.ui.components.StartLogoLeaves
+import app.myfinance.ui.components.StartScreen
 import app.myfinance.ui.lock.LockScreen
+import app.myfinance.ui.motion.LocalAppStart
 import app.myfinance.ui.motion.LocalOnScreen
 import app.myfinance.ui.motion.Motion
+import app.myfinance.ui.motion.comesAroundLogo
 import app.myfinance.ui.onboarding.OnboardingScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import javax.inject.Inject
 
 enum class RootState { LOADING, ONBOARDING, LOCKED, UNLOCKED }
 
@@ -64,7 +68,12 @@ class RootViewModel @Inject constructor(settings: SettingsRepository, appLock: A
 fun AppRoot(viewModel: RootViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        if (state == RootState.LOADING) return@Surface
+        if (state == RootState.LOADING) {
+            StartScreen()
+            return@Surface
+        }
+        val start = LocalAppStart.current
+        LaunchedEffect(start) { start?.run() }
         AnimatedContent(
             targetState = state != RootState.ONBOARDING,
             transitionSpec = { fadeIn(Motion.settle()) + scaleIn(Motion.settle(), initialScale = 0.94f) togetherWith fadeOut() + scaleOut(targetScale = 1.04f) },
@@ -72,6 +81,8 @@ fun AppRoot(viewModel: RootViewModel = hiltViewModel()) {
         ) { setUp ->
             if (setUp) Lockable(locked = state == RootState.LOCKED) { MainNavigation() } else OnboardingScreen()
         }
+        // The app was left less than a minute ago, so it opens where the lock would otherwise be.
+        if (state == RootState.UNLOCKED) StartLogoLeaves()
     }
 }
 
@@ -93,7 +104,7 @@ private fun Lockable(locked: Boolean, app: @Composable () -> Unit) {
                 .drawWithContent { if (!currentlyLocked) drawContent() }
                 .then(if (locked) Modifier.clearAndSetSemantics {} else Modifier),
         ) {
-            CompositionLocalProvider(LocalOnScreen provides open, content = app)
+            CompositionLocalProvider(LocalOnScreen provides open) { Box(Modifier.comesAroundLogo()) { app() } }
         }
         if (covered) {
             // An opaque surface that takes every touch. It is solid from its first frame and only fades on the way out.

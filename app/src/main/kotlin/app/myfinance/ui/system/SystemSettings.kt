@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.biometric.BiometricManager
@@ -31,6 +32,17 @@ object SystemSettings {
         if (detail == null || !start(context, detail)) start(context, Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
     }
 
+    /** Whether Android may hold notification access back at first. Since Android 13 it does for apps that didn't come from a store. */
+    fun accessMayBeRestricted(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        val from = try {
+            context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+        } catch (e: PackageManager.NameNotFoundException) {
+            null
+        }
+        return from != PLAY_STORE
+    }
+
     /** App info, where "Allow restricted settings" lives on Android 13 and later. */
     fun openAppInfo(context: Context) {
         start(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
@@ -42,6 +54,8 @@ object SystemSettings {
 
     fun biometricAvailable(context: Context): Boolean =
         BiometricManager.from(context).canAuthenticate(BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
+
+    private const val PLAY_STORE = "com.android.vending"
 
     private fun start(context: Context, intent: Intent): Boolean = try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

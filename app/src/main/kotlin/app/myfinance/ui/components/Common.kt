@@ -496,7 +496,16 @@ fun NoticeCard(title: String, text: String, modifier: Modifier = Modifier, icon:
 
 /** A friendly line for an empty list. */
 @Composable
-fun EmptyState(icon: ImageVector, title: String, text: String, modifier: Modifier = Modifier, hue: Hue = Hue.YELLOW, iconSize: Dp = 84.dp) {
+fun EmptyState(
+    icon: ImageVector,
+    title: String,
+    text: String,
+    modifier: Modifier = Modifier,
+    hue: Hue = Hue.YELLOW,
+    iconSize: Dp = 84.dp,
+    action: String? = null,
+    onAction: () -> Unit = {},
+) {
     Column(modifier.fillMaxWidth().arrives().padding(horizontal = 32.dp, vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         HueAvatar(icon, hue, size = iconSize)
         Spacer(Modifier.height(18.dp))
@@ -508,6 +517,7 @@ fun EmptyState(icon: ImageVector, title: String, text: String, modifier: Modifie
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        if (action != null) SmallButton(action, onAction, Modifier.padding(top = 18.dp))
     }
 }
 

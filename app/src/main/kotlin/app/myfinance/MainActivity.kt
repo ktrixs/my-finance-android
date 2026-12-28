@@ -2,6 +2,7 @@ package app.myfinance
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -10,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -20,18 +22,20 @@ import app.myfinance.ui.AppRoot
 import app.myfinance.ui.OpenRequests
 import app.myfinance.ui.RootState
 import app.myfinance.ui.RootViewModel
+import app.myfinance.ui.motion.AppStart
 import app.myfinance.ui.motion.ColourChange
+import app.myfinance.ui.motion.LocalAppStart
 import app.myfinance.ui.system.paintAround
 import app.myfinance.ui.system.tellAndroid
 import app.myfinance.ui.theme.MyFinanceTheme
 import app.myfinance.ui.theme.isDark
 import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /**
  * A FragmentActivity because the fingerprint prompt needs one. The manifest has it stay when the phone goes dark or
@@ -43,6 +47,10 @@ class MainActivity : FragmentActivity() {
 
     private val root: RootViewModel by viewModels()
     private val requests: OpenRequests by viewModels()
+    private val start: AppStart by viewModels()
+
+    /** Paints what is around the app in its present colours, once they are known. */
+    private var paint: () -> Unit = {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -51,15 +59,19 @@ class MainActivity : FragmentActivity() {
         // The database is opened and read while the first screen is being put together, not after it.
         lifecycleScope.launch(Dispatchers.Default) { analytics.get().ledger.first { it != null } }
         lifecycleScope.launch(Dispatchers.Default) { root.appearance.filterNotNull().collect { it.tellAndroid(this@MainActivity) } }
-        holdOpeningScreen()
+        holdStartScreen()
+        takeOverStartScreen()
         setContent {
-            // Nothing shows before this is known, or the app would open in one of the two and change to the other.
+            // Until this is known the logo shows that is behind the app, or it would open in one of the two and change to the other.
             val appearance = root.appearance.collectAsStateWithLifecycle().value ?: return@setContent
             ColourChange(appearance.isDark()) { dark ->
                 MyFinanceTheme(dark) {
                     val background = MaterialTheme.colorScheme.background
-                    LaunchedEffect(dark) { paintAround(dark, background) }
-                    AppRoot(root)
+                    LaunchedEffect(dark) {
+                        paint = { paintAround(dark, background) }
+                        paint()
+                    }
+                    CompositionLocalProvider(LocalAppStart provides start) { AppRoot(root) }
                 }
             }
         }
@@ -70,8 +82,8 @@ class MainActivity : FragmentActivity() {
         requests.ask(opensFrom(intent))
     }
 
-    /** Leaves Android's opening screen up for the moment it takes to know whether to show setup, the lock or Home. */
-    private fun holdOpeningScreen() {
+    /** Leaves Android's start screen up for the moment it takes to know whether to show setup, the lock or Home. */
+    private fun holdStartScreen() {
         val content = findViewById<View>(android.R.id.content)
         val until = SystemClock.uptimeMillis() + HOLD_AT_MOST_MS
         content.viewTreeObserver.addOnPreDrawListener(
@@ -83,6 +95,20 @@ class MainActivity : FragmentActivity() {
                 }
             },
         )
+    }
+
+    /**
+     * By itself Android 12 and later let their start screen fade once the app has drawn something, logo and all. Here the
+     * app's own logo is under it by then, and goes on from there ([AppStart]).
+     */
+    private fun takeOverStartScreen() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        splashScreen.setOnExitAnimationListener { screen ->
+            screen.remove()
+            // It takes the colours of the clock and the buttons with it that were there before the app's own.
+            paint()
+            start.seen()
+        }
     }
 
     companion object {

@@ -66,7 +66,7 @@ data class WidgetContent(
                     else -> money(safe.perDayMinor)
                 },
                 safeNote = when {
-                    safe == null -> "Needs a MoMo or I&M balance"
+                    safe == null -> "Needs a ${home.spendsFrom.joinToString(" or ")} balance"
                     safe.shortMinor > 0 -> "by $until"
                     else -> "a day to $until"
                 },

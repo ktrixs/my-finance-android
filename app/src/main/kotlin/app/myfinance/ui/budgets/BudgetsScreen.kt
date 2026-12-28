@@ -1,7 +1,6 @@
 package app.myfinance.ui.budgets
 
 import android.Manifest
-import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,9 +50,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.viewModelScope
 import app.myfinance.budget.BudgetWatcher
 import app.myfinance.data.AnalyticsRepository
@@ -63,6 +62,7 @@ import app.myfinance.insights.BudgetStatus
 import app.myfinance.insights.Category
 import app.myfinance.insights.Hue
 import app.myfinance.insights.SalaryPlanner
+import app.myfinance.reminders.Reminders
 import app.myfinance.ui.Format
 import app.myfinance.ui.LocalBarRoom
 import app.myfinance.ui.Tab
@@ -159,19 +159,27 @@ class BudgetsViewModel @Inject constructor(
 fun BudgetsScreen(onOpenPlan: () -> Unit = {}, viewModel: BudgetsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectWhenSeen { it.loading }
     val context = LocalContext.current
+    var canNotify by remember { mutableStateOf(Reminders.canNotify(context)) }
+    LifecycleResumeEffect(context) {
+        canNotify = Reminders.canNotify(context)
+        onPauseOrDispose {}
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        canNotify = granted
         viewModel.setAlerts(granted)
     }
+    // Only Android 13 and later ask; before that the app may always notify.
+    val askToNotify = { if (Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS) }
     BudgetsContent(
-        state = state,
+        state = state.copy(alertsOn = state.alertsOn && canNotify),
         onOpenPlan = onOpenPlan,
-        onSetBudget = viewModel::setBudget,
-        onRemoveBudget = viewModel::removeBudget,
-        onAlerts = { on ->
-            val needsPermission = on && Build.VERSION.SDK_INT >= 33 &&
-                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            if (needsPermission) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else viewModel.setAlerts(on)
+        onSetBudget = { category, limit ->
+            viewModel.setBudget(category, limit)
+            // The alerts are on from the start, but Android wants to be asked: with the first budget it is clear what for.
+            if (state.alertsOn && !canNotify) askToNotify()
         },
+        onRemoveBudget = viewModel::removeBudget,
+        onAlerts = { on -> if (on && !canNotify) askToNotify() else viewModel.setAlerts(on) },
     )
 }
 

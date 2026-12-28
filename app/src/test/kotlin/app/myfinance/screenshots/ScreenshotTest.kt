@@ -53,6 +53,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.BinanceState
 import app.myfinance.data.BinanceStateBuilder
 import app.myfinance.data.CardEmailsState
@@ -81,6 +82,7 @@ import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.Sim
 import app.myfinance.pay.SimCard
+import app.myfinance.sms.StandInSms
 import app.myfinance.ui.Format
 import app.myfinance.ui.Shell
 import app.myfinance.ui.Tab
@@ -132,7 +134,9 @@ import app.myfinance.ui.loans.LoansUiState
 import app.myfinance.ui.lock.LockContent
 import app.myfinance.ui.lock.LockUiState
 import app.myfinance.ui.motion.LastTouched
-import app.myfinance.ui.onboarding.WelcomeStep
+import app.myfinance.ui.onboarding.OnboardingContent
+import app.myfinance.ui.onboarding.OnboardingUiState
+import app.myfinance.ui.onboarding.Step
 import app.myfinance.ui.pay.PayContent
 import app.myfinance.ui.pay.PayData
 import app.myfinance.ui.pay.PayForm
@@ -430,6 +434,47 @@ class ScreenshotTest {
     fun activityBinance() = shoot("03-activity-binance-dark", dark = true) {
         ActivityContent(ActivityStateBuilder.build(data.cardLedger(), data.wallets, "", WalletFilter.BINANCE, FlowFilter.ALL, data.today), query = "")
     }
+
+    // What someone new meets once the app is set up with nothing but MoMo, until its first message comes in.
+
+    private val newWallets = data.wallets.filter { it.type == Wallet.MOMO || it.type == Wallet.MOMO_ADVANCE }
+    private val newLedger = AnalyticsRepository.build(emptyList(), newWallets, emptyList(), today = data.today)
+    private val newSummaries = newWallets.map { WalletSummary(it, balanceMinor = null, balanceAt = null, null, null, null) }
+
+    private val newState get() = HomeStateBuilder.build(newSummaries, newLedger, emptyList(), 0, data.today, zone = data.offset, bank = BankLink.NONE)
+
+    @Composable
+    private fun NewHome(alertsOff: Boolean) = HomeContent(newState, momoAlertsOff = alertsOff, actions = HomeActions())
+
+    @Test @Config(qualifiers = YOURS)
+    fun newHome() = shoot("25-new-1-home") { NewHome(alertsOff = false) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun newHomeAlertsOff() = shoot("25-new-1-home-alerts-off-dark", dark = true) { NewHome(alertsOff = true) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun newActivity() = shoot("25-new-2-activity") {
+        ActivityContent(ActivityStateBuilder.build(newLedger, newWallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today), query = "")
+    }
+
+    @Test @Config(qualifiers = YOURS)
+    fun newPay() = shoot("25-new-3-pay") {
+        PayTabContent(PayTab.build(PayData(newSummaries, newLedger), data.payAt), today = data.today, zone = data.offset)
+    }
+
+    @Test @Config(qualifiers = YOURS)
+    fun newInsights() = shoot("25-new-4-insights") {
+        InsightsContent(InsightsStateBuilder.build(newLedger, emptyList(), december, "RWF", data.today))
+    }
+
+    @Test @Config(qualifiers = YOURS)
+    fun newBudgets() = shoot("25-new-5-budgets") { BudgetsContent(BudgetsStateBuilder.build(newLedger, emptyList(), true, data.today)) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun newMomo() = shoot("25-new-6-momo") { AccountContent(newState, Wallet.MOMO) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun newPlan() = shoot("25-new-7-plan") { PlanContent(PlanStateBuilder.build(PlanBasis.from(newLedger, data.today), "", 20, hasBudgets = false)) }
 
     private fun budgetsState() = BudgetsStateBuilder.build(data.ledger, data.budgets, true, data.today)
 
@@ -1270,11 +1315,43 @@ class ScreenshotTest {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) { LockContent(typing, onFingerprint = {}) }
     }
 
-    @Test @Config(qualifiers = YOURS)
-    fun welcome() = still("24-welcome") { Column { WelcomeStep() } }
+    /** A page of the setup, in the build for Google Play or, with [readsSms], in the other one. */
+    private fun setup(name: String, step: Step, dark: Boolean = false, readsSms: Boolean = false, textSize: Float = 1f, state: OnboardingUiState = OnboardingUiState()) =
+        still(name, dark) {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) {
+                OnboardingContent(state.copy(step = step), StandInSms(readsSms))
+            }
+        }
 
     @Test @Config(qualifiers = YOURS)
-    fun welcomeDark() = still("24-welcome-dark", dark = true) { Column { WelcomeStep() } }
+    fun setupWelcome() = setup("24-setup-1-welcome", Step.WELCOME)
+
+    @Test @Config(qualifiers = YOURS)
+    fun setupWelcomeDark() = setup("24-setup-1-welcome-dark", Step.WELCOME, dark = true)
+
+    @Test @Config(qualifiers = "w360dp-h592dp-xhdpi")
+    fun setupWelcomeSmall() = setup("24-setup-1-welcome-small", Step.WELCOME)
+
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi")
+    fun setupWelcomeLargestText() = setup("24-setup-1-welcome-text-2.0", Step.WELCOME, textSize = 2f)
+
+    @Test @Config(qualifiers = YOURS)
+    fun setupName() = setup("24-setup-2-name", Step.NAME)
+
+    @Test @Config(qualifiers = YOURS)
+    fun setupAccounts() = setup("24-setup-3-accounts", Step.WALLETS)
+
+    @Test @Config(qualifiers = YOURS)
+    fun setupMomo() = setup("24-setup-4-momo", Step.MOMO)
+
+    @Test @Config(qualifiers = YOURS)
+    fun setupMomoSms() = setup("24-setup-4-momo-sms-dark", Step.MOMO, dark = true, readsSms = true)
+
+    @Test @Config(qualifiers = YOURS)
+    fun setupGmail() = setup("24-setup-5-gmail", Step.GMAIL, state = OnboardingUiState(imBank = true))
+
+    @Test @Config(qualifiers = YOURS)
+    fun setupPin() = setup("24-setup-6-pin", Step.PIN)
 
     /** The top of Settings, with [chosen] as the app's colours and the text size set on the phone. */
     @Composable

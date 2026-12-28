@@ -33,6 +33,7 @@ import app.myfinance.ui.components.ChoicePill
 import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.ScreenPadding
+import app.myfinance.ui.components.ThousandsSeparators
 import app.myfinance.ui.theme.AppTheme
 
 /** A sheet to set or change a monthly limit, starting from a suggestion when there is no limit yet. */
@@ -70,10 +71,11 @@ fun BudgetEditorSheet(
             Spacer(Modifier.height(20.dp))
             AppTextField(
                 value = text,
-                onValueChange = { new -> text = new.filter { it.isDigit() || it == '.' || it == ',' }.take(12) },
+                onValueChange = { text = it.filter(Char::isDigit).take(12) },
                 label = { Text("Limit per month") },
                 suffix = { Text("RWF") },
                 singleLine = true,
+                visualTransformation = ThousandsSeparators,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
             )

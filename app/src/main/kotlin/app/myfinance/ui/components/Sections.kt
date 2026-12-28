@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,6 +47,30 @@ import app.myfinance.ui.theme.AppTheme
 @Composable
 fun PageWords(title: String, modifier: Modifier = Modifier, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) = PagePart(title, modifier, subtitle) {
     Column(Modifier.padding(horizontal = PageEdge), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+}
+
+/** What a page asks, and why. */
+@Composable
+fun PageAsks(title: String, words: String) {
+    Column(Modifier.padding(horizontal = PageEdge).padding(bottom = 16.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineLarge)
+        Spacer(Modifier.height(6.dp))
+        Text(words, style = MaterialTheme.typography.bodyLarge, color = AppTheme.colors.muted)
+    }
+}
+
+/** Why the app asks for something, with what to answer by under it: a page [alone] in the setup, part of one in Settings. */
+@Composable
+private fun AskingPart(title: String, words: String, alone: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    if (alone) {
+        PageAsks(title, words)
+        Column(Modifier.padding(horizontal = PageEdge), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    } else {
+        PageWords(title) {
+            Text(words, style = MaterialTheme.typography.bodyMedium)
+            content()
+        }
+    }
 }
 
 /** Whether something works, and what there is to say about it. */
@@ -91,10 +116,11 @@ fun rememberMomoAccess(sms: SmsFeature): MomoAccess {
 
 /**
  * How MoMo's SMS reach the app. Where the build may read SMS, that is enough by itself; reading notifications is
- * then only offered as the other way, until SMS reading is allowed. Re-checked whenever you come back.
+ * then only offered as the other way, until SMS reading is allowed. Re-checked whenever you come back. While the app is
+ * set up this is a page [alone], and nobody has done anything yet: what is still off there isn't shown as a fault.
  */
 @Composable
-fun MomoSections(sms: SmsFeature, importStatus: SmsImportStatus, onImport: () -> Unit) {
+fun MomoSections(sms: SmsFeature, importStatus: SmsImportStatus, onImport: () -> Unit, alone: Boolean = false) {
     val access = rememberMomoAccess(sms)
     if (sms.available) {
         // Android's question covers the app, so its answer is seen on coming back.
@@ -104,25 +130,26 @@ fun MomoSections(sms: SmsFeature, importStatus: SmsImportStatus, onImport: () ->
             onRequestPermission = { launcher.launch(sms.permissions.toTypedArray()) },
             importStatus = importStatus,
             onImport = onImport,
+            alone = alone,
         )
     }
-    if (!access.sms || access.notifications) MomoAccessSection(access.notifications, otherWay = sms.available)
+    if (!access.sms || access.notifications) MomoAccessSection(access.notifications, otherWay = sms.available, alone = alone && !sms.available)
 }
 
 /** Notification access, which lets the app read MoMo's SMS as they arrive. */
 @Composable
-private fun MomoAccessSection(granted: Boolean, otherWay: Boolean) {
+private fun MomoAccessSection(granted: Boolean, otherWay: Boolean, alone: Boolean) {
     val context = LocalContext.current
-    PageWords(if (otherWay) "MoMo from notifications" else "MoMo alerts") {
-        Text(
-            (if (otherWay) "Without SMS reading, My Finance can read" else "My Finance reads") +
-                " MoMo's SMS from your messages app's notifications. It looks only at messages " +
-                "from M-Money and MoKash; chats with people are skipped without being read or saved.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        if (granted || !otherWay) StatusLine(granted, if (granted) "Notification access is on" else "Notification access is off")
-        if (!granted) {
-            SmallButton("Turn on notification access", { SystemSettings.openNotificationAccess(context) }, strong = !otherWay)
+    AskingPart(
+        if (otherWay) "MoMo from notifications" else "MoMo alerts",
+        (if (otherWay) "Without SMS reading, My Finance can read" else "My Finance reads") +
+            " MoMo's SMS from your messages app's notifications. It looks only at messages " +
+            "from M-Money and MoKash; chats with people are skipped without being read or saved.",
+        alone,
+    ) {
+        if (granted || !otherWay && !alone) StatusLine(granted, if (granted) "Notification access is on" else "Notification access is off")
+        if (!granted) SmallButton("Turn on notification access", { SystemSettings.openNotificationAccess(context) }, strong = !otherWay)
+        if (!granted && SystemSettings.accessMayBeRestricted(context)) {
             Text(
                 "If Android says this setting is restricted: open App info, tap the three dots at the top right, " +
                     "choose Allow restricted settings, then come back and try again. Android asks this for apps " +
@@ -160,14 +187,15 @@ private fun SmsSection(
     onRequestPermission: () -> Unit,
     importStatus: SmsImportStatus,
     onImport: () -> Unit,
+    alone: Boolean,
 ) {
-    PageWords("MoMo SMS") {
-        Text(
-            "My Finance reads MoMo's SMS as they arrive, and can read the ones already in your inbox. " +
-                "It looks only at messages from M-Money and MoKash; chats with people are skipped without being read or saved.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        StatusLine(permissionGranted, if (permissionGranted) "SMS reading is allowed" else "SMS reading is not allowed yet")
+    AskingPart(
+        "MoMo SMS",
+        "My Finance reads MoMo's SMS as they arrive, and can read the ones already in your inbox. " +
+            "It looks only at messages from M-Money and MoKash; chats with people are skipped without being read or saved.",
+        alone,
+    ) {
+        if (permissionGranted || !alone) StatusLine(permissionGranted, if (permissionGranted) "SMS reading is allowed" else "SMS reading is not allowed yet")
         if (!permissionGranted) {
             SmallButton("Allow SMS reading", onRequestPermission, strong = true)
         } else {
@@ -206,6 +234,7 @@ fun GmailSetupSection(
     status: GmailStatus,
     onConnect: (appPassword: String) -> Unit,
     title: String = "I&M alerts from Gmail",
+    alone: Boolean = false,
     extra: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -213,13 +242,13 @@ fun GmailSetupSection(
     val password = rememberTextFieldState()
     // Once Gmail accepts it, the password is kept encrypted by the app and cleared from the screen.
     LaunchedEffect(status) { if (status is GmailStatus.Connected) password.clearText() }
-    PageWords(title) {
-        Text(
-            "I&M emails an alert for every transaction. My Finance signs in to that Gmail with an app password, " +
-                "a separate 16-letter password you can delete at any time, and downloads only emails from " +
-                "imbank.co.rw, and Binance's about card payments if you turn that on. Nothing is sent anywhere else.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
+    AskingPart(
+        title,
+        "I&M emails an alert for every transaction. My Finance signs in to that Gmail with an app password, " +
+            "a separate 16-letter password you can delete at any time, and downloads only emails from " +
+            "imbank.co.rw, and Binance's about card payments if you turn that on. Nothing is sent anywhere else.",
+        alone,
+    ) {
         Text(
             "1. 2-Step Verification must be on for the account.\n" +
                 "2. Create an app password named My Finance.\n" +
