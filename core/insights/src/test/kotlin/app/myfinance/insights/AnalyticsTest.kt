@@ -6,12 +6,12 @@ import app.myfinance.parser.Direction
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
+import java.time.LocalDate
+import java.time.YearMonth
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import java.time.LocalDate
-import java.time.YearMonth
 
 class AnalyticsTest {
     private val dec = YearMonth.of(2026, 12)
@@ -69,6 +69,33 @@ class AnalyticsTest {
         assertEquals(20_000L, summary.dailySpent[1] + summary.dailySpent[4])
         assertEquals(31, summary.dailySpent.size)
         assertEquals(10_000L, summary.categories.first { it.category == Categories.GROCERIES }.previousMinor)
+    }
+
+    @Test
+    fun `what each category costs more or less adds up to the difference`() {
+        val changes = summary.changes
+        assertEquals(summary.spentMinor - summary.previousSpentSameDayMinor, changes.sumOf { it.minor })
+        assertEquals(68_772L, changes.sumOf { it.minor })
+        assertEquals(
+            listOf(Categories.CASH to 30_000L, Categories.CARD_PAYMENTS to 17_000L, Categories.GROCERIES to 10_000L),
+            changes.take(3).map { it.category to it.minor },
+        )
+        val groceries = changes.single { it.category == Categories.GROCERIES }
+        assertEquals(20_000L to 10_000L, groceries.nowMinor to groceries.beforeMinor)
+        // What went to the cafe on 20 November is after the day the months are compared by.
+        assertFalse(changes.any { it.category == Categories.EATING_OUT })
+    }
+
+    @Test
+    fun `a month that is over is held against all of the one before, and what stayed the same is no reason`() {
+        val all = categorize(
+            txn(LocalDate.of(2026, 10, 30), 9_000, counterparty = "KIGALI FRESH MARKET LTD"),
+            txn(LocalDate.of(2026, 10, 31), 6_000, counterparty = "CAFE NEZA"),
+            txn(n(4), 9_000, counterparty = "KIGALI FRESH MARKET LTD"),
+            txn(n(5), 2_500, Template.MOMO_CASH_OUT, "JOHN DOE", fee = 250),
+        )
+        val changes = Analytics.month(all, YearMonth.of(2026, 11), "RWF", today).changes
+        assertEquals(listOf(Categories.EATING_OUT to -6_000L, Categories.CASH to 2_500L, Categories.FEES to 250L), changes.map { it.category to it.minor })
     }
 
     @Test

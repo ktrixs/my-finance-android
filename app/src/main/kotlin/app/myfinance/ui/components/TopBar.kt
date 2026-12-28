@@ -46,15 +46,15 @@ import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.OnSky
 
 /**
- * What tells the bar over a [list] that something is scrolled under it. The bar only hears of scrolling by hand, so a
- * list that goes back to its top by itself, as when its tab is tapped again, says so here.
+ * What tells the bar over a [list] how far that is scrolled under it. The bar only hears of scrolling by hand, so a list
+ * that moves by itself, as when its tab is tapped again or when something on it unfolds, says so here.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun rememberBarOver(list: LazyListState): TopAppBarScrollBehavior {
     val bar = TopAppBarDefaults.pinnedScrollBehavior()
     LaunchedEffect(list, bar.state) {
-        snapshotFlow { list.canScrollBackward }.collect { scrolled -> if (!scrolled) bar.state.contentOffset = 0f }
+        snapshotFlow { if (list.firstVisibleItemIndex > 0) FAR else list.firstVisibleItemScrollOffset }.collect { bar.state.contentOffset = -it.toFloat() }
     }
     return bar
 }
@@ -209,6 +209,9 @@ private val BAR_EDGE = 12.dp
 
 /** How far Material sets a bar's title from its side. */
 private val TITLE_INSET = 16.dp
+
+/** Further than any bar is high, for a list whose first item is out of sight. */
+private const val FAR = 100_000
 
 /** How large a tab's name still is once the page is scrolled. */
 private const val SCROLLED_TITLE = 0.68f

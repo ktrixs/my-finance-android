@@ -1,11 +1,11 @@
 package app.myfinance.ui.insights
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -16,13 +16,15 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -30,37 +32,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.IndependenceRepository
-import app.myfinance.insights.Categories
-import app.myfinance.insights.CategoryTotal
-import app.myfinance.insights.Hue
-import app.myfinance.insights.InsightKind
 import app.myfinance.insights.MonthSummary
 import app.myfinance.ui.Format
 import app.myfinance.ui.LocalBarRoom
 import app.myfinance.ui.Tab
-import app.myfinance.ui.components.AmountLine
-import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.ArrivingList
-import app.myfinance.ui.components.CategoryMap
-import app.myfinance.ui.components.CategoryRankRow
 import app.myfinance.ui.components.ChangeLine
-import app.myfinance.ui.components.DailyBars
-import app.myfinance.ui.components.FlowsCard
-import app.myfinance.ui.components.FromBinanceNote
-import app.myfinance.ui.components.HueAvatar
-import app.myfinance.ui.components.InsightRow
 import app.myfinance.ui.components.Key
 import app.myfinance.ui.components.LegendRow
 import app.myfinance.ui.components.MONTH
 import app.myfinance.ui.components.MonthArrows
 import app.myfinance.ui.components.MonthTitle
-import app.myfinance.ui.components.NextSentence
 import app.myfinance.ui.components.PageEdge
-import app.myfinance.ui.components.PagePart
-import app.myfinance.ui.components.PlaceRow
-import app.myfinance.ui.components.RecurringRow
+import app.myfinance.ui.components.PartTitle
 import app.myfinance.ui.components.RollingAmount
-import app.myfinance.ui.components.RowLine
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SlidingChoice
 import app.myfinance.ui.components.TabTopBar
@@ -68,10 +53,10 @@ import app.myfinance.ui.components.getsSmaller
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.components.rememberLabels
-import app.myfinance.ui.components.roughMoneyText
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.land.LandPart
 import app.myfinance.ui.land.OpenLand
+import app.myfinance.ui.motion.Sinks
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.rememberTabListState
@@ -82,7 +67,6 @@ import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 import javax.inject.Inject
-import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -91,7 +75,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 @HiltViewModel
 class InsightsViewModel @Inject constructor(
@@ -151,19 +134,21 @@ fun InsightsScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsActions()) {
+fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsActions(), unfolded: List<Folded> = emptyList()) {
     val list = rememberTabListState(Tab.INSIGHTS)
     val scroll = rememberBarOver(list)
-    val colors = AppTheme.colors
-    val scope = rememberCoroutineScope()
+    // They stay open with another month: whoever looks at the fees goes on to those of the month before.
+    val open = rememberSaveable { mutableStateOf(unfolded) }
+    val page = remember(state, actions, list) { state.summary?.let { MonthPage(state, it, actions, list, open) } }
+    var picking by rememberSaveable { mutableStateOf(false) }
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             TabTopBar(scroll, list, actions = { MonthArrows(state.month, state.currentMonth, actions.onMonth) }) {
-                MonthTitle(state.month, state.currentMonth, Modifier.getsSmaller(scroll))
+                MonthButton(state, Modifier.getsSmaller(scroll), onClick = { picking = true })
             }
         },
-        containerColor = colors.page,
+        containerColor = AppTheme.colors.page,
     ) { padding ->
         ArrivingList(
             ready = !state.loading,
@@ -177,131 +162,46 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
                 val above = padding.calculateTopPadding()
                 if (nothing) NothingPart(state, above, actions.onCurrency) else SpentPart(state, above, actions.onCurrency)
             }
-            if (nothing || summary == null) return@ArrivingList
-            val currency = summary.currency
-            val open = { total: CategoryTotal -> actions.onOpenCategory(total.category.key, summary.month, currency) }
-
-            item("about") { AboutSpent(state, summary, Modifier.arrives()) }
-
-            if (summary.categories.isNotEmpty()) {
-                item("map") {
-                    CategoryMap(
-                        summary.categories,
-                        currency,
-                        onOpen = open,
-                        onOthers = {
-                            scope.launch {
-                                val at = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "map" }?.index ?: return@launch
-                                list.animateScrollToItem(at + 1)
-                            }
-                        },
-                        Modifier.padding(horizontal = ScreenPadding - 2.dp).padding(top = 18.dp),
-                    )
-                }
+            if (nothing || summary == null || page == null) return@ArrivingList
+            val difference = state.difference
+            item(Folded.REASONS) {
+                // Another month has bars of its own, on a scale of its own.
+                if (difference != null) key(summary.month, summary.currency) { DifferencePart(page, difference) } else KeyToTheHills(summary)
             }
-
-            if (summary.categories.isNotEmpty()) {
-                item("categories") {
-                    PagePart("Where it went", subtitle = if (summary.categories.size == 1) "One category" else "All ${summary.categories.size} categories") {
-                        val max = summary.categories.maxOf { it.amountMinor }
-                        summary.categories.forEach { total -> CategoryRankRow(total, max, currency, onClick = { open(total) }) }
-                    }
-                }
-            }
-
-            if (state.insights.isNotEmpty()) {
-                item("stand-out") {
-                    PagePart("What stands out") {
-                        state.insights.forEach { insight ->
-                            InsightRow(insight, onClick = {
-                                val key = insight.categoryKey
-                                when {
-                                    insight.kind == InsightKind.UNSORTED -> actions.onOpenSort()
-                                    insight.kind == InsightKind.BUDGET && key == null -> actions.onOpenBudgets()
-                                    key != null -> actions.onOpenCategory(key, summary.month, currency)
-                                }
-                            })
-                        }
-                    }
-                }
-            }
-
-            if (summary.places.isNotEmpty()) {
-                item("places") {
-                    PagePart("Paid most", subtitle = "Shops, billers and people") {
-                        summary.places.take(5).forEach { place ->
-                            PlaceRow(place, currency, onClick = place.matchKey?.let { key -> { actions.onOpenPayee(key, summary.month, currency) } })
-                        }
-                    }
-                }
-            }
-
-            item("daily") {
-                PagePart("Day by day", subtitle = "Tap a day to see what it cost") {
-                    Spacer(Modifier.height(4.dp))
-                    DailyBars(summary.dailySpent, summary.daysElapsed, currency, Modifier.padding(horizontal = PageEdge))
-                }
-            }
-
-            if (state.flows.any { it.incomeMinor > 0 || it.spentMinor > 0 }) {
-                item("flow") { FlowsCard("Money in and out", state.flows, currency, inShort = "In", outShort = "Out") }
-            }
-
+            if (state.insights.isNotEmpty()) item("stand-out") { StandsOut(page) }
+            if (summary.categories.isNotEmpty()) item(Folded.CATEGORIES) { WhereItWent(page) }
+            if (summary.places.isNotEmpty()) item("places") { PaidMost(page) }
+            item(Folded.SIX_MONTHS) { InAndOut(page) }
+            item("more") { PartTitle("More about ${monthName(state.month)}", Modifier.arrives().padding(bottom = 6.dp)) }
+            lines(page)
             state.independence?.let { independence ->
                 item("independence") { IndependenceCard(independence, actions.onOpenIndependence, Modifier.padding(horizontal = ScreenPadding).padding(top = 22.dp)) }
             }
-
-            state.loans?.let { loans ->
-                item("loans") {
-                    PagePart("Loans", subtitle = "Not counted as spending or income", action = "See all", onAction = actions.onOpenLoans) {
-                        if (loans.lentMinor > 0) AmountLine("You lent", loans.lentMinor, currency)
-                        if (loans.paidYouBackMinor > 0) AmountLine("Paid back to you", loans.paidYouBackMinor, currency)
-                        if (loans.borrowedMinor > 0) AmountLine("You borrowed", loans.borrowedMinor, currency)
-                        if (loans.youPaidBackMinor > 0) AmountLine("You paid back", loans.youPaidBackMinor, currency)
-                        RowLine()
-                        if (loans.owedToYouNowMinor > 0 || loans.youOweNowMinor == 0L) {
-                            AmountLine("Owed to you now", loans.owedToYouNowMinor, currency, strong = true)
-                        }
-                        if (loans.youOweNowMinor > 0) AmountLine("You owe now", loans.youOweNowMinor, currency, strong = true)
-                    }
-                }
-            }
-
-            if (state.recurring.isNotEmpty()) {
-                item("recurring") {
-                    PagePart("Regular payments", subtitle = "About ${roughMoneyText(state.recurringMonthlyMinor, currency)} a month") {
-                        state.recurring.forEach { RecurringRow(it, state.today, currency, onClick = { actions.onOpenPayee(it.matchKey, summary.month, currency) }) }
-                    }
-                }
-            }
-
-            if (summary.fees.isNotEmpty()) {
-                item("fees") {
-                    PagePart(
-                        "Fees and charges",
-                        subtitle = "What MoMo, the bank and Binance kept",
-                        action = "See all",
-                        onAction = { actions.onOpenCategory(Categories.FEES.key, summary.month, currency) },
-                    ) {
-                        summary.fees.forEach { line -> AmountLine(line.label, line.amountMinor, currency) }
-                        RowLine()
-                        AmountLine("Total", summary.feesMinor, currency, strong = true)
-                    }
-                }
-            }
-
-            if (summary.incomeCategories.isNotEmpty()) {
-                item("income") {
-                    PagePart("Where money came from") {
-                        val max = summary.incomeCategories.maxOf { it.amountMinor }
-                        summary.incomeCategories.forEach { total ->
-                            // Betting has a page of its own, with what went in next to what came back.
-                            CategoryRankRow(total, max, currency, onClick = if (total.category == Categories.BETTING) ({ open(total) }) else null)
-                        }
-                    }
-                }
-            }
         }
+    }
+    if (picking) {
+        MonthsSheet(
+            state.months, state.month, state.currentMonth, state.currency,
+            onPick = {
+                picking = false
+                actions.onMonth(it)
+            },
+            onDismiss = { picking = false },
+        )
+    }
+}
+
+/** The month as the page's title. Where there are others, a tap on it lists them. */
+@Composable
+private fun MonthButton(state: InsightsUiState, modifier: Modifier, onClick: () -> Unit) {
+    if (state.months.size < 2) return MonthTitle(state.month, state.currentMonth, modifier)
+    val press = remember { MutableInteractionSource() }
+    Row(
+        modifier.indication(press, Sinks).clickable(press, indication = null, onClickLabel = "Choose a month", role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MonthTitle(state.month, state.currentMonth, Modifier.weight(1f, fill = false))
+        Icon(AppIcons.CaretDown, contentDescription = null, modifier = Modifier.padding(start = 8.dp, top = 3.dp).size(20.dp))
     }
 }
 
@@ -372,9 +272,10 @@ private fun NothingPart(state: InsightsUiState, above: Dp, onCurrency: (String) 
     }
 }
 
+/** The way back from a month seen in USDT, to which "Paid from Binance" leads. All that was spent is in the first currency. */
 @Composable
 private fun CurrencyChoice(state: InsightsUiState, onCurrency: (String) -> Unit) {
-    if (state.currencies.size < 2) return
+    if (state.currency == state.currencies.first()) return
     SlidingChoice(
         state.currencies,
         state.currencies.indexOf(state.currency),
@@ -383,48 +284,16 @@ private fun CurrencyChoice(state: InsightsUiState, onCurrency: (String) -> Unit)
     )
 }
 
-/** Which hill is which month's, and what else there is to say about what was spent. */
+/** Which hill is which month's, for a month that isn't held against the one before. */
 @Composable
-private fun AboutSpent(state: InsightsUiState, summary: MonthSummary, modifier: Modifier = Modifier) {
+private fun KeyToTheHills(summary: MonthSummary) {
+    if (summary.previousDailySpent.none { it > 0 }) return
     val colors = AppTheme.colors
-    Column(modifier.padding(horizontal = PageEdge).padding(top = 4.dp)) {
-        LegendRow(listOf(Key(colors.land.nearPrint, monthName(summary.month)), Key(colors.land.farPrint, monthName(summary.month.minusMonths(1)))), line = false)
-        if (summary.incomeMinor > 0) Text(leftOver(summary), Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyLarge)
-        FromBinanceNote(summary)
-        if (state.paymentsSpentMinor > 0) {
-            Text(
-                "Includes ${moneyText(state.paymentsSpentMinor, summary.currency)} of payments to make, which your budget leaves out.",
-                Modifier.padding(top = NextSentence),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.muted,
-            )
-        }
-    }
+    LegendRow(
+        listOf(Key(colors.land.nearPrint, monthName(summary.month)), Key(colors.land.farPrint, monthName(summary.month.minusMonths(1)))),
+        Modifier.arrives().padding(horizontal = PageEdge).padding(top = 4.dp),
+        line = false,
+    )
 }
 
-private fun monthName(month: YearMonth): String = month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-
-/** "865,000 RWF came in, so 223,017 RWF is left over", or by how much more went out. */
-@Composable
-private fun leftOver(summary: MonthSummary): String {
-    val cameIn = "${moneyText(summary.incomeMinor, summary.currency)} came in"
-    val net = moneyText(abs(summary.netMinor), summary.currency)
-    return if (summary.netMinor >= 0) "$cameIn, so $net is left over." else "$cameIn, $net less than went out."
-}
-
-/** The way into "Live off your savings", with its answer. */
-@Composable
-private fun IndependenceCard(independence: IndependenceUi, onOpen: () -> Unit, modifier: Modifier = Modifier) {
-    AppCard(modifier.fillMaxWidth(), onClick = onOpen, contentPadding = PaddingValues(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HueAvatar(AppIcons.PiggyBank, Hue.AQUA, size = 48.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Until you could live off your savings", style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.muted)
-                Text(independence.headline, style = MaterialTheme.typography.headlineSmall)
-                Text(independence.note, style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.muted)
-            }
-            Icon(AppIcons.CaretRight, contentDescription = "See how", tint = AppTheme.colors.muted, modifier = Modifier.size(20.dp))
-        }
-    }
-}
+internal fun monthName(month: YearMonth): String = month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)

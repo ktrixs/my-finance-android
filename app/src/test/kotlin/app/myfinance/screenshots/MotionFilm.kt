@@ -20,8 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -222,6 +225,50 @@ class MotionFilm {
     @Test
     @Config(qualifiers = PHONE)
     fun anyoneDark() = film("anyone-dark", dark = true) { findSomeone() }
+
+    /** Insights with its reasons: the small ones unfold, then a line at the end of the page does, and another month comes in. */
+    @Test
+    @Config(qualifiers = PHONE)
+    fun why() = film("why", dark = false) { findOutWhy() }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun whyDark() = film("why-dark", dark = true) { findOutWhy() }
+
+    private fun Camera.findOutWhy() {
+        tap(tab(Tab.INSIGHTS))
+        roll(1_600)
+        scene("month")
+        tap(compose.onNodeWithContentDescription("Previous month").getBoundsInRoot())
+        roll(1_200)
+        tap(compose.onNodeWithContentDescription("Next month").getBoundsInRoot())
+        roll(1_200)
+        scene("everything else")
+        repeat(2) {
+            tap(text("Everything else"))
+            roll(1_000)
+        }
+        scene("lines")
+        val fees = hasText("Fees & charges") and SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)
+        // The bar at the bottom lies over the last 140 dp of the page.
+        while (compose.onAllNodes(fees).fetchSemanticsNodes().isEmpty() || compose.onNode(fees).getBoundsInRoot().bottom.value > 760) {
+            swipe(Offset(200f, 640f), Offset(200f, 340f), 200)
+            roll(700)
+        }
+        repeat(2) {
+            tap(compose.onNode(fees).getBoundsInRoot())
+            roll(1_100)
+        }
+        scene("all")
+        while (compose.onAllNodesWithText("All 13").fetchSemanticsNodes().isEmpty() || text("All 13").top.value < 100) {
+            swipe(Offset(200f, 340f), Offset(200f, 640f), 200)
+            roll(700)
+        }
+        repeat(2) {
+            tap(text(if (it == 0) "All 13" else "Show less"))
+            roll(1_100)
+        }
+    }
 
     private fun Camera.findSomeone() {
         tap(tab(Tab.PAY))

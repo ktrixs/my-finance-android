@@ -1,5 +1,6 @@
 package app.myfinance.ui.insights
 
+import androidx.compose.runtime.Immutable
 import app.myfinance.data.IndependenceInputs
 import app.myfinance.data.Ledger
 import app.myfinance.data.Money
@@ -7,6 +8,8 @@ import app.myfinance.insights.Analytics
 import app.myfinance.insights.Budget
 import app.myfinance.insights.BudgetMath
 import app.myfinance.insights.BudgetStatus
+import app.myfinance.insights.Categorized
+import app.myfinance.insights.CategoryChange
 import app.myfinance.insights.Comparison
 import app.myfinance.insights.Insight
 import app.myfinance.insights.InsightWriter
@@ -15,9 +18,12 @@ import app.myfinance.insights.MonthFlow
 import app.myfinance.insights.MonthSummary
 import app.myfinance.insights.RecurringDetector
 import app.myfinance.insights.RecurringPayment
+import app.myfinance.insights.Rhythm
 import app.myfinance.ui.independence.IndependenceText
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 
 /** Loans in the chosen month: kept out of spending and income, so shown on their own. */
 data class LoanMonthUi(
@@ -29,6 +35,24 @@ data class LoanMonthUi(
     val youOweNowMinor: Long,
 )
 
+/** Why the month cost more or less than the one before by the same day. What is [shown] and the [rest] add up to [minor]. */
+@Immutable
+data class DifferenceUi(
+    val minor: Long,
+    /** "More than in November". */
+    val title: String,
+    /** "December so far", */
+    val now: String,
+    /** and "November by the 21st". */
+    val before: String,
+    /** The largest first. */
+    val shown: List<CategoryChange>,
+    /** Too many or too small to have a line each at first. */
+    val rest: List<CategoryChange>,
+) {
+    val restMinor: Long get() = rest.sumOf { it.minor }
+}
+
 data class InsightsUiState(
     val loading: Boolean = true,
     val today: LocalDate = LocalDate.now(),
@@ -38,10 +62,13 @@ data class InsightsUiState(
     val currency: String = "RWF",
     val summary: MonthSummary? = null,
     val comparison: Comparison? = null,
+    val difference: DifferenceUi? = null,
     val insights: List<Insight> = emptyList(),
     val overallBudget: BudgetStatus? = null,
     /** Spending this month that went to payments to make: in the total, left out of the budget. */
     val paymentsSpentMinor: Long = 0,
+    /** Every month there is anything of, the newest first. */
+    val months: List<MonthFlow> = emptyList(),
     /** Money in and out for the six months ending with the chosen one. */
     val flows: List<MonthFlow> = emptyList(),
     /** Regular payments, shown for the current month. */
@@ -56,6 +83,11 @@ data class InsightsUiState(
 data class IndependenceUi(val headline: String, val note: String)
 
 object InsightsStateBuilder {
+    /** So many categories say why at first, */
+    private const val REASONS = 5
+    /** and none that is less than this part of the largest. */
+    private const val SMALL = 50
+
     fun build(
         ledger: Ledger,
         budgets: List<Budget>,
@@ -73,6 +105,7 @@ object InsightsStateBuilder {
         val budgetSummary = ledger.budgetMonth(shownMonth, chosen, today, summary)
         val statuses = budgets.filter { it.currency == chosen }.map { BudgetMath.status(it, budgetSummary) }
         val writer = InsightWriter { Money.format(it, chosen) }
+        val comparison = writer.comparison(summary)
         val recurring = if (shownMonth == current) RecurringDetector.detect(all, today, chosen) else emptyList()
         return InsightsUiState(
             loading = false,
@@ -82,16 +115,48 @@ object InsightsStateBuilder {
             currencies = currencies,
             currency = chosen,
             summary = summary,
-            comparison = writer.comparison(summary),
+            comparison = comparison,
+            difference = if (comparison == null) null else difference(summary, today),
             insights = writer.write(summary, statuses),
             overallBudget = statuses.firstOrNull { it.budget.categoryKey == null },
             paymentsSpentMinor = (summary.spentMinor - budgetSummary.spentMinor).coerceAtLeast(0),
+            months = months(all, current, chosen),
             flows = Analytics.cashFlow(all, shownMonth, 6, chosen),
             recurring = recurring.sortedBy { it.nextDate },
             recurringMonthlyMinor = recurring.sumOf { it.monthlyMinor },
             loans = loanMonth(ledger, shownMonth, chosen),
             independence = independence?.takeIf { shownMonth == current && chosen == "RWF" }?.let(::independence),
         )
+    }
+
+    /** What makes [summary] cost more or less than the month before, by the same day for the one that isn't over. */
+    private fun difference(summary: MonthSummary, today: LocalDate): DifferenceUi? {
+        val changes = summary.changes.ifEmpty { return null }
+        val large = changes.takeWhile { abs(it.minor) * SMALL >= abs(changes.first().minor) }.take(REASONS)
+        // One line for a single other category had better have its name.
+        val shown = if (changes.size == large.size + 1) changes else large
+        val before = summary.month.minusMonths(1)
+        val minor = summary.spentMinor - summary.previousSpentSameDayMinor
+        val inPart = summary.isCurrent && today.dayOfMonth < before.lengthOfMonth()
+        return DifferenceUi(
+            minor = minor,
+            title = when {
+                minor > 0 -> "More than in"
+                minor < 0 -> "Less than in"
+                else -> "As much as in"
+            } + " ${monthName(before)}",
+            now = monthName(summary.month) + if (summary.isCurrent) " so far" else "",
+            before = monthName(before) + if (inPart) " by the ${Rhythm.ordinal(today.dayOfMonth)}" else "",
+            shown = shown,
+            rest = changes.drop(shown.size),
+        )
+    }
+
+    /** From this month back to the first with anything in it. */
+    private fun months(all: List<Categorized>, current: YearMonth, currency: String): List<MonthFlow> {
+        val first = all.filter { it.txn.currency == currency }.minOfOrNull { YearMonth.from(it.txn.date) } ?: return emptyList()
+        val count = ChronoUnit.MONTHS.between(first, current).toInt() + 1
+        return Analytics.cashFlow(all, current, count, currency).asReversed()
     }
 
     private fun independence(inputs: IndependenceInputs): IndependenceUi? {

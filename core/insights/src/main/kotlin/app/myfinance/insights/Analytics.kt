@@ -6,6 +6,7 @@ import app.myfinance.parser.Template
 import app.myfinance.parser.Wallet
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlin.math.abs
 
 data class CategoryTotal(
     val category: Category,
@@ -35,6 +36,11 @@ data class FeeLine(val label: String, val amountMinor: Long)
 
 data class MonthFlow(val month: YearMonth, val incomeMinor: Long, val spentMinor: Long) {
     val netMinor: Long get() = incomeMinor - spentMinor
+}
+
+/** What a category costs more in a month than in the one before by the same day, or less. */
+data class CategoryChange(val category: Category, val nowMinor: Long, val beforeMinor: Long) {
+    val minor: Long get() = nowMinor - beforeMinor
 }
 
 data class MonthSummary(
@@ -68,6 +74,8 @@ data class MonthSummary(
     val transactionCount: Int,
     /** Of [spentMinor], what was paid from Binance. */
     val fromBinanceMinor: Long = 0,
+    /** Why it is more or less than [previousSpentSameDayMinor]: every category's part in the difference, the largest first. */
+    val changes: List<CategoryChange> = emptyList(),
 ) {
     val netMinor: Long get() = incomeMinor - spentMinor
     val daysInMonth: Int get() = month.lengthOfMonth()
@@ -149,6 +157,7 @@ object Analytics {
         val daily = daily(current, month)
         val previousDaily = daily(previous, previousMonth)
         val sameDay = if (isCurrent) previousDaily.take(minOf(today.dayOfMonth, previousDaily.size)).sum() else previousDaily.sum()
+        val byThen = if (isCurrent) spendingByCategory(previous.filter { it.txn.date.dayOfMonth <= today.dayOfMonth }) else previousByCategory
 
         val fees = feeLines(current)
         val unsorted = current.filter { it.source == CategorySource.UNSORTED && it.txn.direction == Direction.DEBIT }
@@ -179,8 +188,15 @@ object Analytics {
             overdraftFeesMinor = overdraftFees,
             transactionCount = current.size,
             fromBinanceMinor = current.filter { it.txn.wallet == Wallet.BINANCE }.sumOf(::spent),
+            changes = changes(byCategory, byThen),
         )
     }
+
+    private fun changes(now: Map<Category, Pair<Long, Int>>, before: Map<Category, Pair<Long, Int>>): List<CategoryChange> =
+        (now.keys + before.keys)
+            .map { CategoryChange(it, now[it]?.first ?: 0, before[it]?.first ?: 0) }
+            .filter { it.minor != 0L }
+            .sortedByDescending { abs(it.minor) }
 
     /** Spending per category (fees folded into "Fees & charges") with how many transactions made it. */
     private fun spendingByCategory(list: List<Categorized>): Map<Category, Pair<Long, Int>> {
