@@ -1,24 +1,38 @@
 package app.myfinance.ui.land
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.util.lerp
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 // What the land is made of: straight lines, as in the logo and in imigongo. Each shape is made once for the size of the
 // screen and then only moved. All of them have few corners, because a phone draws many small shapes in less time than one
 // with a hundred corners: a ray is drawn twenty times over rather than all twenty at once.
+//
+// The hills can't do with few. Android fills a shape that has more than about eight corners and isn't convex on the
+// processor, and hands it to the graphics chip as a picture. It keeps that picture for as long as the shape is only moved by
+// whole dots, and no more than half of it is out of sight; otherwise it makes a new one for every frame. So hills go by whole
+// dots, none is a shape any further down than its own edge goes, and all bands on one of them are the same shape.
 
 /**
  * The edge of hills, given by its corners from left to right. The ground is under it, and what is printed on the ground
  * follows it.
  */
 internal class Ridge(private val xs: FloatArray, private val ys: FloatArray) {
-    /** How far down it goes. */
+    /** How far down it goes, and the first whole dot from there. */
     val lowest: Float get() = ys.max()
+    val foot: Float get() = ceil(lowest)
 
     /** How far down the edge is at [x]. Past its ends it goes on as level as it was there. */
     fun at(x: Float): Float {
@@ -71,6 +85,40 @@ internal class Ridge(private val xs: FloatArray, private val ys: FloatArray) {
             for (i in all.indices.reversed()) lineTo(all[i], maxOf(at(all[i]), other.at(all[i])))
             close()
         }
+    }
+}
+
+/** The ground under an [edge] down to the end of what is drawn on. */
+internal fun DrawScope.drawGround(edge: Ridge, color: Color, blendMode: BlendMode = BlendMode.SrcOver) {
+    val foot = edge.foot
+    drawPath(edge.ground(foot), color, blendMode = blendMode)
+    if (foot < size.height) drawRect(color, Offset(0f, foot), Size(size.width, size.height - foot), blendMode = blendMode)
+}
+
+/** The same [band] so many [times], each of them so far [apart] from the one before. */
+internal fun DrawScope.drawBands(band: Path, times: Int, apart: Float, ink: Color, alpha: (Int) -> Float = { 1f }) =
+    repeat(times) { translate(top = (it * apart).roundToInt().toFloat()) { drawPath(band, ink, alpha = alpha(it)) } }
+
+/** Hills that go up and down: the ground under their [edge], and bands printed on that, which are as wide as the gaps between them: [step]. */
+internal class Hills(val edge: Ridge, private val step: Float) {
+    // Where the plain ground under them begins there is some of both, so that nothing shines through between the two.
+    private val ground = edge.ground(edge.foot + LAP)
+    private val band = edge.band(step)
+
+    /** Draws them so far [aside] and [down], and [steep] as high. */
+    fun DrawScope.draw(aside: Float, down: Float, steep: Float, paper: Color, ink: Color, bands: Int, alpha: (Int) -> Float = { 1f }) {
+        fun stands(lower: Float, draws: DrawScope.() -> Unit) = withTransform({
+            translate(aside.roundToInt().toFloat(), (down + lower * steep).roundToInt().toFloat())
+            scale(1f, steep, Offset.Zero)
+        }, draws)
+        stands(0f) { drawPath(ground, paper) }
+        val foot = (down + edge.foot * steep).roundToInt().toFloat()
+        if (foot < size.height) drawRect(paper, Offset(0f, foot), Size(size.width, size.height - foot))
+        repeat(bands) { stands(2 * step * it) { drawPath(band, ink, alpha = alpha(it)) } }
+    }
+
+    private companion object {
+        const val LAP = 4f
     }
 }
 

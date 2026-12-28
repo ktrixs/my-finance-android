@@ -1,5 +1,6 @@
 package app.myfinance.ui.land
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -8,14 +9,18 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.util.lerp
 import app.myfinance.ui.theme.AppTheme
 import kotlin.math.floor
@@ -97,13 +102,16 @@ internal object Turning {
  */
 internal fun DrawScope.drawTurningHill(edge: Ridge, into: Ridge, page: Color, way: Float) {
     val paper = Turning.paper(way)
-    drawPath(edge.ground(size.height), page.copy(alpha = paper), blendMode = BlendMode.Src)
+    drawGround(edge, page.copy(alpha = paper), BlendMode.Src)
     if (paper < 1f) drawPath(edge.downTo(into), page)
 }
 
 /** The land of one tab turning into that of the next. */
 @Immutable
 internal class LandBetween(private val from: Standing, val to: Standing) {
+    /** How far down there is anything but the plain ground, all the way. */
+    val foot: Float = maxOf(from.edge.foot, to.edge.foot)
+
     fun at(way: Float): Standing = from.towards(to, Turning.turned(way))
 }
 
@@ -115,25 +123,38 @@ internal class LandBetween(private val from: Standing, val to: Standing) {
 @Composable
 internal fun LandOnTheWay(land: () -> LandBetween?, way: () -> Float, modifier: Modifier = Modifier) {
     val colors = AppTheme.colors
-    Spacer(
-        modifier.fillMaxSize()
-            .graphicsLayer {
-                alpha = if (land() == null) 0f else Turning.left(way())
-                compositingStrategy = CompositingStrategy.Offscreen
-            }
-            .drawWithCache {
-                val ray = ray(2 * hypot(size.width, size.height))
-                val point = sunPoint()
-                onDrawBehind {
-                    val turns = land() ?: return@onDrawBehind
-                    val now = turns.at(way())
-                    drawRect(colors.land.sky)
-                    drawRays(now.sun.middle, ray, colors.land.ray, turned = LEVEL)
-                    drawSun(now.sun.middle, now.sun.radius, point, colors.land)
-                    drawTurningHill(now.edge, turns.to.edge, colors.page, way())
+    Box(
+        modifier.fillMaxSize().drawBehind {
+            // Under the hills, which is most of the screen, there is only their paper. That needs no layer.
+            val foot = land()?.foot ?: return@drawBehind
+            if (foot < size.height) drawRect(colors.page, Offset(0f, foot), Size(size.width, size.height - foot), alpha = Turning.paper(way()))
+        },
+    ) {
+        Spacer(
+            Modifier
+                .layout { measurable, constraints ->
+                    val high = land()?.foot?.toInt()?.coerceIn(0, constraints.maxHeight) ?: 0
+                    val here = measurable.measure(Constraints.fixed(constraints.maxWidth, high))
+                    layout(here.width, here.height) { here.place(0, 0) }
                 }
-            },
-    )
+                .graphicsLayer {
+                    alpha = if (land() == null) 0f else Turning.left(way())
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithCache {
+                    val ray = ray(2 * hypot(size.width, size.height))
+                    val point = sunPoint()
+                    onDrawBehind {
+                        val turns = land() ?: return@onDrawBehind
+                        val now = turns.at(way())
+                        drawRect(colors.land.sky)
+                        drawRays(now.sun.middle, ray, colors.land.ray, turned = LEVEL)
+                        drawSun(now.sun.middle, now.sun.radius, point, colors.land)
+                        drawTurningHill(now.edge, turns.to.edge, colors.page, way())
+                    }
+                },
+        )
+    }
 }
 
 /** From one angle to another that looks the same as [to] because a shape repeats itself [every] so many degrees. */

@@ -290,7 +290,7 @@ internal fun DrawScope.drawTile(middle: Offset, size: Float, seconds: Float = 0f
 
 /** The three rows of hills. The closest is the page itself, for what stands on it. */
 internal class LandHills(density: Density, private val size: Size, land: LandColors, page: Color, print: Color) : Density by density {
-    private class Row(val edge: Ridge, val ground: Path, val band: Path, val bands: Int, val paper: Color, val ink: Color)
+    private class Row(val hills: Hills, val bands: Int, val paper: Color, val ink: Color)
 
     private val wide = maxOf(size.width / 411.dp.toPx(), 1f)
     private val step = 13.dp.toPx()
@@ -300,41 +300,39 @@ internal class LandHills(density: Density, private val size: Size, land: LandCol
         row(wave = 210f, rise = 70f, shift = 100f, bands = 6, page, print),
     )
 
-    private fun row(wave: Float, rise: Float, shift: Float, bands: Int, paper: Color, ink: Color): Row {
-        val hills = zigzags(size.width, wave.dp.toPx() * wide.coerceAtMost(1.6f), rise.dp.toPx(), shift.dp.toPx())
-        return Row(hills, hills.ground(size.height / FLATTEST), hills.band(step), bands, paper, ink)
-    }
+    private fun row(wave: Float, rise: Float, shift: Float, bands: Int, paper: Color, ink: Color) =
+        Row(Hills(zigzags(size.width, wave.dp.toPx() * wide.coerceAtMost(1.6f), rise.dp.toPx(), shift.dp.toPx()), step), bands, paper, ink)
 
-    fun closest(now: Stand): Ridge = rows.last().edge.moved(0f, now.hills, now.steep)
+    fun closest(now: Stand): Ridge = rows.last().hills.edge.moved(0f, now.hills, now.steep)
 
     /**
      * [time] is how many milliseconds ago they began to come up; null when they are there. The closest hill may be turning
      * [into] the edge of another land, having gone some part of the [way], and the ones behind it go down with it.
      */
     fun DrawScope.draw(now: Stand, time: Float?, aslant: Float = 0f, into: Ridge? = null, way: Float = 0f) = rows.forEachIndexed { i, row ->
+        // On the closest they fade into the page, where what stands on it begins.
+        fun fades(band: Int) = ((row.bands - band) / 3f).coerceAtMost(1f)
         if (i == rows.lastIndex && into != null) {
             val part = Turning.turned(way)
             val edge = closest(now).towards(into, part)
             drawTurningHill(edge, into, row.paper, way)
-            val band = edge.band(step * now.steep)
-            repeat(row.bands) { translate(top = 2 * step * now.steep * it) { drawPath(band, row.ink, alpha = ((row.bands - it) / 3f).coerceAtMost(1f) * (1f - part)) } }
+            drawBands(edge.band(step * now.steep), row.bands, 2 * step * now.steep, row.ink) { fades(it) * (1f - part) }
             return@forEachIndexed
         }
         val stood = now.hills - (2 - i) * now.apart
         val peaks = if (into == null) stood else maxOf(stood, lerp(stood, into.lowest, Turning.turned(way)))
         val up = if (time == null) 1f else sprung(time - 40f - 70f * i, damping = 0.72f, stiffness = 170f)
-        val aside = aslant * (1 - i * 0.5f) * 9.dp.toPx()
-        val down = peaks + (1f - up) * (size.height - peaks + 60.dp.toPx())
-        withTransform({
-            translate(aside, down)
-            scale(1f, now.steep, Offset.Zero)
-        }) {
-            drawPath(row.ground, row.paper)
-            repeat(row.bands) { band ->
-                // On the closest they fade into the page, where what stands on it begins, and with it once it covers everything.
-                val alpha = if (i == rows.lastIndex) ((row.bands - band) / 3f).coerceAtMost(1f) * (1f - way) else 1f
-                translate(top = 2 * step * band) { drawPath(row.band, row.ink, alpha = alpha) }
-            }
+        row.hills.run {
+            draw(
+                aside = aslant * (1 - i * 0.5f) * 9.dp.toPx(),
+                down = peaks + (1f - up) * (size.height - peaks + 60.dp.toPx()),
+                now.steep,
+                row.paper,
+                row.ink,
+                row.bands,
+                // And with it once it covers everything.
+                alpha = { if (i == rows.lastIndex) fades(it) * (1f - way) else 1f },
+            )
         }
     }
 }
@@ -354,9 +352,6 @@ internal val START_SUN = 92.dp
 
 /** The tile of the logo, which is the same by day and at night: it always stands on the sun. */
 internal val LOGO_TILE = Color(0xFF121514)
-
-/** No hills are as flat as this: what is under them reaches down to the end of the screen all the same. */
-private const val FLATTEST = 0.25f
 
 /** How far the rays turn in a second, in degrees. */
 private const val TURNS = 4f

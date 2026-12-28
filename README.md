@@ -122,7 +122,10 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
   (`Hanging`, `Tilt`); fireworks from 31 December to 3 January. None of it comes down over what a page says, and no hill
   comes up behind it, however low the phone is (`LockScreenTest`).
 - **Drawn for slow phones too.** What moves is made of small shapes with few corners, each made once for the size of the screen
-  (`Shapes.kt`), and only values that are read while drawing change from one picture to the next.
+  (`Shapes.kt`), and only values that are read while drawing change from one picture to the next. Hills have more corners than
+  Android leaves to the graphics chip, and it paints them on the processor. It keeps what it painted while they are only moved
+  by whole dots, so that is how they go (`Hills`, `HillsTest`). A tab's land is a layer of its own, which is just moved along
+  as the page is scrolled (`LandPart`).
 - **Nothing lies over the lock.** The setup, the PIN page and what the app opens with cover the app (`Lockable`), and sheets
   and dialogs, which are windows of their own, are only there while it is open (`OverPage.kt`). A PIN is typed on the same
   keys wherever it is asked for (`PinPad`), and the last digit is all it takes where the app knows how many there are.

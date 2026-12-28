@@ -1,5 +1,6 @@
 package app.myfinance.ui.land
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
@@ -13,19 +14,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -98,33 +104,47 @@ internal fun LandPart(
 ) {
     val land = AppTheme.colors.land
     val tab = LocalLandHere.current
+    val turns = { tab?.turns?.invoke() == true }
     val place = rememberLandPlace(high, scenery)
-    Column(
-        modifier.fillMaxWidth().onPlaced { place.at = it }.drawWithCache {
+    Box(
+        modifier.fillMaxWidth().onPlaced { place.at = it }.drawBehind {
+            // Nor is there anything of the page behind the sky.
             val up = above.toPx()
-            val here = scenery(this, size, size.height - high.toPx())
-            val ray = ray(hypot(size.width, size.height + up))
-            val point = sunPoint()
-            onDrawBehind {
-                val turns = tab?.turns?.invoke() == true
-                val sun = with(here) { sun() }
-                val all = Size(size.width, size.height + up)
-                clipRect(top = -up) {
-                    if (turns) {
-                        drawRect(Color.Black, Offset(0f, -up), all, blendMode = BlendMode.Clear)
-                    } else {
-                        drawRect(land.sky, Offset(0f, -up), all)
-                        drawRays(sun.middle, ray, land.ray, turned = LEVEL)
-                    }
-                    with(here) { behind() }
-                    if (!turns) drawSun(sun.middle, sun.radius, point, land)
-                    with(here) { hills() }
-                }
-            }
+            if (turns()) drawRect(Color.Black, Offset(0f, -up), Size(size.width, size.height + up), blendMode = BlendMode.Clear)
         },
     ) {
-        OnSky { Column(Modifier.fillMaxWidth().arrives(), content = words) }
-        Spacer(hills.fillMaxWidth().height(high))
+        Spacer(
+            Modifier
+                .matchParentSize()
+                .layout { measurable, constraints ->
+                    val up = above.roundToPx()
+                    val all = measurable.measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight + up))
+                    layout(constraints.maxWidth, constraints.maxHeight) { all.place(0, -up) }
+                }
+                // Once drawn it is a picture that Android only moves as the page is scrolled, or as one tab comes over another.
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithCache {
+                    val up = above.roundToPx().toFloat()
+                    val here = Size(size.width, size.height - up).let { scenery(this, it, it.height - high.toPx()) }
+                    val ray = ray(hypot(size.width, size.height))
+                    val point = sunPoint()
+                    onDrawBehind {
+                        val open = turns()
+                        if (!open) drawRect(land.sky)
+                        inset(0f, up, 0f, 0f) {
+                            val sun = with(here) { sun() }
+                            if (!open) drawRays(sun.middle, ray, land.ray, turned = LEVEL)
+                            with(here) { behind() }
+                            if (!open) drawSun(sun.middle, sun.radius, point, land)
+                            with(here) { hills() }
+                        }
+                    }
+                },
+        )
+        Column(Modifier.fillMaxWidth()) {
+            OnSky { Column(Modifier.fillMaxWidth().arrives(), content = words) }
+            Spacer(hills.fillMaxWidth().height(high))
+        }
     }
 }
 

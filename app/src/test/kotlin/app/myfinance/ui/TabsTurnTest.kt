@@ -179,6 +179,20 @@ class TabsTurnTest {
     }
 
     @Test
+    fun `a tab that is tapped again on the way to it is still reached`() {
+        choose(Tab.PAY)
+        passes(96)
+        // The one in between is left again before there is a picture of it.
+        tab = Tab.BUDGETS
+        passes(16)
+        tab = Tab.PAY
+        passes(1_000)
+        assertEquals(180f, sun().second.x, 1.5f)
+        compose.onNodeWithText("Pay card").assertIsDisplayed()
+        for (other in Tab.entries - Tab.PAY) compose.onNodeWithText("${other.label} card").assertIsNotDisplayed()
+    }
+
+    @Test
     fun `a tab that was left further down comes in over the one before it`() {
         compose.mainClock.autoAdvance = true
         compose.onNodeWithTag(Tab.HOME.name).performScrollToNode(hasText("Home line 30"))

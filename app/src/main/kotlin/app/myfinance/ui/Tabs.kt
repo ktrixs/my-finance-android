@@ -119,17 +119,20 @@ private class TabMoves(first: Tab, private val ahead: LandAhead?) {
     fun land(tab: Tab): LandHere = lands.getValue(tab)
 
     suspend fun goTo(tab: Tab) {
-        if (tab == to) return
-        // It has its place by the next picture, although nobody sees it yet.
-        withFrameNanos {}
-        val leaves = turning?.at(way) ?: land(to).standing()
-        val comes = land(tab).standing()
-        val turns = leaves != null && comes != null
-        before = if (turns) shows(to) else 1f
-        from = to
-        to = tab
-        turning = if (leaves != null && comes != null) LandBetween(leaves, comes) else null
-        clock = Animatable(0f)
+        if (tab != to) {
+            // It has its place by the next picture, although nobody sees it yet.
+            withFrameNanos {}
+            val leaves = turning?.at(way) ?: land(to).standing()
+            val comes = land(tab).standing()
+            val turns = leaves != null && comes != null
+            before = if (turns) shows(to) else 1f
+            from = to
+            to = tab
+            turning = if (leaves != null && comes != null) LandBetween(leaves, comes) else null
+            clock = Animatable(0f)
+        }
+        // Whoever taps another tab, and this one again before there is a picture of that, is still on the way to this one.
+        if (from == null) return
         clock.animateTo(1f, Motion.turn())
         turning = null
         from = null
