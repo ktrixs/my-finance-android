@@ -159,30 +159,66 @@ class MotionFilm {
     @Test
     fun colours() = film("colours", dark = false) { colours() }
 
+    /** All of it in one go: the app opens, a finger goes back along Home's hills, then round the tabs and into a payment. */
+    @Test
+    @Config(qualifiers = PHONE)
+    fun whole() = opens("whole", dark = false, Season.HOLIDAYS) {
+        scene("days")
+        alongHills("Your total on each", from = 381f, to = 150f)
+        for (next in listOf(Tab.ACTIVITY, Tab.PAY, Tab.INSIGHTS)) {
+            scene(next.label)
+            tap(tab(next))
+            roll(1_100)
+        }
+        alongHills("Spending added up day by day", from = 278f, to = 110f)
+        scene(Tab.BUDGETS.label)
+        tap(tab(Tab.BUDGETS))
+        roll(1_100)
+        scene("payment")
+        tap(tab(Tab.ACTIVITY))
+        roll(900)
+        tap(text("Airtime"))
+        roll(1_300)
+        tap(back())
+        roll(700)
+        tap(tab(Tab.HOME))
+        roll(900)
+    }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun wholeDark() = opens("whole-dark", dark = true, Season.HOLIDAYS) {
+        for (next in listOf(Tab.ACTIVITY, Tab.PAY, Tab.INSIGHTS, Tab.BUDGETS, Tab.HOME)) {
+            scene(next.label)
+            tap(tab(next))
+            roll(1_000)
+        }
+    }
+
     /** The first moments of the app, from the logo in the sun that Android shows before it, until the PIN has opened it. */
     @Test
     @Config(qualifiers = PHONE)
-    fun startLocked() = start("start-holidays", dark = false) { Lock(Season.HOLIDAYS) }
+    fun startLocked() = opens("start-holidays", dark = false, Season.HOLIDAYS)
 
     @Test
     @Config(qualifiers = PHONE)
-    fun startLockedDark() = start("start-holidays-dark", dark = true) { Lock(Season.HOLIDAYS) }
+    fun startLockedDark() = opens("start-holidays-dark", dark = true, Season.HOLIDAYS)
 
     @Test
     @Config(qualifiers = PHONE)
-    fun startEveryDay() = start("start-every-day", dark = false) { Lock(Season.EVERY_DAY) }
+    fun startEveryDay() = opens("start-every-day", dark = false, Season.EVERY_DAY)
 
     @Test
     @Config(qualifiers = PHONE)
-    fun startEveryDayDark() = start("start-every-day-dark", dark = true) { Lock(Season.EVERY_DAY) }
+    fun startEveryDayDark() = opens("start-every-day-dark", dark = true, Season.EVERY_DAY)
 
     @Test
     @Config(qualifiers = PHONE)
-    fun startNewYear() = start("start-new-year", dark = false) { Lock(Season.NEW_YEAR) }
+    fun startNewYear() = opens("start-new-year", dark = false, Season.NEW_YEAR)
 
     @Test
     @Config(qualifiers = PHONE)
-    fun startNewYearDark() = start("start-new-year-dark", dark = true) { Lock(Season.NEW_YEAR) }
+    fun startNewYearDark() = opens("start-new-year-dark", dark = true, Season.NEW_YEAR)
 
     @Test
     @Config(qualifiers = PHONE)
@@ -311,13 +347,20 @@ class MotionFilm {
         roll(700)
     }
 
-    @Composable
-    private fun Lock(season: Season) {
-        var pin by remember { mutableStateOf("") }
-        LockContent(LockUiState(pin, length = 4, biometricEnabled = true), onDigit = { pin += it }, onFingerprint = {}, season = season)
+    /** The app from the moment Android hands over to it until the PIN has opened it on Home, and what comes [then]. */
+    private fun opens(name: String, dark: Boolean, season: Season, then: Camera.() -> Unit = {}) {
+        home.value = loadedHome()
+        made = Tab.entries.toSet()
+        var pin by mutableStateOf("")
+        start(name, dark, then) {
+            Lockable(
+                if (pin.length < 4) RootState.LOCKED else RootState.UNLOCKED,
+                over = { _, leaves -> LockContent(LockUiState(pin, length = 4, biometricEnabled = true), onDigit = { pin += it }, onFingerprint = {}, season = season, leaves = leaves) },
+            ) { App() }
+        }
     }
 
-    private fun start(name: String, dark: Boolean, page: @Composable () -> Unit) {
+    private fun start(name: String, dark: Boolean, then: Camera.() -> Unit = {}, page: @Composable () -> Unit) {
         val dir = folder(name)
         val start = AppStart()
         var known by mutableStateOf(false)
@@ -343,8 +386,17 @@ class MotionFilm {
                 tap(text("$digit"))
                 roll(110)
             }
-            roll(400)
+            roll(1_300)
+            then()
         }
+    }
+
+    /** A finger along the hills that [say] this, from today to an earlier day, and off again. Both are given in dp from the left. */
+    private fun Camera.alongHills(say: String, from: Float, to: Float) {
+        val hills = compose.onNodeWithContentDescription(say, substring = true).getBoundsInRoot()
+        val high = (hills.top + hills.bottom).value / 2
+        swipe(Offset(from, high), Offset(to, high), 1_500, rests = 400)
+        roll(900)
     }
 
     private fun folder(name: String): File {
@@ -659,7 +711,8 @@ class MotionFilm {
             touchUp()
         }
 
-        fun swipe(from: Offset, to: Offset, millis: Int) {
+        /** At its end the finger [rests] for so many milliseconds before it is lifted. */
+        fun swipe(from: Offset, to: Offset, millis: Int, rests: Int = 0) {
             touchDown(from)
             val steps = millis / FRAME
             for (step in 1..steps) {
@@ -667,6 +720,7 @@ class MotionFilm {
                 compose.onRoot().performTouchInput { moveTo(finger!! * pixels, delayMillis = FRAME.toLong()) }
                 roll(FRAME)
             }
+            roll(rests)
             touchUp()
         }
 
