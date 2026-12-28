@@ -42,7 +42,6 @@ import app.myfinance.ui.components.Pattern
 import app.myfinance.ui.components.PrintedNote
 import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.TileShape
-import app.myfinance.ui.components.quietInk
 import app.myfinance.ui.components.rememberFitting
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.Sharing

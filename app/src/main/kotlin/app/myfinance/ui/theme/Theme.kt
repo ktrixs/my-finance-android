@@ -12,8 +12,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import app.myfinance.data.settings.Appearance
 import app.myfinance.insights.Hue
@@ -26,13 +28,16 @@ val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
-/** A colour to print on, and the ink that is read on it. */
+/** A colour to print on, the ink that is read on it, and what is [printed] on a whole note of it, one shade away. */
 @Immutable
-data class HueColors(val field: Color, val ink: Color)
+data class HueColors(val field: Color, val ink: Color, val printed: Color = field)
 
-/** An account's note: its paper, the pattern printed on that one shade away, and the ink on both. */
+/** A note: its paper, the pattern printed on that one shade away, and the ink on both. */
 @Immutable
-data class NoteColors(val paper: Color, val pattern: Color, val ink: Color)
+data class NoteColors(val paper: Color, val pattern: Color, val ink: Color) {
+    /** What says less on it is in its ink too, a little thinner. */
+    fun quietInk(): Color = ink.copy(alpha = 0.78f)
+}
 
 /**
  * The land that the app opens on and that every tab begins with: the three colours of the logo as its sky, its sun and
@@ -148,15 +153,15 @@ private val LightAppColors = AppColors(
         thread = Color(0xFF0F1211),
     ),
     hues = mapOf(
-        Hue.YELLOW to HueColors(Color(0xFFFFD84D), Color(0xFF1A1400)),
-        Hue.ORANGE to HueColors(Color(0xFFFFB982), Color(0xFF2B1000)),
-        Hue.RED to HueColors(Color(0xFFFFA69A), Color(0xFF330500)),
-        Hue.MAGENTA to HueColors(Color(0xFFFFB8DA), Color(0xFF32061F)),
-        Hue.VIOLET to HueColors(Color(0xFFD0C1FF), Color(0xFF170740)),
-        Hue.BLUE to HueColors(Color(0xFFAFD6FF), Color(0xFF06182E)),
-        Hue.AQUA to HueColors(Color(0xFF95E5DC), Color(0xFF002422)),
-        Hue.GREEN to HueColors(Color(0xFFA9E9AE), Color(0xFF03230A)),
-        Hue.GRAY to HueColors(Color(0xFFE2E5E0), Color(0xFF0F1211)),
+        Hue.YELLOW to HueColors(Color(0xFFFFD84D), Color(0xFF1A1400), Color(0xFFFFCD2B)),
+        Hue.ORANGE to HueColors(Color(0xFFFFB982), Color(0xFF2B1000), Color(0xFFFFAB6B)),
+        Hue.RED to HueColors(Color(0xFFFFA69A), Color(0xFF330500), Color(0xFFFF9486)),
+        Hue.MAGENTA to HueColors(Color(0xFFFFB8DA), Color(0xFF32061F), Color(0xFFFFA6D0)),
+        Hue.VIOLET to HueColors(Color(0xFFD0C1FF), Color(0xFF170740), Color(0xFFC3B0FF)),
+        Hue.BLUE to HueColors(Color(0xFFAFD6FF), Color(0xFF06182E), Color(0xFF9ACBFF)),
+        Hue.AQUA to HueColors(Color(0xFF95E5DC), Color(0xFF002422), Color(0xFF80DCD2)),
+        Hue.GREEN to HueColors(Color(0xFFA9E9AE), Color(0xFF03230A), Color(0xFF9BE2A1)),
+        Hue.GRAY to HueColors(Color(0xFFE2E5E0), Color(0xFF0F1211), Color(0xFFD8DCD6)),
     ),
 )
 
@@ -202,15 +207,15 @@ private val DarkAppColors = AppColors(
         thread = Color(0xFF7090C0),
     ),
     hues = mapOf(
-        Hue.YELLOW to HueColors(Color(0xFF352C00), Color(0xFFFFDC5E)),
-        Hue.ORANGE to HueColors(Color(0xFF40240F), Color(0xFFFFBE91)),
-        Hue.RED to HueColors(Color(0xFF43191A), Color(0xFFFFADA4)),
-        Hue.MAGENTA to HueColors(Color(0xFF42142F), Color(0xFFFFC0DE)),
-        Hue.VIOLET to HueColors(Color(0xFF2A1F52), Color(0xFFCFC0FF)),
-        Hue.BLUE to HueColors(Color(0xFF10294A), Color(0xFFB7DAFF)),
-        Hue.AQUA to HueColors(Color(0xFF06363A), Color(0xFF8FE8E0)),
-        Hue.GREEN to HueColors(Color(0xFF12371D), Color(0xFFA6ECAE)),
-        Hue.GRAY to HueColors(Color(0xFF232628), Color(0xFFC9CEC9)),
+        Hue.YELLOW to HueColors(Color(0xFF352C00), Color(0xFFFFDC5E), Color(0xFF433800)),
+        Hue.ORANGE to HueColors(Color(0xFF40240F), Color(0xFFFFBE91), Color(0xFF4F2F17)),
+        Hue.RED to HueColors(Color(0xFF43191A), Color(0xFFFFADA4), Color(0xFF532324)),
+        Hue.MAGENTA to HueColors(Color(0xFF42142F), Color(0xFFFFC0DE), Color(0xFF531D3D)),
+        Hue.VIOLET to HueColors(Color(0xFF2A1F52), Color(0xFFCFC0FF), Color(0xFF352965)),
+        Hue.BLUE to HueColors(Color(0xFF10294A), Color(0xFFB7DAFF), Color(0xFF17365E)),
+        Hue.AQUA to HueColors(Color(0xFF06363A), Color(0xFF8FE8E0), Color(0xFF0C454A)),
+        Hue.GREEN to HueColors(Color(0xFF12371D), Color(0xFFA6ECAE), Color(0xFF184527)),
+        Hue.GRAY to HueColors(Color(0xFF232628), Color(0xFFC9CEC9), Color(0xFF2D3134)),
     ),
 )
 
@@ -322,6 +327,34 @@ fun OnSky(content: @Composable () -> Unit) {
         MaterialTheme(colorScheme = if (dark) DarkSkyScheme else LightSkyScheme) {
             CompositionLocalProvider(LocalContentColor provides AppTheme.colors.ink, content = content)
         }
+    }
+}
+
+/** For what stands on a note instead of the page. What is green or red elsewhere is its ink there. */
+private fun AppColors.onNote(note: NoteColors) = copy(
+    page = note.paper,
+    box = lerp(note.paper, note.ink, 0.1f),
+    boxDeep = lerp(note.paper, note.ink, 0.2f),
+    line = lerp(note.paper, note.ink, 0.2f),
+    print = note.pattern,
+    ink = note.ink,
+    onInk = note.paper,
+    muted = note.quietInk(),
+    faint = note.quietInk(),
+    moneyIn = note.ink,
+    warning = note.ink,
+    bad = note.ink,
+    chartMuted = lerp(note.paper, note.ink, 0.24f),
+)
+
+/** Everything in it takes the colours that read on this [note]: the same buttons, figures and words as on a page. */
+@Composable
+fun OnNote(note: NoteColors, content: @Composable () -> Unit) {
+    val page = AppTheme.colors
+    val here = remember(page, note) { page.onNote(note) }
+    val scheme = remember(here) { here.scheme(sheet = here.page, dialog = here.page, menu = here.box, errorField = page.hue(Hue.RED), onSnackbar = here.page) }
+    CompositionLocalProvider(LocalAppColors provides here) {
+        MaterialTheme(colorScheme = scheme) { CompositionLocalProvider(LocalContentColor provides here.ink, content = content) }
     }
 }
 

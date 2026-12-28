@@ -32,9 +32,7 @@ import app.myfinance.ui.budgets.BudgetStateLabel
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.BudgetBar
-import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.EmptyState
-import app.myfinance.ui.components.LeadMark
 import app.myfinance.ui.components.MONTH
 import app.myfinance.ui.components.MonthBars
 import app.myfinance.ui.components.NoticeCard
@@ -44,6 +42,7 @@ import app.myfinance.ui.components.PagePart
 import app.myfinance.ui.components.PlaceRow
 import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
+import app.myfinance.ui.components.categoryIcon
 import app.myfinance.ui.components.moneyNumber
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.roughMoneyText
@@ -159,12 +158,13 @@ fun CategoryContent(
 /** What the month came to, next to the one before it and the months around it. */
 @Composable
 private fun MonthPart(category: Category, state: CategoryUiState) {
-    val muted = AppTheme.colors.muted
     PageLead(
-        mark = { CategoryAvatar(category, size = LeadMark) },
+        categoryIcon(category),
+        category.hue,
         title = if (state.month == state.currentMonth) "This month so far" else state.month.format(MONTH),
         figure = { RollingAmount(state.totalMinor, state.currency, style = MaterialTheme.typography.displayLarge) },
     ) {
+        val muted = AppTheme.colors.muted
         Text(comparisonText(state), style = MaterialTheme.typography.bodyLarge, color = muted)
         if (state.history.any { it.second > 0 }) {
             Spacer(Modifier.height(22.dp))

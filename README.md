@@ -84,13 +84,15 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
   falls with the balance of the last 30 days, Activity has a peak for each of the last 14 days, in Insights this month's
   spending is the yellow hill in front of last month's pink one, and in Budgets what is left goes downhill to the end of the
   month. The sun always stands over today. A finger along the hills takes it to another day, and the figure above goes with
-  it (`SunLine`). Pages that open over the tabs have no land: they are about one thing.
+  it (`SunLine`). Pages that open over the tabs have no land: they are about one thing, which is on a note at the top.
 - **Every colour has one job.** Words are ink, and so is what can be pressed and what is chosen. Green is money that came
   in, red is trouble. An account has the colour of its note, a category that of its tile. Everything reads at 4.5:1 or more
-  on what it is printed on, and no colour says something alone: there is a sign, an icon or a word with it.
-- **A note stands for money** (`PrintedNote`): the accounts on Home, a payment that went through, an electricity token. Its
-  print is after [imigongo](https://en.wikipedia.org/wiki/Imigongo), Rwanda's art of zigzags, diamonds and spirals in
-  raised bands, a different one for each account (`Pattern`). The app's own icon is an M of the same bands.
+  on what it is printed on (`ContrastTest`), and no colour says something alone: there is a sign, an icon or a word with it.
+- **A note stands for money** (`PrintedNote`): the accounts on Home, a payment that went through, an electricity token, and
+  what the page of a payment, a category or your loans begins with, in the colour of its category (`PageLead`). Its print is
+  after [imigongo](https://en.wikipedia.org/wiki/Imigongo), Rwanda's art of zigzags, diamonds and spirals in raised bands, a
+  different one for each account (`Pattern`). The app's own icon is an M of the same bands. What stands on a note or on the
+  sky takes the colours that read there (`OnNote`, `OnSky`).
 - **What you tap becomes the next page.** A page grows out of the note, row or button that was touched, and folds back into
   it (`Opening`). `Modifier.opensNext` marks the part it grows out of.
 - **One land turns into the next.** From one tab to another, and from the PIN to the tab behind it, the sun goes over to where
@@ -119,6 +121,9 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
   (`Hanging`, `Tilt`); fireworks from 31 December to 3 January.
 - **Drawn for slow phones too.** What moves is made of small shapes with few corners, each made once for the size of the screen
   (`Shapes.kt`), and only values that are read while drawing change from one picture to the next.
+- **Nothing lies over the lock.** The setup, the PIN page and what the app opens with cover the app (`Lockable`), and sheets
+  and dialogs, which are windows of their own, are only there while it is open (`OverPage.kt`). A PIN is typed on the same
+  keys wherever it is asked for (`PinPad`), and the last digit is all it takes where the app knows how many there are.
 - **Nothing important is cut.** With large text or on a narrow phone a figure goes under its name (`WordsAndEnd`), names get
   a second line (`RowName`), a line that has to stay one gets smaller (`Shrinking`), and so do words side by side, all by
   the same amount (`rememberFitting`). In a sentence no line ends between an amount and its currency (`moneyText`).

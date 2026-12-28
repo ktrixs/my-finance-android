@@ -179,29 +179,7 @@ fun PagePart(
     }
 }
 
-/**
- * What a page about one thing opens with, one payment or one category: its tile, what it is, its [figure] as large as
- * there is room for, and what to know [about] that.
- */
-@Composable
-fun PageLead(
-    mark: @Composable () -> Unit,
-    title: String,
-    figure: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-    about: @Composable ColumnScope.() -> Unit = {},
-) {
-    Column(modifier.fillMaxWidth().arrives().padding(horizontal = PageEdge).padding(top = 6.dp, bottom = 20.dp)) {
-        mark()
-        Spacer(Modifier.height(16.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge)
-        figure()
-        Spacer(Modifier.height(4.dp))
-        about()
-    }
-}
-
-/** How large the tile on top of such a page is. */
+/** How large the logo or the tile is that a page begins with. */
 val LeadMark = 60.dp
 
 /** What a part of a page is called, for one whose rows or boxes are items of their own. */

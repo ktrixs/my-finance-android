@@ -86,7 +86,6 @@ import app.myfinance.ui.components.RowLine
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.moneyText
-import app.myfinance.ui.components.quietInk
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.Motion
 import app.myfinance.ui.theme.AppTheme

@@ -84,12 +84,12 @@ import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.Company
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.LabelValueRow
-import app.myfinance.ui.components.LeadMark
 import app.myfinance.ui.components.PageLead
 import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.RowLine
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SmallButton
+import app.myfinance.ui.components.categoryIcon
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.components.sourceText
@@ -465,37 +465,35 @@ fun TransactionContent(
 private fun Lead(detail: TransactionDetail, today: LocalDate, onPayAgain: () -> Unit) {
     val tx = detail.tx
     val row = detail.row
-    val colors = AppTheme.colors
-    val moneyIn = tx.direction == Direction.CREDIT
     val category = row?.categorized?.category
     PageLead(
-        mark = { if (category != null) CategoryAvatar(category, size = LeadMark) else HueAvatar(AppIcons.Receipt, Hue.GRAY, size = LeadMark) },
+        category?.let(::categoryIcon) ?: AppIcons.Receipt,
+        category?.hue ?: Hue.GRAY,
         title = row?.let(TxText::title) ?: TxText.title(tx),
         figure = {
             RollingAmount(
-                if (moneyIn) tx.amountMinor else -tx.amountMinor,
+                if (tx.direction == Direction.CREDIT) tx.amountMinor else -tx.amountMinor,
                 tx.currency,
                 style = MaterialTheme.typography.displayLarge,
                 signed = true,
                 counts = false,
-                // Money between accounts, or lent and paid back, is neither earned nor spent.
-                color = if (moneyIn && category?.type != CategoryType.TRANSFER && category?.type != CategoryType.LOAN) colors.moneyIn else colors.ink,
             )
         },
     ) {
+        val muted = AppTheme.colors.muted
         // What is on Binance counts in RWF, at the rate of its day.
-        row?.toItem(today)?.rwfMinor?.let { Text("≈ ${moneyText(it, LedgerRow.RWF)}", style = Figures.row, color = colors.muted) }
-        Text(whenAndWhere(detail, today), style = MaterialTheme.typography.bodyLarge, color = colors.muted)
+        row?.toItem(today)?.rwfMinor?.let { Text("≈ ${moneyText(it, LedgerRow.RWF)}", style = Figures.row, color = muted) }
+        Text(whenAndWhere(detail, today), style = MaterialTheme.typography.bodyLarge, color = muted)
         val fee = row?.feeMinor ?: tx.feeMinor
         if (fee > 0) {
             Text(
                 if (row != null && TxText.isInterest(row)) "${moneyText(fee, tx.currency)} of it was interest" else "+ ${moneyText(fee, tx.currency)} fee",
                 style = MaterialTheme.typography.bodyLarge,
-                color = colors.muted,
+                color = muted,
             )
         }
         detail.payAgain?.let(PayText::again)?.let {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(12.dp))
             SmallButton(it, onPayAgain, icon = AppIcons.PaperPlane, strong = true)
         }
     }

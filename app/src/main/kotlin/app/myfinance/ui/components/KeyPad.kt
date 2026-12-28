@@ -76,6 +76,9 @@ fun KeyPad(onDigit: (Char) -> Unit, left: PadKey?, right: PadKey?, modifier: Mod
     }
 }
 
+/** How high the keys are that take up this much of the screen together. */
+internal fun keysWithin(high: Dp): Dp = (high - KeyGap * DIGITS.size) / (DIGITS.size + 1)
+
 @Composable
 private fun RowScope.DigitKey(digit: Char, enabled: Boolean, height: Dp, onDigit: (Char) -> Unit) =
     Key(height, enabled, onPress = { onDigit(digit) }) { KeyText(digit.toString(), height) }

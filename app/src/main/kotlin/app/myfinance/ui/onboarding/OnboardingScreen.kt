@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -37,6 +38,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -64,6 +66,7 @@ import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.StatusLine
 import app.myfinance.ui.components.SwitchRow
 import app.myfinance.ui.components.WalletSwitchRow
+import app.myfinance.ui.components.keysWithin
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.land.AppNameComes
 import app.myfinance.ui.land.LandScape
@@ -145,8 +148,10 @@ internal fun OnboardingContent(
     val coming = rememberComing()
     val asks by animateFloatAsState(if (index > 0) 1f else 0f, Motion.settle(), label = "asks")
     val along by animateFloatAsState(index.toFloat() / (steps.size - 1), Motion.settle(), label = "along")
-    // Where the words of the first page begin. The hills reach down to there.
+    // Where the words of the first page begin. The hills reach down to there. With little left above them, the sky has only
+    // the sun and the name: what hangs there would hang over the name.
     var wordsFrom by remember { mutableFloatStateOf(0f) }
+    var cramped by remember { mutableStateOf(false) }
     val under = Modifier.graphicsLayer {
         translationY = (1f - coming.there()) * (size.height + 240.dp.toPx())
         alpha = (1f - 2.5f * leaves()).coerceAtLeast(0f)
@@ -158,7 +163,7 @@ internal fun OnboardingContent(
             val first = lerp(standsWithName(size, season), standsOverWords(size, wordsFrom, clock), coming.there())
             if (asks == 0f) first else lerp(first, standsOverPages(size, clock, along), asks)
         }
-        LandScape(season, coming::came, stands, there = coming::there, bare = { asks }, leaves = leaves, returns = !coming.opens, top = top)
+        LandScape(season, coming::came, stands, there = coming::there, bare = { if (cramped) maxOf(asks, coming.there()) else asks }, leaves = leaves, returns = !coming.opens, top = top)
         if (index == 0 || asks < 0.4f) {
             AppNameComes(season, coming::came, stands, name = { 1f - 2.6f * asks }, line = { 1f - 2.6f * coming.there() })
         }
@@ -171,7 +176,7 @@ internal fun OnboardingContent(
                 label = "page",
             ) { step ->
                 when (step) {
-                    Step.WELCOME -> WelcomeStep { wordsFrom = it }
+                    Step.WELCOME -> WelcomeStep(begin = { wordsFrom = it }, above = { cramped = it < HANGING_ROOM })
                     Step.NAME -> ScrollingPage { NameStep(state.name, actions.onName) }
                     Step.WALLETS -> ScrollingPage { WalletsStep(state, actions) }
                     Step.MOMO -> ScrollingPage { MomoSections(sms, state.smsImport, actions.onImportSms, alone = true) }
@@ -231,13 +236,20 @@ private fun Density.standsOverPages(size: Size, clock: Float, along: Float): Sta
     return Stand(sun, radius, 0f, hills, apart, steep)
 }
 
-/** What the app is, for whoever sees it for the first time. It tells from where on the screen its words [begin]. */
+/** What the app is, for whoever sees it for the first time. It tells from where on the screen its words [begin], and how much of the page there is [above] them. */
 @Composable
-private fun WelcomeStep(begin: (Float) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight), verticalArrangement = Arrangement.Bottom) {
+private fun WelcomeStep(begin: (Float) -> Unit, above: (Dp) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val density = LocalDensity.current
+    val high = maxHeight
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = high), verticalArrangement = Arrangement.Bottom) {
         // On a small screen the words may want all of it.
         Spacer(Modifier.height(LAND_AT_LEAST))
-        Column(Modifier.onGloballyPositioned { begin(it.positionInWindow().y) }.padding(horizontal = PageEdge)) {
+        Column(
+            Modifier
+                .onSizeChanged { above(high - with(density) { it.height.toDp() }) }
+                .onGloballyPositioned { begin(it.positionInWindow().y) }
+                .padding(horizontal = PageEdge),
+        ) {
             Text(
                 "Your MoMo, I&M Bank and Binance money in one place, filled in from the alerts you already get.",
                 style = MaterialTheme.typography.titleLarge,
@@ -258,6 +270,9 @@ private fun WelcomeStep(begin: (Float) -> Unit) = BoxWithConstraints(Modifier.fi
 /** How high the sky is over the pages, under the clock. */
 private val STRIP = 88.dp
 private val LAND_AT_LEAST = 150.dp
+
+/** How much of the first page has to be free above its words for the app's name to be clear of what hangs in the sky. */
+private val HANGING_ROOM = 350.dp
 
 @Composable
 private fun NameStep(name: String, onChange: (String) -> Unit) {
@@ -315,12 +330,15 @@ private fun PinStep(state: OnboardingUiState, actions: OnboardingActions, pin: P
     val fingerprint = remember { SystemSettings.biometricAvailable(context) }
     val high = maxHeight
     val onItsSide = maxWidth > high * 1.5f
+    val text = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val brief = high < 480.dp * text
     val asked: @Composable () -> Unit = {
         PinAsked(pin, checked = state.finishing) { asks ->
             if (asks == PinAsk.AGAIN) {
                 PageAsks("Type it again", "Once more, so that a slip of the finger doesn't lock you out.")
             } else {
-                PageAsks("Lock the app", "Choose a PIN of 4 to 8 digits. The app asks for it when you open it, and again after a minute away.")
+                val later = if (brief) "" else " The app asks for it when you open it, and again after a minute away."
+                PageAsks("Lock the app", "Choose a PIN of 4 to 8 digits.$later")
             }
         }
     }
@@ -333,7 +351,7 @@ private fun PinStep(state: OnboardingUiState, actions: OnboardingActions, pin: P
             onDelete = pin::delete,
             modifier = Modifier.widthIn(max = 360.dp).padding(horizontal = 24.dp),
             enabled = !state.finishing,
-            keyHeight = height.coerceIn(48.dp, 66.dp),
+            keyHeight = height.coerceIn(42.dp, 66.dp),
         )
     }
     if (onItsSide) {
@@ -342,11 +360,11 @@ private fun PinStep(state: OnboardingUiState, actions: OnboardingActions, pin: P
                 asked()
                 withFinger()
             }
-            Box(Modifier.weight(1f).verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) { keys(high / 4) }
+            Box(Modifier.weight(1f).verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) { keys(keysWithin(high)) }
         }
     } else {
         // The words, the dots and the switch need this much, and the keys have the rest. They are where the thumb is.
-        val words = 200.dp * LocalDensity.current.fontScale.coerceAtLeast(1f) + if (fingerprint) 76.dp else 0.dp
+        val words = ((if (brief) 160.dp else 204.dp) + if (fingerprint) 62.dp else 0.dp) * text
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = high),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -354,7 +372,7 @@ private fun PinStep(state: OnboardingUiState, actions: OnboardingActions, pin: P
         ) {
             asked()
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                keys((high - words) / 4)
+                keys(keysWithin(high - words))
                 withFinger()
             }
         }

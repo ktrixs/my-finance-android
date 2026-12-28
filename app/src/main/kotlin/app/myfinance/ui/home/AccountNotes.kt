@@ -41,7 +41,6 @@ import app.myfinance.ui.components.largeText
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.note
 import app.myfinance.ui.components.printed
-import app.myfinance.ui.components.quietInk
 import app.myfinance.ui.motion.Sinks
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.motion.grownTo

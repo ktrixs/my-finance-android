@@ -14,15 +14,14 @@ import app.myfinance.insights.BettingTotal
 import app.myfinance.insights.Categories
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.AmountLine
-import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.FlowsCard
-import app.myfinance.ui.components.LeadMark
 import app.myfinance.ui.components.MONTH
 import app.myfinance.ui.components.MiniStat
 import app.myfinance.ui.components.PageLead
 import app.myfinance.ui.components.PagePart
 import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.RowLine
+import app.myfinance.ui.components.categoryIcon
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.theme.AppTheme
 import java.time.format.TextStyle
@@ -42,7 +41,6 @@ internal fun LazyListScope.bettingParts(betting: BettingUi, state: CategoryUiSta
 
 @Composable
 private fun BettingMonth(betting: BettingUi, state: CategoryUiState) {
-    val colors = AppTheme.colors
     val cost = betting.month.costMinor
     val ahead = cost < 0
     val result = when {
@@ -51,19 +49,20 @@ private fun BettingMonth(betting: BettingUi, state: CategoryUiState) {
         else -> "Betting"
     }
     PageLead(
-        mark = { CategoryAvatar(Categories.BETTING, size = LeadMark) },
+        categoryIcon(Categories.BETTING),
+        Categories.BETTING.hue,
         title = result + if (state.month == state.currentMonth) " this month" else " in ${state.month.format(MONTH)}",
         figure = {
             RollingAmount(
                 if (ahead) -cost else cost,
                 state.currency,
                 style = MaterialTheme.typography.displayLarge,
-                color = if (ahead) colors.moneyIn else colors.ink,
                 signed = ahead,
             )
         },
     ) {
-        Text(monthWords(betting, state), style = MaterialTheme.typography.bodyLarge, color = colors.muted)
+        val muted = AppTheme.colors.muted
+        Text(monthWords(betting, state), style = MaterialTheme.typography.bodyLarge, color = muted)
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MiniStat("You put in", betting.month.putInMinor, state.currency, Modifier.weight(1f))
@@ -73,7 +72,7 @@ private fun BettingMonth(betting: BettingUi, state: CategoryUiState) {
         Text(
             "What comes back is taken off what you put in that month. In a month you are ahead, what is on top counts as income.",
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.muted,
+            color = muted,
         )
     }
 }

@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -58,6 +59,7 @@ import app.myfinance.ui.components.SheetTitle
 import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.SwitchRow
 import app.myfinance.ui.components.ThousandsSeparators
+import app.myfinance.ui.components.keysWithin
 import app.myfinance.ui.components.rememberMomoAccess
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.lock.PinAsk
@@ -410,7 +412,8 @@ private fun ChangePinSheet(length: Int?, isPin: suspend (String) -> Boolean, onC
 
 @Composable
 internal fun ChangePinContent(pin: PinChoice, checking: Boolean = false, onWhole: () -> Unit = {}) = BoxWithConstraints {
-    val height = ((maxHeight - 300.dp) / 4).coerceIn(48.dp, 60.dp)
+    val height = keysWithin(maxHeight - 276.dp).coerceIn(42.dp, 60.dp)
+    val known = pin.length != null
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         PinAsked(pin, checking) { asks ->
             when (asks) {
@@ -428,7 +431,12 @@ internal fun ChangePinContent(pin: PinChoice, checking: Boolean = false, onWhole
         )
         Spacer(Modifier.height(12.dp))
         // Where it isn't known which digit is the last, a tap says so. The room for it is always there.
-        MainButton("Next", onWhole, Modifier.padding(horizontal = PageEdge).alpha(if (pin.length == null) 1f else 0f), enabled = pin.length == null && pin.isWhole && !checking)
+        MainButton(
+            "Next",
+            onWhole,
+            Modifier.padding(horizontal = PageEdge).then(if (known) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier),
+            enabled = !known && pin.isWhole && !checking,
+        )
     }
 }
 

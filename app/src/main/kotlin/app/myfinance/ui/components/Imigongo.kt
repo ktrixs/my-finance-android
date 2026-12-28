@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.unit.dp
+import app.myfinance.insights.Hue
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.theme.NoteColors
 import kotlin.math.ceil
@@ -36,6 +37,9 @@ enum class Pattern {
             Wallet.MOKASH -> SPIRAL
             Wallet.BINANCE -> CHEVRONS
         }
+
+        /** And so has each colour. */
+        fun of(hue: Hue): Pattern = entries[hue.ordinal % entries.size]
     }
 }
 
