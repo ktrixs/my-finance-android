@@ -44,6 +44,8 @@ data class BudgetsUiState(
     val savedMinor: Long = 0,
     /** Some of this month was paid from Binance, which came off [savedMinor]. */
     val spentFromBinance: Boolean = false,
+    /** None of this is yours yet, budgets included. */
+    val example: Boolean = false,
 )
 
 object BudgetsStateBuilder {
@@ -58,6 +60,19 @@ object BudgetsStateBuilder {
         /** With [binance], what the money until payday goes by. */
         summaries: List<WalletSummary> = emptyList(),
         binance: BinanceState? = null,
+    ): BudgetsUiState {
+        val example = ledger.example ?: return of(ledger, budgets, alertsOn, today, plan, summaries, binance)
+        return of(ledger, example.budgets, alertsOn, today, PlanSettings(), example.accounts(summaries), binance).copy(example = true)
+    }
+
+    private fun of(
+        ledger: Ledger,
+        budgets: List<Budget>,
+        alertsOn: Boolean,
+        today: LocalDate,
+        plan: PlanSettings,
+        summaries: List<WalletSummary>,
+        binance: BinanceState?,
     ): BudgetsUiState {
         // Payments to make are set aside by the plan, so budgets leave them out.
         val all = ledger.budgetable

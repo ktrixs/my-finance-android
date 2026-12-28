@@ -18,6 +18,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +31,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import app.myfinance.example.Example
 import app.myfinance.ui.motion.LastTouched
 import app.myfinance.ui.motion.LocalCovered
 import app.myfinance.ui.motion.LocalLastTouched
@@ -42,7 +44,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 
 /** Opens and closes the screens over the tabs, once for each tap. */
 @Stable
-internal class Screens(val nav: NavHostController) {
+internal class Screens(val nav: NavHostController, private val explainExample: () -> Unit) {
     private var last: String? = null
     private var lastAt = 0L
 
@@ -53,6 +55,9 @@ internal class Screens(val nav: NavHostController) {
         lastAt = now
         nav.navigate(route)
     }
+
+    /** Opens all about the payment [id]. There is nothing about one of an example: then it is said what that is. */
+    fun openPayment(id: Long) = if (Example.has(id)) explainExample() else open(Routes.transaction(id))
 
     /** Closes [screen] unless it is closing already, so a second tap on its arrow doesn't close the one under it too. */
     fun close(screen: NavBackStackEntry) {
@@ -71,9 +76,10 @@ internal class Screens(val nav: NavHostController) {
 }
 
 @Composable
-internal fun rememberScreens(): Screens {
+internal fun rememberScreens(explainExample: () -> Unit = {}): Screens {
     val nav = rememberNavController()
-    return remember(nav) { Screens(nav) }
+    val explain by rememberUpdatedState(explainExample)
+    return remember(nav) { Screens(nav) { explain() } }
 }
 
 /** Adds the screens that can open over the tabs. */

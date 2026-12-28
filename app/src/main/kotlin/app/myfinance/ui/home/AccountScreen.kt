@@ -15,6 +15,7 @@ import app.myfinance.pay.PayRoute
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.EmptyState
+import app.myfinance.ui.components.ExamplePill
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.walletHue
@@ -54,6 +55,7 @@ fun AccountContent(state: HomeUiState, type: Wallet, actions: AccountActions = A
                 subtitle = card?.amountMinor?.takeIf { noteGone }?.let { moneyText(it, card.currency) },
                 onBack = actions.onBack,
                 over = list,
+                actions = { if (state.example && type == Wallet.MOMO) ExamplePill() },
             )
         },
         containerColor = AppTheme.colors.page,

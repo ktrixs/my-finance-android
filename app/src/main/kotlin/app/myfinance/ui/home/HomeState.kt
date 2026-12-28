@@ -112,6 +112,14 @@ data class PlanSettings(
     }
 }
 
+/** What is worth setting before the first message comes in, as far as you have. */
+data class FirstSteps(
+    /** The day you said your next salary comes. */
+    val payday: LocalDate? = null,
+    /** Your budget for a month. */
+    val budgetMinor: Long? = null,
+)
+
 /** What friends owe you and what you owe, from the loans you marked. */
 data class PeopleUi(val owedToYouMinor: Long, val youOweMinor: Long)
 
@@ -152,7 +160,11 @@ data class HomeUiState(
     val spentToday: List<TxItem> = emptyList(),
     /** A payment from Binance that looks like one of this month's payments to make, for you to say. */
     val maybePaid: MaybePaid? = null,
+    /** Set while MoMo and all that comes of it is an example; null once it is yours. */
+    val firstSteps: FirstSteps? = null,
 ) {
+    val example: Boolean get() = firstSteps != null
+
     /** The accounts that what you spend comes from, as far as you keep track of them. Both while there is neither. */
     val spendsFrom: List<String>
         get() = SPENT_FROM.filterKeys { type -> wallets.any { it.type == type } }.ifEmpty { SPENT_FROM }.values.toList()
@@ -200,6 +212,32 @@ object HomeStateBuilder {
         plan: PlanSettings = PlanSettings(),
         /** Your own accounts that you pay to from MoMo, the one you used last first. */
         payAccounts: List<KnownPayee> = emptyList(),
+    ): HomeUiState {
+        val example = ledger.example ?: return of(summaries, ledger, budgets, reviewCount, today, zone, bank, binance, plan, payAccounts)
+        // An example is one all through. What you have set already stands beside it, and counts with your own payments.
+        val shown = of(example.accounts(summaries), ledger, example.budgets, reviewCount, today, zone, bank, binance, PlanSettings(), payAccounts)
+        val said = { card: WalletCardUi -> if (card.type == Wallet.MOMO) card.copy(note = "Example") else card }
+        return shown.copy(
+            wallets = shown.wallets.map(said),
+            accounts = shown.accounts.map { it.copy(card = said(it.card)) },
+            firstSteps = FirstSteps(
+                payday = plan.nextPayday?.takeIf { it.isAfter(today) },
+                budgetMinor = budgets.firstOrNull { it.categoryKey == null && it.currency == CURRENCY }?.limitMinor,
+            ),
+        )
+    }
+
+    private fun of(
+        summaries: List<WalletSummary>,
+        ledger: Ledger,
+        budgets: List<Budget>,
+        reviewCount: Int,
+        today: LocalDate,
+        zone: ZoneId,
+        bank: BankLink,
+        binance: BinanceState?,
+        plan: PlanSettings,
+        payAccounts: List<KnownPayee>,
     ): HomeUiState {
         val overdraft = ledger.overdraft
         val loans = ledger.loans

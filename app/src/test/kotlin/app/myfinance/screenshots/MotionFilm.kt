@@ -40,6 +40,7 @@ import androidx.navigation.navArgument
 import app.myfinance.data.db.PaymentStatus
 import app.myfinance.data.settings.AppSettings
 import app.myfinance.data.settings.Appearance
+import app.myfinance.insights.Budget
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Categorized
 import app.myfinance.insights.Category
@@ -126,6 +127,7 @@ import app.myfinance.ui.settings.SettingsFacts
 import app.myfinance.ui.theme.MyFinanceTheme
 import app.myfinance.ui.theme.isDark
 import java.io.File
+import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assume.assumeTrue
@@ -497,7 +499,7 @@ class MotionFilm {
 
     private fun setUp(name: String, dark: Boolean) {
         val dir = folder(name)
-        home.value = SampleData.Newcomer.home
+        home.value = SampleData.FirstDay.home()
         var state by mutableStateOf(OnboardingUiState(step = Step.MOMO))
         var root by mutableStateOf(RootState.ONBOARDING)
         val pin = PinChoice()
@@ -529,6 +531,31 @@ class MotionFilm {
             roll(250)
             root = RootState.UNLOCKED
             roll(1_900)
+        }
+    }
+
+    /** The first day: a month as an example, and the first message of one's own that takes its place. */
+    @Test
+    @Config(qualifiers = PHONE)
+    fun firstMessage() = firstMessage("first-message", dark = false)
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun firstMessageDark() = firstMessage("first-message-dark", dark = true)
+
+    private fun firstMessage(name: String, dark: Boolean) {
+        val payday = PlanSettings(nextPayday = LocalDate.of(2027, 1, 5))
+        val budget = listOf(Budget(null, 350_000))
+        film(name, dark, first = { SampleData.FirstDay.home() }) {
+            scene("payday")
+            home.value = SampleData.FirstDay.home(payday)
+            roll(900)
+            scene("budget")
+            home.value = SampleData.FirstDay.home(payday, budget)
+            roll(900)
+            scene("message")
+            home.value = SampleData.FirstDay.homeAfterFirst(payday, budget)
+            roll(2_200)
         }
     }
 
@@ -615,7 +642,7 @@ class MotionFilm {
         }
     }
 
-    private fun film(name: String, dark: Boolean, scenes: Camera.() -> Unit) {
+    private fun film(name: String, dark: Boolean, first: () -> HomeUiState = ::loadedHome, scenes: Camera.() -> Unit) {
         val dir = folder(name)
         appearance = if (dark) Appearance.DARK else Appearance.LIGHT
         compose.setContent {
@@ -628,7 +655,7 @@ class MotionFilm {
         with(Camera(dir)) {
             scene("open")
             roll(150)
-            home.value = loadedHome()
+            home.value = first()
             roll(1_900)
             made = Tab.entries.toSet()
             scenes()

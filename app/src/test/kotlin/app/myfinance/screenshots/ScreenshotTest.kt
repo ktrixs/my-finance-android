@@ -72,6 +72,7 @@ import app.myfinance.data.db.PaymentStatus
 import app.myfinance.data.settings.AppSettings
 import app.myfinance.data.settings.Appearance
 import app.myfinance.ingest.imap.GmailState
+import app.myfinance.insights.Budget
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Category
 import app.myfinance.insights.IndependenceBasis
@@ -116,6 +117,7 @@ import app.myfinance.ui.budgets.BudgetsStateBuilder
 import app.myfinance.ui.budgets.CandidateList
 import app.myfinance.ui.category.CategoryContent
 import app.myfinance.ui.category.CategoryStateBuilder
+import app.myfinance.ui.components.AboutTheExample
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingColumn
 import app.myfinance.ui.components.CategoryPickerContent
@@ -200,6 +202,7 @@ import app.myfinance.ui.theme.MyFinanceTheme
 import app.myfinance.widget.WidgetContent
 import app.myfinance.widget.WidgetViews
 import java.io.File
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import org.junit.Assert.assertEquals
@@ -611,6 +614,72 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = YOURS)
     fun newPlan() = shoot("25-new-7-plan") { PlanContent(PlanStateBuilder.build(PlanBasis.from(newcomer.ledger, data.today), "", 20, hasBudgets = false)) }
+
+    // The same someone with MoMo's alerts to come: every page shows what it will look like, marked as an example.
+
+    private val firstDay = SampleData.FirstDay
+
+    @Composable
+    private fun FirstHome(state: HomeUiState = firstDay.home(), alertsOff: Boolean = false) = HomeContent(state, momoAlertsOff = alertsOff, actions = HomeActions())
+
+    @Test @Config(qualifiers = YOURS)
+    fun firstHome() = shoot("27-example-1-home") { FirstHome() }
+
+    @Test @Config(qualifiers = YOURS)
+    fun firstHomeAlertsOff() = shoot("27-example-1-home-alerts-off-dark", dark = true) { FirstHome(alertsOff = true) }
+
+    /** With the first steps taken, all of the page. */
+    @Test @Config(qualifiers = TALL)
+    fun firstHomeSet() = shoot("27-example-1-home-set") {
+        FirstHome(firstDay.home(PlanSettings(nextPayday = LocalDate.of(2027, 1, 5)), listOf(Budget(null, 350_000))))
+    }
+
+    @Test @Config(qualifiers = "w360dp-h592dp-xhdpi")
+    fun firstHomeSmall() = still("27-example-1-home-small") { FirstHome() }
+
+    @Test @Config(qualifiers = "w846dp-h387dp-420dpi")
+    fun firstHomeLow() = still("27-example-1-home-low-dark", dark = true) { FirstHome() }
+
+    @Test @Config(qualifiers = "w360dp-h2600dp-xhdpi")
+    fun firstHomeLargestText() = still("27-example-1-home-text-2.0") {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) { FirstHome(alertsOff = true) }
+    }
+
+    @Test @Config(qualifiers = YOURS)
+    fun firstActivity() = shoot("27-example-2-activity") {
+        ActivityContent(ActivityStateBuilder.build(firstDay.ledger, newcomer.wallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today), query = "")
+    }
+
+    @Test @Config(qualifiers = TALLEST)
+    fun firstInsights() = shoot("27-example-4-insights") {
+        InsightsContent(InsightsStateBuilder.build(firstDay.ledger, emptyList(), december, "RWF", data.today))
+    }
+
+    @Test @Config(qualifiers = TALL)
+    fun firstBudgets() = shoot("27-example-5-budgets-dark", dark = true) {
+        BudgetsContent(BudgetsStateBuilder.build(firstDay.ledger, emptyList(), true, data.today, summaries = newcomer.summaries))
+    }
+
+    @Test @Config(qualifiers = YOURS)
+    fun firstMomo() = shoot("27-example-6-momo") { AccountContent(firstDay.home(), Wallet.MOMO) }
+
+    @Test @Config(qualifiers = TALL)
+    fun firstToday() = shoot("27-example-7-today") { TodayContent(firstDay.home()) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun firstCategory() = shoot("27-example-8-category-dark", dark = true) {
+        CategoryContent(CategoryStateBuilder.build(firstDay.ledger, emptyList(), Categories.GROCERIES.key, december, "RWF", data.today))
+    }
+
+    @Test @Config(qualifiers = YOURS)
+    fun firstPayee() = shoot("27-example-9-shop") {
+        PayeeContent(PayeeStateBuilder.build(firstDay.ledger, "n:SATURDAY MARKET", data.today), PayeeActions())
+    }
+
+    /** What a tap on the mark opens. */
+    @Test fun aboutTheExample() = still("27-example-about") { AboutTheExample() }
+
+    @Test fun aboutTheExampleDark() = still("27-example-about-dark", dark = true) { AboutTheExample() }
 
     /** The same money as on Home, so that both say the same is left today. */
     private fun budgetsState(plan: PlanSettings = PlanSettings(salaryMinor = 865_000, savePercent = 20)) =

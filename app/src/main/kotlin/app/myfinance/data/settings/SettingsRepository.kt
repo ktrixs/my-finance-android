@@ -126,6 +126,8 @@ data class AppSettings(
     /** The ones of the last days that were read, so that checks leave them out. */
     val cardEmailsRead: ReadEmails = ReadEmails.NONE,
     val cardEmailsError: String? = null,
+    /** You took away the example that stands in for your own payments until the first of them comes in. */
+    val exampleGone: Boolean = false,
     /** You were told what the phone permission is for when paying, and answered; without it, codes open in the dialer. */
     val phoneExplained: Boolean = false,
     /** You were shown what to paste and type in MTN's own menu. */
@@ -233,6 +235,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val BINANCE_LAST_MATCHED = intPreferencesKey("binance_last_matched")
         val BINANCE_MOVES = longPreferencesKey("binance_moves_ms")
         val BINANCE_MOVES_ERROR = stringPreferencesKey("binance_moves_error")
+        val EXAMPLE_GONE = booleanPreferencesKey("example_gone")
         val PHONE_EXPLAINED = booleanPreferencesKey("phone_explained")
         val MENU_EXPLAINED = booleanPreferencesKey("menu_explained")
         val MOMO_SIM = intPreferencesKey("momo_sim")
@@ -385,6 +388,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     suspend fun recordBinanceError(error: String) = edit { it[Keys.BINANCE_LAST_ERROR] = error }
 
     suspend fun setOnboarded() = edit { it[Keys.ONBOARDED] = true }
+
+    suspend fun takeExampleAway() = edit { it[Keys.EXAMPLE_GONE] = true }
 
     suspend fun setPinHash(hash: String, length: Int? = null) = edit {
         it[Keys.PIN_HASH] = hash
@@ -585,6 +590,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         cardEmailsReachedMs = this[Keys.CARD_EMAILS_REACHED],
         cardEmailsRead = ReadEmails.of(this[Keys.CARD_EMAILS_READ]),
         cardEmailsError = this[Keys.CARD_EMAILS_ERROR],
+        exampleGone = this[Keys.EXAMPLE_GONE] ?: false,
         phoneExplained = this[Keys.PHONE_EXPLAINED] ?: false,
         menuExplained = this[Keys.MENU_EXPLAINED] ?: false,
         momoSim = this[Keys.MOMO_SIM],

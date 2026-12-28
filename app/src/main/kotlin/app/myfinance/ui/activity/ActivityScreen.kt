@@ -36,9 +36,9 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.LedgerRepository
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.example.FirstDay
 import app.myfinance.insights.Hue
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
@@ -50,6 +50,7 @@ import app.myfinance.ui.components.ChoicePill
 import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.Company
 import app.myfinance.ui.components.EmptyState
+import app.myfinance.ui.components.ExamplePill
 import app.myfinance.ui.components.Initials
 import app.myfinance.ui.components.NoticeCard
 import app.myfinance.ui.components.PageEdge
@@ -83,7 +84,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -92,7 +92,7 @@ import kotlinx.coroutines.launch
 @OptIn(FlowPreview::class)
 @HiltViewModel
 class ActivityViewModel @Inject constructor(
-    analytics: AnalyticsRepository,
+    firstDay: FirstDay,
     ledger: LedgerRepository,
     private val sorter: Sorter,
     private val settings: SettingsRepository,
@@ -105,7 +105,7 @@ class ActivityViewModel @Inject constructor(
     private val flow = MutableStateFlow(FlowFilter.ALL)
 
     val state: StateFlow<ActivityUiState> = combine(
-        analytics.ledger.filterNotNull(),
+        firstDay.ledger,
         ledger.wallets,
         _query.debounce(150),
         combine(wallet, flow, ::Pair),
@@ -203,6 +203,7 @@ fun ActivityContent(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             TabTopBar("Activity", scroll, list, actions = {
+                if (state.example) ExamplePill()
                 if (state.binanceShown) CircleIconButton(AppIcons.Plus, "Add a Binance entry", onAddBinance)
             })
         },

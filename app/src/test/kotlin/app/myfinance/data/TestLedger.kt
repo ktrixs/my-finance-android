@@ -7,6 +7,7 @@ import androidx.room.Room
 import app.myfinance.budget.BudgetWatcher
 import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.example.FirstDay
 import app.myfinance.ingest.MessageIngestor
 import app.myfinance.ingest.binance.CardEmailSync
 import app.myfinance.ingest.imap.FakeMailbox
@@ -51,6 +52,7 @@ class TestLedger(folder: File, context: Application = RuntimeEnvironment.getAppl
     val binance = BinanceRepository(analytics, db.balanceChecks(), db.transactions(), ledger, settings, scope)
     val payBook = PayBook(analytics, ledger, binance, payments, settings, scope)
     val home = HomeNow(ledger, analytics, binance, settings)
+    val firstDay = FirstDay(analytics, ledger, binance, settings)
     val widgets: WidgetUpdater by lazy { WidgetUpdater(context, home, settings, scope) }
     val inFront = InFront()
     val questions by lazy { PaymentQuestions(context, analytics, settings, home, widgets, inFront, scope) }

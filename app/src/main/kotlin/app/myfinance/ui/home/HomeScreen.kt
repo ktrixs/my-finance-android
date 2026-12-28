@@ -1,5 +1,8 @@
 package app.myfinance.ui.home
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +53,7 @@ import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.EmptyState
+import app.myfinance.ui.components.ExamplePill
 import app.myfinance.ui.components.LocalHideAmounts
 import app.myfinance.ui.components.NoticeCard
 import app.myfinance.ui.components.PageEdge
@@ -82,6 +86,8 @@ import app.myfinance.ui.plan.MaybePaid
 import app.myfinance.ui.plan.MaybePaidCard
 import app.myfinance.ui.rememberTabListState
 import app.myfinance.ui.system.SystemSettings
+import app.myfinance.ui.system.rememberNotifyAccess
+import app.myfinance.ui.system.rememberSmsQuestion
 import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.Figures
 import java.time.LocalDate
@@ -112,20 +118,34 @@ data class HomeActions(
     val onOpenBinance: () -> Unit = {},
     /** Whether a payment from Binance was the payment to make it looks like. */
     val onMaybePaid: (MaybePaid, yes: Boolean) -> Unit = { _, _ -> },
+    /** The day the next salary comes, and the budget for a month: what someone new can say already. Null takes it back. */
+    val onSetPayday: (LocalDate?) -> Unit = {},
+    val onSetBudget: (Long?) -> Unit = {},
 )
 
 @Composable
 fun HomeScreen(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel()) {
     val state by viewModel.state.collectWhenSeen { it.loading }
     val toTop by viewModel.toTop.collectAsStateWithLifecycle()
-    val momo = rememberMomoAccess(viewModel.sms)
+    val budgetAlerts by viewModel.budgetAlerts.collectAsStateWithLifecycle()
+    val notify = rememberNotifyAccess(viewModel::setBudgetAlerts)
+    val sms = viewModel.sms
+    val momo = rememberMomoAccess(sms)
+    // With the new messages come the ones that are already in the inbox: your own months instead of the example.
+    val askForSms = rememberSmsQuestion(sms, onAllowed = viewModel::readInbox)
     val context = LocalContext.current
     HomeContent(
         state = state,
         momoAlertsOff = state.momoShown && !momo.sms && !momo.notifications,
         actions = actions.copy(
-            onTurnOnMomo = { SystemSettings.openNotificationAccess(context) },
+            onTurnOnMomo = { if (sms.available) askForSms() else SystemSettings.openNotificationAccess(context) },
             onMaybePaid = viewModel::answer,
+            onSetPayday = viewModel::setPayday,
+            onSetBudget = { limit ->
+                viewModel.setBudget(limit)
+                // As in Budgets: with the first one it is clear what the app wants to notify you of.
+                if (limit != null && budgetAlerts && !notify.can) notify.ask(insists = false)
+            },
         ),
         toTop = toTop,
         onTop = viewModel::atTop,
@@ -165,6 +185,8 @@ fun HomeContent(
                 scroll,
                 list,
                 actions = {
+                    // It stands beside the total, until that is scrolled away.
+                    AnimatedVisibility(state.example && totalGone, enter = fadeIn(), exit = fadeOut()) { ExamplePill(Modifier.padding(end = 6.dp)) }
                     CircleIconButton(if (hidden) AppIcons.EyeSlash else AppIcons.Eye, if (hidden) "Show amounts" else "Hide amounts", actions.onToggleHide)
                     CircleIconButton(AppIcons.Gear, "Settings", actions.onOpenSettings)
                 },
@@ -194,6 +216,11 @@ fun HomeContent(
             gap = 0.dp,
         ) {
             item("total") { TotalPart(state, padding.calculateTopPadding(), actions) }
+            state.firstSteps?.let { steps ->
+                item("steps") {
+                    FirstStepsCard(steps, momoAlertsOff, state.today, actions, Modifier.animateItem().padding(horizontal = ScreenPadding).padding(top = 8.dp))
+                }
+            }
             if (state.accounts.isNotEmpty()) {
                 item("accounts") {
                     // The stack has the words with least in them: an account's own page has the rest.
@@ -210,7 +237,7 @@ fun HomeContent(
                     )
                 }
             }
-            notices(state, momoAlertsOff, actions)
+            notices(state, momoAlertsOff && !state.example, actions)
             if (!state.loading && !state.hasTransactions) {
                 item("empty") {
                     EmptyState(
@@ -266,7 +293,10 @@ private fun TotalPart(state: HomeUiState, above: Dp, actions: HomeActions) {
         hills = if (days.known) with(days) { Modifier.readsDays("Your total on each of the last ${trend.size} days") } else Modifier,
     ) {
         Column(Modifier.padding(horizontal = PageEdge)) {
-            Text(read?.let { dayRead(it, state.trend, state.today) } ?: "Total balance", style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Text(read?.let { dayRead(it, state.trend, state.today) } ?: "Total balance", style = MaterialTheme.typography.titleMedium)
+                if (state.example) ExamplePill()
+            }
             ReadFigure(state.totalMinor, state.trend, read, "RWF", Figures.total, waiting = state.loading)
             state.totalNote?.let { Text(moneyWords(it), style = MaterialTheme.typography.bodyMedium, color = AppTheme.colors.muted) }
         }
@@ -345,7 +375,7 @@ private fun LazyListScope.notices(state: HomeUiState, momoAlertsOff: Boolean, ac
         box("momo-off") {
             NoticeCard(
                 title = "MoMo alerts are off",
-                text = "Turn on notification access so new MoMo SMS show up here within seconds.",
+                text = "Let My Finance read MoMo's SMS, and every payment shows up here within seconds.",
                 action = "Turn on",
                 onAction = actions.onTurnOnMomo,
                 icon = AppIcons.BellRinging,

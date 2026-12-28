@@ -26,6 +26,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
+import app.myfinance.example.FirstDay
 import app.myfinance.insights.BudgetState
 import app.myfinance.insights.Category
 import app.myfinance.insights.Hue
@@ -35,6 +36,7 @@ import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.BudgetBar
 import app.myfinance.ui.components.EmptyState
+import app.myfinance.ui.components.ExamplePill
 import app.myfinance.ui.components.MONTH
 import app.myfinance.ui.components.MonthBars
 import app.myfinance.ui.components.NoticeCard
@@ -63,7 +65,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -72,6 +73,7 @@ import kotlinx.coroutines.launch
 class CategoryViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val analytics: AnalyticsRepository,
+    firstDay: FirstDay,
     sorter: Sorter,
 ) : ViewModel() {
     private val key: String = checkNotNull(savedState.get<String>("key"))
@@ -79,7 +81,7 @@ class CategoryViewModel @Inject constructor(
     private val currency: String = savedState.get<String>("currency") ?: "RWF"
 
     val state: StateFlow<CategoryUiState> = combine(
-        analytics.ledger.filterNotNull(), analytics.budgets, sorter.filed { it.from.key == key },
+        firstDay.ledger, analytics.budgets, sorter.filed { it.from.key == key },
     ) { book, budgets, justFiled ->
         CategoryStateBuilder.build(book, budgets, key, month, currency, LocalDate.now(), justFiled)
     }
@@ -124,7 +126,9 @@ fun CategoryContent(
     var allPlaces by rememberSaveable { mutableStateOf(false) }
     val category = state.category
     Scaffold(
-        topBar = { AppTopBar(category?.name ?: "", onBack = onBack, over = list, subtitle = state.month.format(MONTH)) },
+        topBar = {
+            AppTopBar(category?.name ?: "", onBack = onBack, over = list, subtitle = state.month.format(MONTH), actions = { if (state.example) ExamplePill(Modifier.padding(start = 8.dp)) })
+        },
         containerColor = AppTheme.colors.page,
     ) { padding ->
         ArrivingList(
@@ -136,7 +140,9 @@ fun CategoryContent(
             if (category == null) return@ArrivingList
             val betting = state.betting
             if (betting != null) bettingParts(betting, state) else item("month") { MonthPart(category, state) }
-            if (state.canBudget) item("budget") { BudgetPart(category, state, onEdit = { editing = true }) }
+            // One of your own isn't set from an example.
+            val edit = { editing = true }.takeIf { !state.example }
+            if (state.canBudget && (edit != null || state.budget != null)) item("budget") { BudgetPart(category, state, edit) }
             if (state.places.isNotEmpty()) {
                 item("places") {
                     val more = state.places.size > PLACES && !allPlaces
@@ -211,7 +217,7 @@ private fun MonthPart(category: Category, state: CategoryUiState) {
 
 /** The month's limit for it and how much of that is left, or the offer to set one. */
 @Composable
-private fun BudgetPart(category: Category, state: CategoryUiState, onEdit: () -> Unit) {
+private fun BudgetPart(category: Category, state: CategoryUiState, onEdit: (() -> Unit)?) {
     val colors = AppTheme.colors
     val budget = state.budget
     if (budget == null) {
@@ -220,14 +226,14 @@ private fun BudgetPart(category: Category, state: CategoryUiState, onEdit: () ->
             state.suggestedBudgetMinor?.let { "About ${roughMoneyText(it, "RWF")} a month would suit your spending." }
                 ?: "Get a warning before you spend too much here.",
             action = "Set a budget",
-            onAction = onEdit,
+            onAction = onEdit ?: {},
             modifier = Modifier.padding(horizontal = ScreenPadding).padding(top = 12.dp),
             icon = AppIcons.ChartPie,
             hue = Hue.YELLOW,
         )
         return
     }
-    PagePart("Monthly budget", Modifier.padding(bottom = 8.dp), action = "Change", onAction = onEdit) {
+    PagePart("Monthly budget", Modifier.padding(bottom = 8.dp), action = onEdit?.let { "Change" }, onAction = onEdit ?: {}) {
         Column(Modifier.padding(horizontal = PageEdge)) {
             val over = budget.state == BudgetState.OVER
             Text(

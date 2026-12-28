@@ -55,6 +55,7 @@ import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.BinanceRepository
 import app.myfinance.data.LedgerRepository
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.example.FirstDay
 import app.myfinance.insights.BudgetState
 import app.myfinance.insights.BudgetStatus
 import app.myfinance.insights.Category
@@ -68,7 +69,9 @@ import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppSheet
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.CategoryAvatar
+import app.myfinance.ui.components.ExamplePill
 import app.myfinance.ui.components.HueAvatar
+import app.myfinance.ui.components.LocalExplainExample
 import app.myfinance.ui.components.NoticeCard
 import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.PagePart
@@ -130,16 +133,19 @@ class BudgetsViewModel @Inject constructor(
     private val analytics: AnalyticsRepository,
     private val settings: SettingsRepository,
     private val watcher: BudgetWatcher,
+    firstDay: FirstDay,
     ledger: LedgerRepository,
     binance: BinanceRepository,
 ) : ViewModel() {
     val state: StateFlow<BudgetsUiState> = combine(
-        analytics.ledger.filterNotNull(),
+        combine(firstDay.ledger, analytics.ledger.filterNotNull(), ::Pair),
         analytics.budgets,
         settings.settings.map { it.budgetAlerts to PlanSettings.of(it) }.distinctUntilChanged(),
         ledger.walletSummaries,
         binance.state,
-    ) { book, budgets, (alerts, plan), summaries, onBinance ->
+    ) { (shown, own), budgets, (alerts, plan), summaries, onBinance ->
+        // With a budget or a plan of your own the page is about that, and no example any more.
+        val book = if (budgets.isEmpty() && plan.salaryMinor == null) shown else own
         BudgetsStateBuilder.build(book, budgets, alerts, LocalDate.now(), plan, summaries, onBinance)
     }
         .flowOn(Dispatchers.Default)
@@ -197,10 +203,11 @@ fun BudgetsContent(
     val scroll = rememberBarOver(list)
     var editing by remember { mutableStateOf<Editing?>(null) }
     var picking by remember { mutableStateOf(false) }
+    val explain = LocalExplainExample.current
     val summary = state.summary
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        topBar = { TabTopBar("Budgets", scroll, list) },
+        topBar = { TabTopBar("Budgets", scroll, list, actions = { if (state.example) ExamplePill() }) },
         containerColor = AppTheme.colors.page,
     ) { padding ->
         ArrivingList(
@@ -212,7 +219,10 @@ fun BudgetsContent(
             val overall = state.overall
             item("overall") {
                 val above = padding.calculateTopPadding()
-                val edit = { editing = Editing(null, overall?.limitMinor, state.overallSuggestedMinor, state.overallAverageMinor) }
+                val edit = {
+                    // Nothing of an example is filled in for your own.
+                    editing = if (state.example) Editing(null, null, null, null) else Editing(null, overall?.limitMinor, state.overallSuggestedMinor, state.overallAverageMinor)
+                }
                 if (summary != null && overall == null) NoBudgetPart(state.overallAverageMinor, above, edit) else LeftPart(overall, state, above, edit)
             }
             if (summary == null) return@ArrivingList
@@ -230,14 +240,14 @@ fun BudgetsContent(
                         total > monthly -> "Together ${moneyText(total, "RWF")}, more than your monthly budget of ${moneyText(monthly, "RWF")}"
                         else -> "Together ${moneyText(total, "RWF")} of your ${moneyText(monthly, "RWF")} monthly budget"
                     },
-                    action = "Add",
+                    action = "Add".takeIf { !state.example },
                     onAction = { picking = true },
                 )
             }
             items(state.categories, key = { it.budget.categoryKey ?: "" }) { status ->
                 CategoryBudget(
                     status,
-                    onClick = { editing = Editing(status.category, status.limitMinor, null, null) },
+                    onClick = { if (state.example) explain() else editing = Editing(status.category, status.limitMinor, null, null) },
                     Modifier.animateItem().arrives().padding(horizontal = ScreenPadding).padding(bottom = 8.dp),
                 )
             }
@@ -421,7 +431,7 @@ private fun LeftPart(status: BudgetStatus?, state: BudgetsUiState, above: Dp, on
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
-                SmallButton("Change", onEdit, Modifier.offset(x = PageEdge - ScreenPadding))
+                SmallButton(if (state.example) "Set yours" else "Change", onEdit, Modifier.offset(x = PageEdge - ScreenPadding))
             }
             RollingAmount(minor?.let(::abs), "RWF", style = MaterialTheme.typography.displayLarge, quick = then != null)
             Text(status?.let { forToday(it, state.left) } ?: AnnotatedString(""), style = MaterialTheme.typography.bodyLarge)

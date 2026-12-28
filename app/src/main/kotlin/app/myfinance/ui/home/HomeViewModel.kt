@@ -1,5 +1,6 @@
 package app.myfinance.ui.home
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
@@ -7,6 +8,7 @@ import app.myfinance.data.BinanceRepository
 import app.myfinance.data.LedgerRepository
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.example.FirstDay
 import app.myfinance.ingest.imap.GmailConnection
 import app.myfinance.pay.KnownPayees
 import app.myfinance.pay.PayeeKind
@@ -16,6 +18,7 @@ import app.myfinance.ui.plan.MaybePaid
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,7 +26,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -33,6 +35,7 @@ import kotlinx.coroutines.launch
 class HomeViewModel @Inject constructor(
     ledger: LedgerRepository,
     private val analytics: AnalyticsRepository,
+    firstDay: FirstDay,
     binance: BinanceRepository,
     reviewItems: ReviewItemDao,
     payments: PaymentsRepository,
@@ -42,7 +45,7 @@ class HomeViewModel @Inject constructor(
 ) : ViewModel() {
     val state: StateFlow<HomeUiState> = combine(
         ledger.walletSummaries,
-        analytics.ledger.filterNotNull(),
+        firstDay.ledger,
         combine(analytics.budgets, reviewItems.observeCount(), payments.saved.map { KnownPayees.yours(PayeeKind.BANK, it) }.distinctUntilChanged(), ::Triple),
         binance.state,
         combine(settings.settings, ledger.alertsMissingDetails) { s, missing ->
@@ -76,7 +79,37 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { settings.setNextPayday(date, LocalDate.now()) }
     }
 
+    /** Sets the budget for a month, or takes it away with null. */
+    fun setBudget(limitMinor: Long?) {
+        viewModelScope.launch { if (limitMinor == null) analytics.removeBudget(null) else analytics.setBudget(null, limitMinor) }
+    }
+
+    /** Reads the MoMo SMS that are in the inbox already, for whoever has just let the app read them. */
+    fun readInbox() {
+        viewModelScope.launch {
+            try {
+                sms.importInbox()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RuntimeException) {
+                // Settings offers it as well, and says what went wrong.
+                Log.w(TAG, "Can't read the SMS inbox", e)
+            }
+        }
+    }
+
+    /** Whether you want to hear of a budget that runs out. */
+    val budgetAlerts: StateFlow<Boolean> = settings.settings.map { it.budgetAlerts }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun setBudgetAlerts(on: Boolean) {
+        viewModelScope.launch { settings.setBudgetAlerts(on) }
+    }
+
     fun answer(maybe: MaybePaid, yes: Boolean) {
         viewModelScope.launch { analytics.answer(maybe.txId, maybe.paymentId, yes) }
+    }
+
+    private companion object {
+        const val TAG = "Home"
     }
 }

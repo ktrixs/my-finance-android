@@ -16,6 +16,7 @@ import app.myfinance.data.db.StartedPaymentEntity
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletEntity
 import app.myfinance.data.settings.SyncedBalance
+import app.myfinance.example.ExampleMonths
 import app.myfinance.insights.Budget
 import app.myfinance.insights.CategorizerSettings
 import app.myfinance.insights.RateSource
@@ -29,6 +30,7 @@ import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.SavedPayee
 import app.myfinance.ui.home.BankLink
 import app.myfinance.ui.home.HomeStateBuilder
+import app.myfinance.ui.home.HomeUiState
 import app.myfinance.ui.home.PlanSettings
 import app.myfinance.ui.pay.PayData
 import java.math.BigDecimal
@@ -671,5 +673,22 @@ object SampleData {
         val ledger = AnalyticsRepository.build(emptyList(), wallets, emptyList(), today = today)
         val summaries = wallets.map { WalletSummary(it, balanceMinor = null, balanceAt = null, null, null, null) }
         val home get() = HomeStateBuilder.build(summaries, ledger, emptyList(), 0, today, zone = offset, bank = BankLink.NONE)
+    }
+
+    /** The same someone while the pages show an example. The [plan] and the [budgets] are what they have set on Home already. */
+    object FirstDay {
+        val ledger = ExampleMonths.ledger(wallets.first { it.type == Wallet.MOMO }, today.atTime(18, 40).atZone(offset))
+        fun home(plan: PlanSettings = PlanSettings(), budgets: List<Budget> = emptyList()) =
+            HomeStateBuilder.build(Newcomer.summaries, ledger, budgets, 0, today, zone = offset, bank = BankLink.NONE, plan = plan)
+
+        /** Home with the first payment of their own in it, in the place of the example. */
+        fun homeAfterFirst(plan: PlanSettings, budgets: List<Budget>): HomeUiState {
+            val first = todayRow(300_001, 1, 2_000, 18, 41, Template.MOMO_MERCHANT_PAYMENT, "HILLVIEW MARKET").copy(balanceAfterMinor = 148_300)
+            val summaries = Newcomer.summaries.map {
+                if (it.wallet.type == Wallet.MOMO) it.copy(balanceMinor = first.balanceAfterMinor, balanceAt = first.occurredAt) else it
+            }
+            val own = AnalyticsRepository.build(listOf(first), Newcomer.wallets, emptyList(), today = today)
+            return HomeStateBuilder.build(summaries, own, budgets, 0, today, zone = offset, bank = BankLink.NONE, plan = plan)
+        }
     }
 }

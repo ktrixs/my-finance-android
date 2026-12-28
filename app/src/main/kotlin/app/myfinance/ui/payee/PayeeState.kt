@@ -129,6 +129,8 @@ data class PayeeUiState(
     val since: LocalDate? = null,
     /** Newest first. */
     val entries: List<PayeeEntry> = emptyList(),
+    /** None of this is yours yet, so there is nothing to file, pay or say here. */
+    val example: Boolean = false,
 ) {
     val nothing: Boolean get() = !loading && entries.isEmpty()
 }
@@ -186,7 +188,8 @@ object PayeeStateBuilder {
 
         // The ones that are here because of a loan have another name in their message, or none.
         val own = rows.filter { it.categorized.matchKey?.let(ledger.people::of) == key }
-        val asking = own.firstOrNull { it.id in justFiled } ?: own.firstOrNull { it.unsorted }
+        val example = ledger.example != null
+        val asking = own.takeIf { !example }?.let { rows -> rows.firstOrNull { it.id in justFiled } ?: rows.firstOrNull { it.unsorted } }
         val wayOfMost = if (sums.paysYou) Direction.CREDIT else Direction.DEBIT
         return PayeeUiState(
             loading = false,
@@ -200,7 +203,7 @@ object PayeeStateBuilder {
             category = category,
             always = CategorySource.RULE in sources,
             guess = sources.firstOrNull() == CategorySource.GUESS,
-            filedBy = asking?.id ?: own.firstOrNull { it.entity.direction == wayOfMost }?.id ?: own.firstOrNull()?.id,
+            filedBy = if (example) null else asking?.id ?: own.firstOrNull { it.entity.direction == wayOfMost }?.id ?: own.firstOrNull()?.id,
             asks = asking?.toItem(today)?.copy(ask = ledger.ask(asking, today)),
             months = if (byMonth.values.any { it.times > 0 }) six.map { it to byMonth.getValue(it).minor.coerceAtLeast(0) } else emptyList(),
             month = month,
@@ -209,13 +212,14 @@ object PayeeStateBuilder {
             usualMinor = usual?.let { it[it.size / 2] },
             sameEachTime = usual != null && usual.first() == usual.last(),
             loan = open?.let(::openLoan) ?: settled?.let(::settledLoan),
-            payAgain = again?.let(::payAgain),
-            payAgainId = again?.id,
+            payAgain = again?.takeIf { !example }?.let(::payAgain),
+            payAgainId = again?.takeIf { !example }?.id,
             ever = ever,
             outMinor = sums.all.filter { it.txn.direction == Direction.DEBIT }.sumOf { it.txn.amountMinor },
             inMinor = sums.all.filter { it.txn.direction == Direction.CREDIT }.sumOf { it.txn.amountMinor },
             since = rows.last().categorized.txn.date,
             entries = entries(ledger, rows, accounts, category, person, today),
+            example = example,
         )
     }
 
