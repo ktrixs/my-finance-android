@@ -16,14 +16,9 @@ import android.view.View
 import android.widget.RemoteViews
 import app.myfinance.MainActivity
 import app.myfinance.R
-import app.myfinance.data.AnalyticsRepository
-import app.myfinance.data.BinanceRepository
-import app.myfinance.data.LedgerRepository
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.di.ApplicationScope
-import app.myfinance.ui.home.BankLink
-import app.myfinance.ui.home.HomeStateBuilder
-import app.myfinance.ui.home.PlanSettings
+import app.myfinance.ui.home.HomeNow
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.LocalDate
@@ -37,12 +32,9 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Keeps the home screen widget current. New MoMo or I&M alerts, a Binance sync, leaving the app and the
@@ -51,9 +43,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 @Singleton
 class WidgetUpdater @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val ledger: LedgerRepository,
-    private val analytics: AnalyticsRepository,
-    private val binance: BinanceRepository,
+    private val home: HomeNow,
     private val settings: SettingsRepository,
     @ApplicationScope scope: CoroutineScope,
 ) {
@@ -86,18 +76,7 @@ class WidgetUpdater @Inject constructor(
         val manager = AppWidgetManager.getInstance(context) ?: return@withLock
         val ids = manager.getAppWidgetIds(ComponentName(context, MoneyWidget::class.java))
         if (ids.isEmpty()) return@withLock
-        val current = settings.current()
-        val home = HomeStateBuilder.build(
-            summaries = ledger.walletSummaries.first(),
-            ledger = analytics.snapshot(),
-            budgets = analytics.budgetsNow(),
-            reviewCount = 0,
-            today = LocalDate.now(),
-            bank = BankLink(current.imapEmail, current.imapLastSyncMs, current.imapLastError, detailsReread = current.alertsUpToDate),
-            binance = withTimeoutOrNull(BINANCE_WAIT_MS) { binance.state.filterNotNull().first() },
-            plan = PlanSettings.of(current),
-        )
-        val content = WidgetContent.from(home, current.hideAmounts, LocalDateTime.now())
+        val content = WidgetContent.from(home.read(), settings.current().hideAmounts, LocalDateTime.now())
         ids.forEach { id -> manager.updateAppWidget(id, WidgetViews.build(context, content, manager.getAppWidgetOptions(id))) }
         askAtMidnight()
     }
@@ -117,7 +96,6 @@ class WidgetUpdater @Inject constructor(
     private companion object {
         const val TAG = "WidgetUpdater"
         const val DEBOUNCE_MS = 1_500L
-        const val BINANCE_WAIT_MS = 5_000L
     }
 }
 

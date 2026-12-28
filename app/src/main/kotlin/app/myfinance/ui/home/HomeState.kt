@@ -2,6 +2,7 @@ package app.myfinance.ui.home
 
 import app.myfinance.data.BinanceState
 import app.myfinance.data.Ledger
+import app.myfinance.data.LedgerRow
 import app.myfinance.data.Money
 import app.myfinance.data.MoneyTotal
 import app.myfinance.data.WalletSummary
@@ -24,6 +25,7 @@ import app.myfinance.pay.KnownPayee
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.Company
 import app.myfinance.ui.components.TxItem
+import app.myfinance.ui.components.asks
 import app.myfinance.ui.components.spendingMinor
 import app.myfinance.ui.components.toItem
 import app.myfinance.ui.pay.PayTab
@@ -255,9 +257,9 @@ object HomeStateBuilder {
             summary = Analytics.month(ledger.inRwf, YearMonth.from(today), CURRENCY, today),
             upcoming = recurring.filter { !it.nextDate.isAfter(today.plusDays(31)) }.sortedBy { it.nextDate }.take(3),
             recurringMonthlyMinor = recurring.sumOf { it.monthlyMinor },
-            recent = ledger.rows.take(RECENT).map { it.toItem(today) },
+            recent = items(ledger, ledger.rows.take(RECENT), today) { it.toItem(today) },
             left = LeftNow.of(summaries, ledger, LeftNow.monthly(budgets, ledger, today), plan, today, binance, recurring),
-            spentToday = ledger.rows.filter { it.categorized.txn.date == today && it.spendingMinor() != 0L }.map { it.toItem() },
+            spentToday = items(ledger, ledger.rows.filter { it.categorized.txn.date == today && it.spendingMinor() != 0L }, today) { it.toItem() },
             maybePaid = MaybePaid.of(ledger, today).firstOrNull(),
         )
     }
@@ -275,6 +277,12 @@ object HomeStateBuilder {
         return rwf.zip(usdt) { r, u -> if (r == null) null else r + (u?.let { BinanceBook.toRwf(it, rate) } ?: 0L) }
     }
 
+    /** A short list of [rows], which asks what those were for that have no category yet. */
+    private fun items(ledger: Ledger, rows: List<LedgerRow>, today: LocalDate, item: (LedgerRow) -> TxItem): List<TxItem> {
+        val asks = ledger.asks(rows, today)
+        return rows.map { row -> item(row).copy(ask = asks[row.id]) }
+    }
+
     private fun accounts(wallets: List<WalletCardUi>, ledger: Ledger, binance: BinanceState?, today: LocalDate): List<AccountUi> {
         val from = today.minusDays(29)
         return wallets.filter { it.type != Wallet.MOMO_ADVANCE }.map { card ->
@@ -286,7 +294,7 @@ object HomeStateBuilder {
                 } else {
                     BalanceHistory.daily(ledger.balances.filter { it.walletId == card.id }, from, today)
                 },
-                recent = ledger.rows.asSequence().filter { it.wallet.type in own }.take(RECENT_OF_ONE).map { it.toItem(today, within = card.type) }.toList(),
+                recent = items(ledger, ledger.rows.asSequence().filter { it.wallet.type in own }.take(RECENT_OF_ONE).toList(), today) { it.toItem(today, within = card.type) },
                 overdraft = wallets.firstOrNull { it.type == Wallet.MOMO_ADVANCE }?.takeIf { card.type == Wallet.MOMO && ledger.overdraft.used },
             )
         }

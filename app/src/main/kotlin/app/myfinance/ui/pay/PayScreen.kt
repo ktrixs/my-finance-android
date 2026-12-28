@@ -329,6 +329,7 @@ fun PayContent(
             },
             onDismiss = { choosingCategory = false },
             title = "What is it for?",
+            likely = state.likely,
         )
     }
     if (changingSim) {

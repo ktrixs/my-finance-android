@@ -76,6 +76,7 @@ import app.myfinance.ui.components.AppSwitch
 import app.myfinance.ui.components.AppTextField
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingColumn
+import app.myfinance.ui.components.Ask
 import app.myfinance.ui.components.CardGap
 import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.CategoryPickerSheet
@@ -89,6 +90,8 @@ import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.RowLine
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SmallButton
+import app.myfinance.ui.components.SortHere
+import app.myfinance.ui.components.ask
 import app.myfinance.ui.components.categoryIcon
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.moneyWords
@@ -99,6 +102,7 @@ import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.pay.PayText
 import app.myfinance.ui.pay.TokenCard
 import app.myfinance.ui.pay.TokenUi
+import app.myfinance.ui.sort.Sorter
 import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.Figures
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -142,6 +146,8 @@ data class TransactionDetail(
     val payAgain: PayRoute? = null,
     /** The electricity it bought. */
     val token: TokenUi? = null,
+    /** What to ask about it, while it has no category. */
+    val ask: Ask? = null,
 )
 
 @HiltViewModel
@@ -150,6 +156,7 @@ class TransactionViewModel @Inject constructor(
     private val ledger: LedgerRepository,
     private val analytics: AnalyticsRepository,
     private val binance: BinanceRepository,
+    private val sorter: Sorter,
     payments: PaymentsRepository,
 ) : ViewModel() {
     private val id: Long = checkNotNull(savedState.get<Long>("id"))
@@ -181,6 +188,7 @@ class TransactionViewModel @Inject constructor(
                     buySynced = buy != null && book?.rows?.firstOrNull { r -> r.id == buy.usdtTxId }?.entity?.source == SourceChannel.API,
                     payAgain = row?.categorized?.txn?.let(PaymentMatch::routesOf)?.firstOrNull(),
                     token = TokenUi.of(it, TokenUi.meters(saved)),
+                    ask = row?.let { r -> book.ask(r, LocalDate.now()) },
                 )
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -208,10 +216,7 @@ class TransactionViewModel @Inject constructor(
             tx.counterparty?.takeIf { tx.template in PERSON_TEMPLATES && PersonNames.words(it).size >= 2 }
     }
 
-    fun setCategory(category: Category, everyTime: Boolean) {
-        val row = detail.value?.row ?: return
-        viewModelScope.launch { analytics.setCategory(row, category.key, everyTime) }
-    }
+    fun setCategory(category: Category, everyTime: Boolean) = sorter.file(id, category, everyTime)
 
     fun setNote(note: String) {
         viewModelScope.launch { analytics.setNote(id, note) }
@@ -318,8 +323,8 @@ fun TransactionContent(
                 current.token?.let { TokenCard(it) }
                 if (row != null && category != null) {
                     DetailBox(
-                        category.name,
-                        sourceText(row.categorized.source, TxText.payee(tx)),
+                        if (current.ask != null) "What was it for?" else category.name,
+                        if (current.ask != null) "${category.name}, until you say" else sourceText(row.categorized.source, TxText.payee(tx)),
                         onClick = { picking = true },
                         mark = { CategoryAvatar(category, size = MARK) },
                         end = AppIcons.Pencil,
@@ -329,6 +334,8 @@ fun TransactionContent(
                             Spacer(Modifier.height(10.dp))
                             Text(moneyWords(it), style = MaterialTheme.typography.bodyMedium, color = AppTheme.colors.muted)
                         }
+                        val item = remember(row, current.ask) { row.toItem(today).copy(ask = current.ask) }
+                        SortHere(item, Modifier.padding(top = 6.dp))
                     }
                 }
                 if (category?.type == CategoryType.LOAN && row != null) {
@@ -376,6 +383,8 @@ fun TransactionContent(
                 current = category,
                 direction = tx.direction,
                 payee = row.categorized.matchKey?.let { TxText.payee(tx) },
+                title = if (current.ask != null) "What was it for?" else "Choose a category",
+                likely = current.ask?.likely.orEmpty(),
                 canAlwaysLoan = current.alwaysLoan != null && tx.loanWith == null,
                 onPick = { picked, everyTime ->
                     picking = false

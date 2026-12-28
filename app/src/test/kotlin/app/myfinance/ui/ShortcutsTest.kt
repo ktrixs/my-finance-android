@@ -39,7 +39,10 @@ class ShortcutsTest {
     /** A notification on screen is known by where its reminder leads: a number that changed would leave the old one standing. */
     @Test
     fun `reminders keep the numbers they had`() {
-        assertEquals(listOf(Opens.HOME, Opens.INSIGHTS, Opens.SEND, Opens.PAY_SHOP, Opens.TO_BANK, Opens.SEND_AIRTEL), Opens.entries.toList())
+        assertEquals(
+            listOf(Opens.HOME, Opens.INSIGHTS, Opens.SEND, Opens.PAY_SHOP, Opens.TO_BANK, Opens.SEND_AIRTEL, Opens.TO_SORT),
+            Opens.entries.toList(),
+        )
     }
 
     @Test

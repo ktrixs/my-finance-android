@@ -230,6 +230,9 @@ interface CategoryRuleDao {
     @Query("SELECT * FROM category_rules")
     suspend fun all(): List<CategoryRuleEntity>
 
+    @Query("SELECT * FROM category_rules WHERE match_key = :matchKey")
+    suspend fun byKey(matchKey: String): CategoryRuleEntity?
+
     @Upsert
     suspend fun upsert(rule: CategoryRuleEntity)
 

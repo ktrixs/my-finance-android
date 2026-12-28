@@ -566,6 +566,11 @@ internal object Keywords {
     /** Whether [name] is a betting company's. */
     fun isBetting(name: String): Boolean = bettingIndex.match(name) != null
 
+    /** The category of the words that begin like [word], for a name a message cut short in the middle of one. */
+    fun beginningWith(word: String): Category? = debit
+        .firstOrNull { entry -> entry.category != Categories.FEES && entry != betting && entry.words.any { it.startsWith(word) } }
+        ?.category
+
     /** The words of [entries] by their first word, so a text is read once however many words there are. */
     private class Index(private val entries: List<Entry>) {
         /** A word or phrase, and the place of its category in the list. */

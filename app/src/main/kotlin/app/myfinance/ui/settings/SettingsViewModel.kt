@@ -140,6 +140,7 @@ class SettingsViewModel @Inject constructor(
                 Notify.BUDGETS -> settingsRepository.setBudgetAlerts(on)
                 Notify.BILLS -> settingsRepository.setBillReminders(on)
                 Notify.MONTH -> settingsRepository.setMonthReview(on)
+                Notify.WHAT_FOR -> settingsRepository.setAskWhatFor(on)
             }
         }
     }

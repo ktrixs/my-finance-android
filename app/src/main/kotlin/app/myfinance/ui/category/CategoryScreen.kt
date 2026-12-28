@@ -48,6 +48,7 @@ import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.roughMoneyText
 import app.myfinance.ui.components.transactionDays
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.sort.Sorter
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -69,13 +70,16 @@ import kotlinx.coroutines.launch
 class CategoryViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val analytics: AnalyticsRepository,
+    sorter: Sorter,
 ) : ViewModel() {
     private val key: String = checkNotNull(savedState.get<String>("key"))
     private val month: YearMonth = savedState.get<String>("month")?.let { runCatching { YearMonth.parse(it) }.getOrNull() } ?: YearMonth.now()
     private val currency: String = savedState.get<String>("currency") ?: "RWF"
 
-    val state: StateFlow<CategoryUiState> = combine(analytics.ledger.filterNotNull(), analytics.budgets) { book, budgets ->
-        CategoryStateBuilder.build(book, budgets, key, month, currency, LocalDate.now())
+    val state: StateFlow<CategoryUiState> = combine(
+        analytics.ledger.filterNotNull(), analytics.budgets, sorter.filed { it.from.key == key },
+    ) { book, budgets, justFiled ->
+        CategoryStateBuilder.build(book, budgets, key, month, currency, LocalDate.now(), justFiled)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CategoryUiState())

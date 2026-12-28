@@ -55,13 +55,13 @@ import app.myfinance.ui.components.NoticeCard
 import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.PagePart
 import app.myfinance.ui.components.PartTitle
+import app.myfinance.ui.components.PaymentRow
 import app.myfinance.ui.components.RecurringRow
 import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.Shrinking
 import app.myfinance.ui.components.SlidesOn
 import app.myfinance.ui.components.TabTopBar
-import app.myfinance.ui.components.TransactionRow
 import app.myfinance.ui.components.TxItem
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.moneyWords
@@ -400,7 +400,7 @@ internal fun LazyListScope.latest(title: String, rows: List<TxItem>, fresh: Set<
         PartTitle(title, Modifier.animateItem().arrives().padding(bottom = 6.dp), action = "See all", onAction = onAll)
     }
     items(rows, key = { "tx-${it.id}" }, contentType = { "transaction" }) { row ->
-        TransactionRow(row, onClick = { onOpen(row.id) }, Modifier.animateItem().arrives().lightsUp(row.id in fresh))
+        PaymentRow(row, onClick = { onOpen(row.id) }, Modifier.animateItem().arrives().lightsUp(row.id in fresh))
     }
 }
 

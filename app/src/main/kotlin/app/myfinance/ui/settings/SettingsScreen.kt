@@ -248,6 +248,13 @@ fun SettingsContent(
 
             PagePart("Notifications") {
                 SwitchRow(
+                    "Ask what a payment was for",
+                    "As soon as you pay someone the app doesn't know yet, with categories to pick from",
+                    settings.askWhatFor,
+                    { changes.onNotify(Notify.WHAT_FOR, it) },
+                    icon = AppIcons.Tag,
+                )
+                SwitchRow(
                     "Budget alerts",
                     "At 80%, and when a budget runs out",
                     settings.budgetAlerts,
@@ -268,7 +275,7 @@ fun SettingsContent(
                     { changes.onNotify(Notify.MONTH, it) },
                     icon = AppIcons.ChartBar,
                 )
-                if (!facts.canNotify && (settings.budgetAlerts || settings.billReminders || settings.monthReview)) {
+                if (!facts.canNotify && (settings.askWhatFor || settings.budgetAlerts || settings.billReminders || settings.monthReview)) {
                     Text(
                         "Android isn't letting the app notify you yet, so these can't reach you.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -493,4 +500,4 @@ private fun FareRangeDialog(minMinor: Long, maxMinor: Long, onDismiss: () -> Uni
 }
 
 /** The notifications Settings can switch on, each of which needs Android's permission first. */
-enum class Notify { BUDGETS, BILLS, MONTH }
+enum class Notify { WHAT_FOR, BUDGETS, BILLS, MONTH }

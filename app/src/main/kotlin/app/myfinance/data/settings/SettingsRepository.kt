@@ -69,6 +69,8 @@ data class AppSettings(
     val billReminders: Boolean = true,
     /** On the 1st, a notification with what last month's money did. */
     val monthReview: Boolean = true,
+    /** Ask in a notification what a payment was for, when the app can't tell. */
+    val askWhatFor: Boolean = true,
     /** Hide balances on the home screen, for when someone is looking over your shoulder. */
     val hideAmounts: Boolean = false,
     /** Whether the app is light, dark, or as the phone is. */
@@ -204,6 +206,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val BUDGET_ALERTS_SENT = stringSetPreferencesKey("budget_alerts_sent")
         val BILL_REMINDERS = booleanPreferencesKey("bill_reminders")
         val MONTH_REVIEW = booleanPreferencesKey("month_review")
+        val ASK_WHAT_FOR = booleanPreferencesKey("ask_what_for")
         val REMINDERS_SENT = stringSetPreferencesKey("reminders_sent")
         val HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts")
         val APPEARANCE = stringPreferencesKey("appearance")
@@ -298,6 +301,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         if (prefs[Keys.OWNER_NAME].isNullOrBlank() && backup.ownerName.isNotBlank()) prefs[Keys.OWNER_NAME] = backup.ownerName
         if (backup.learnedNames.isNotEmpty()) prefs[Keys.LEARNED_NAMES] = prefs[Keys.LEARNED_NAMES].orEmpty() + backup.learnedNames
         prefs[Keys.BUDGET_ALERTS] = backup.budgetAlerts
+        prefs[Keys.ASK_WHAT_FOR] = backup.askWhatFor
         prefs[Keys.HIDE_AMOUNTS] = backup.hideAmounts
         if (backup.appearance != null && prefs[Keys.APPEARANCE] == null) prefs[Keys.APPEARANCE] = Appearance.of(backup.appearance).name
         prefs[Keys.FARE_GUESS] = backup.fareGuess
@@ -474,6 +478,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
 
     suspend fun setMonthReview(enabled: Boolean) = edit { it[Keys.MONTH_REVIEW] = enabled }
 
+    suspend fun setAskWhatFor(enabled: Boolean) = edit { it[Keys.ASK_WHAT_FOR] = enabled }
+
     /** Reminders already sent, as "bills|2026-12-23" or "month|2026-11". */
     suspend fun remindersSent(): Set<String> = store.data.first()[Keys.REMINDERS_SENT].orEmpty()
 
@@ -548,6 +554,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         budgetAlerts = this[Keys.BUDGET_ALERTS] ?: true,
         billReminders = this[Keys.BILL_REMINDERS] ?: true,
         monthReview = this[Keys.MONTH_REVIEW] ?: true,
+        askWhatFor = this[Keys.ASK_WHAT_FOR] ?: true,
         hideAmounts = this[Keys.HIDE_AMOUNTS] ?: false,
         appearance = Appearance.of(this[Keys.APPEARANCE]),
         openingScene = this[Keys.OPENING_SCENE] ?: true,

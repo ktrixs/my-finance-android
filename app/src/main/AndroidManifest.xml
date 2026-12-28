@@ -5,7 +5,7 @@
     <!-- Gmail (IMAP) for I&M alerts. Nothing else is sent anywhere. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Budget alerts and reminders. Asked for when you switch one on. -->
+    <!-- Budget alerts, reminders, and the question what a payment was for. Asked for when you want one of them. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Opens MTN's *182# code when you tap Pay. Asked for at your first payment; without it the dialer opens instead. -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
@@ -53,6 +53,11 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- The buttons of the notification that asks what a payment was for. -->
+        <receiver
+            android:name=".reminders.PaymentAnswer"
+            android:exported="false" />
 
         <!-- The home screen widget: what is left to spend today, your total, and this month's spending. -->
         <receiver

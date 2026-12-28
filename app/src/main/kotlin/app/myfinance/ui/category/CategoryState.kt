@@ -17,6 +17,7 @@ import app.myfinance.insights.PlaceTotal
 import app.myfinance.parser.Direction
 import app.myfinance.ui.TxText
 import app.myfinance.ui.components.DayGroup
+import app.myfinance.ui.components.asks
 import app.myfinance.ui.components.groupByDay
 import app.myfinance.ui.components.toItem
 import java.time.LocalDate
@@ -59,7 +60,10 @@ data class CategoryUiState(
 )
 
 object CategoryStateBuilder {
-    fun build(ledger: Ledger, budgets: List<Budget>, key: String, month: YearMonth, currency: String, today: LocalDate): CategoryUiState {
+    /** Those that were [justFiled] somewhere else are still listed: the line that takes it back is under them. */
+    fun build(
+        ledger: Ledger, budgets: List<Budget>, key: String, month: YearMonth, currency: String, today: LocalDate, justFiled: Set<Long> = emptySet(),
+    ): CategoryUiState {
         val category = Categories.byKey(key) ?: return CategoryUiState(loading = false, today = today, month = month, currency = currency)
         val all = ledger.countedIn(currency)
         val current = YearMonth.from(today)
@@ -67,10 +71,13 @@ object CategoryStateBuilder {
         val total = (summary.categories + summary.incomeCategories).firstOrNull { it.category.key == key }
         val inMonth = ledger.rows.filter { row -> row.countedIn(currency).txn.let { it.currency == currency && it.isIn(month) } }
         val isFees = key == Categories.FEES.key
-        val rows: List<LedgerRow> = inMonth.filter { it.categorized.category.key == key || (isFees && it.feeMinor > 0) }
+        fun belongs(row: LedgerRow) = row.categorized.category.key == key || (isFees && row.feeMinor > 0)
+        val rows = inMonth.filter { belongs(it) }
         val spending = category.type == CategoryType.SPENDING
         val budget = budgets.firstOrNull { it.categoryKey == key && it.currency == currency }
         val average = if (spending) Analytics.averageMonthly(all, key, current, 3, currency) else null
+        val listed = if (justFiled.isEmpty()) rows else inMonth.filter { belongs(it) || it.id in justFiled }
+        val asks = ledger.asks(listed, today)
         return CategoryUiState(
             loading = false,
             today = today,
@@ -89,10 +96,11 @@ object CategoryStateBuilder {
             places = if (spending && !isFees) Analytics.places(rows.map { it.countedIn(currency) }) else emptyList(),
             betting = if (category == Categories.BETTING) betting(all, month, currency) else null,
             days = groupByDay(
-                rows,
+                listed,
                 today,
                 dayTotal = { day ->
-                    day.sumOf { r ->
+                    // What was just filed somewhere else is still listed, but no longer counts here.
+                    day.filter { belongs(it) }.sumOf { r ->
                         val t = r.countedIn(currency).txn
                         when {
                             isFees && r.categorized.category.key != key -> t.feeMinor
@@ -112,7 +120,7 @@ object CategoryStateBuilder {
                         category = Categories.FEES,
                     )
                 } else {
-                    row.toItem()
+                    row.toItem().copy(ask = asks[row.id])
                 }
             },
         )

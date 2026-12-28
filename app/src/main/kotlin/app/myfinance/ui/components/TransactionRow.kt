@@ -49,6 +49,8 @@ data class TxItem(
     val time: String,
     /** What it counts for in RWF, for spending and income on Binance; null for everything else. */
     val rwfMinor: Long? = null,
+    /** It has no category yet, and this is where the list asks for one. */
+    val ask: Ask? = null,
 )
 
 /** One day of a transaction list, with what was spent that day in RWF. */
@@ -118,7 +120,7 @@ fun TransactionRow(item: TxItem, onClick: () -> Unit, modifier: Modifier = Modif
         modifier.fillMaxWidth().opensNext().clickable(onClick = onClick).padding(horizontal = PageEdge, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CategoryAvatar(item.category)
+        ChangingAvatar(item.category)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             if (tightRows()) {
@@ -201,7 +203,7 @@ fun LazyListScope.transactionDays(days: List<DayGroup>, currency: String, onOpen
     days.forEach { day ->
         item("h-${day.date}", "day") { DayHeader(day.title, day.spentMinor, currency, Modifier.animateItem().arrives()) }
         items(day.items, key = { item -> item.id }, contentType = { "transaction" }) { item ->
-            TransactionRow(item, onClick = { onOpen(item.id) }, Modifier.animateItem().arrives())
+            PaymentRow(item, onClick = { onOpen(item.id) }, Modifier.animateItem().arrives())
         }
     }
 }
