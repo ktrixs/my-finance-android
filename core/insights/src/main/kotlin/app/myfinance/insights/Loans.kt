@@ -97,8 +97,7 @@ object Loans {
         txn.loanWith?.let(MatchKeys::normalize)?.takeIf { it.isNotEmpty() }?.let { "n:$it" } ?: MatchKeys.of(txn)
 
     fun personName(txn: Txn): String =
-        Names.display(txn.loanWith?.takeIf { it.isNotBlank() } ?: txn.counterparty?.takeIf { it.isNotBlank() } ?: txn.description)
-            .ifEmpty { "Someone" }
+        (txn.loanWith?.takeIf { it.isNotBlank() }?.let(Names::display) ?: Names.payee(txn)).ifEmpty { "Someone" }
 
     fun build(categorized: List<Categorized>, settlements: List<LoanSettlement> = emptyList()): LoanBook {
         if (categorized.none { it.category == Categories.LOANS } && settlements.isEmpty()) {

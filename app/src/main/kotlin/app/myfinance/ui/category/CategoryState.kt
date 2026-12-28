@@ -93,7 +93,7 @@ object CategoryStateBuilder {
             canBudget = spending && currency == "RWF",
             budget = budget?.let { BudgetMath.status(it, ledger.budgetMonth(month, currency, today, summary)) },
             suggestedBudgetMinor = BudgetMath.suggestFor(category, average),
-            places = if (spending && !isFees) Analytics.places(rows.map { it.countedIn(currency) }) else emptyList(),
+            places = if (spending && !isFees) Analytics.places(rows.map { it.countedIn(currency) }, ledger.people) else emptyList(),
             betting = if (category == Categories.BETTING) betting(all, month, currency) else null,
             days = groupByDay(
                 listed,

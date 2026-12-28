@@ -60,6 +60,9 @@ import app.myfinance.ui.loans.LoansStateBuilder
 import app.myfinance.ui.pay.PayTab
 import app.myfinance.ui.pay.PayTabContent
 import app.myfinance.ui.pay.TokensContent
+import app.myfinance.ui.payee.PayeeActions
+import app.myfinance.ui.payee.PayeeContent
+import app.myfinance.ui.payee.PayeeStateBuilder
 import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanContent
 import app.myfinance.ui.plan.PlanStateBuilder
@@ -174,7 +177,13 @@ class HiddenAmountsTest {
     fun category() = check { CategoryContent(CategoryStateBuilder.build(data.ledger, data.budgets, Categories.GROCERIES.key, december, "RWF", data.today)) }
 
     @Test
-    fun loans() = check { LoansContent(LoansStateBuilder.build(data.ledger, data.rules), expandedKeys = setOf("n:SANDRINE UWERA")) }
+    fun loans() = check { LoansContent(LoansStateBuilder.build(data.ledger, data.rules)) }
+
+    @Test
+    fun shop() = check { PayeeContent(PayeeStateBuilder.build(data.ledger, "n:HILLVIEW MARKET", data.today), PayeeActions()) }
+
+    @Test
+    fun personWithALoan() = check { PayeeContent(PayeeStateBuilder.build(data.ledger, "n:SANDRINE UWERA", data.today), PayeeActions()) }
 
     @Test
     fun binance() = check { BinanceContent(BinanceUi.build(data.binanceSyncedState, data.today), BinanceActions()) }

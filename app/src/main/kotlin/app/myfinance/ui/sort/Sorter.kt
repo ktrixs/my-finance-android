@@ -75,7 +75,7 @@ class Sorter @Inject constructor(
         val ledger = analytics.ledger.value ?: return
         val row = ledger.rows.firstOrNull { it.id == id } ?: return
         val filed = JustFiled.of(ledger, row, category, everyTime)
-        val payee = row.categorized.matchKey.takeIf { filed.everyTime }
+        val payee = row.categorized.matchKey.takeIf { filed.everyTime }?.let(ledger.people::of)
         // What was said about other payments to the same payee is no longer so.
         val outdated = ways.filter { (other, way) -> payee != null && way.payee == payee && other != id }.keys
         ways -= outdated

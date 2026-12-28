@@ -68,6 +68,7 @@ data class CategorizerSettings(
  * [GivenBack]), then what the app can tell from the message or from who pays your salary, and last its guesses.
  */
 class Categorizer(
+    /** The oldest first. */
     rules: Map<String, String> = emptyMap(),
     private val settings: CategorizerSettings = CategorizerSettings(),
     /**
@@ -76,7 +77,11 @@ class Categorizer(
      */
     history: List<Txn> = emptyList(),
 ) {
-    private val payeeRules = withPlainBankNames(rules.filterKeys { PersonNames.nameOfRule(it) == null })
+    private val payeeRules = withShopsOfOldCodes(withPlainBankNames(rules.filterKeys { PersonNames.nameOfRule(it) == null }))
+
+    /** What you filed someone under goes for their name however a message writes it. The latest rule counts. */
+    private val samePeople: SamePeople by lazy { SamePeople.among(history) }
+    private val rulesOfPeople: Map<String, String> by lazy { payeeRules.mapKeys { (key, _) -> samePeople.of(key) } }
     private val personRules = rules.mapNotNull { (key, category) -> PersonNames.nameOfRule(key)?.let { PersonNames.words(it) to category } }
     private val ownerWords = settings.ownerNames.map(PersonNames::words).filter { it.isNotEmpty() }
     private val ownTransfers: Set<Long> by lazy {
@@ -108,14 +113,10 @@ class Categorizer(
         if (txn.conversionId != null && txn.conversionId != txn.id) {
             return Categorized(txn, Categories.TRANSFERS, CategorySource.AUTO, key)
         }
-        if (key != null) {
-            Categories.byKey(payeeRules[key])?.takeIf { fits(it, txn) }?.let {
-                return Categorized(txn, it, CategorySource.RULE, key)
-            }
-        }
+        payeeRule(txn, key)?.let { return Categorized(txn, it, CategorySource.RULE, key) }
         withMokash(txn, key)?.let { return Categorized(txn, it, CategorySource.AUTO, key, otherSide = Wallet.MOKASH) }
         if (isOwnMoneyMoving(txn)) return Categorized(txn, Categories.TRANSFERS, CategorySource.AUTO, key)
-        personRule(txn)?.let { return Categorized(txn, it, CategorySource.RULE, key) }
+        personRule(txn, key)?.let { return Categorized(txn, it, CategorySource.RULE, key) }
         if (txn.id in ownTransfers) return Categorized(txn, Categories.TRANSFERS, CategorySource.AUTO, key)
         // A payment that came back takes itself off what was spent, rather than counting as money earned.
         givenBack[txn.id]?.let { return Categorized(txn, categorize(it).category, CategorySource.AUTO, key) }
@@ -180,23 +181,30 @@ class Categorizer(
     private fun mayBeOwn(t: Txn): Boolean {
         val placed = placedByYou(t)
         if (placed != null) return placed == Categories.TRANSFERS
-        return t.conversionId == null && (isOwnMoneyMoving(t) || personRule(t) == null)
+        return t.conversionId == null && (isOwnMoneyMoving(t) || personRule(t, MatchKeys.of(t)) == null)
     }
 
     /** Your pick for this transaction, or your rule for its payee. */
     private fun placedByYou(t: Txn): Category? =
-        Categories.byKey(t.categoryOverride) ?: Categories.byKey(payeeRules[MatchKeys.of(t)])?.takeIf { fits(it, t) }
+        Categories.byKey(t.categoryOverride) ?: payeeRule(t, MatchKeys.of(t))
+
+    /** Your rule for whoever [t] went to or came from, by their [key]. */
+    private fun payeeRule(t: Txn, key: String?): Category? =
+        if (key == null) null else Categories.byKey(payeeRules[key])?.takeIf { fits(it, t) }
 
     /** A salary paid into I&M, whose alert says so in words, unless you placed it somewhere else. */
     private fun isPayroll(t: Txn): Boolean = t.template == Template.IMBANK_EMAIL_ALERT && t.direction == Direction.CREDIT &&
         (placedByYou(t) ?: BuiltInRules.categorize(t).first) == Categories.SALARY
 
-    /** Your rule for a person (someone you lend to), whichever way the message spells their name. */
-    private fun personRule(t: Txn): Category? {
-        if (personRules.isEmpty() || t.template !in PERSON_TEMPLATES) return null
-        val categoryKey = personRules.firstOrNull { (person, _) -> names(t, person) }?.second ?: return null
-        return Categories.byKey(categoryKey)?.takeIf { fits(it, t) }
-    }
+    /** Your rule for a person, whichever way the message spells their name: that you lend to them, or else where you filed another spelling. */
+    private fun personRule(t: Txn, key: String?): Category? =
+        Categories.byKey(lendTo(t) ?: ruleOfTheSamePerson(t, key))?.takeIf { fits(it, t) }
+
+    private fun lendTo(t: Txn): String? =
+        if (personRules.isEmpty() || t.template !in PERSON_TEMPLATES) null else personRules.firstOrNull { (person, _) -> names(t, person) }?.second
+
+    private fun ruleOfTheSamePerson(t: Txn, key: String?): String? =
+        if (key == null || payeeRules.isEmpty()) null else rulesOfPeople[samePeople.of(key)]?.takeIf { PersonNames.isPerson(t) }
 
     /**
      * The fare guess: money sent to a person's phone, in the fare range, to someone who isn't clearly a
@@ -231,6 +239,13 @@ class Categorizer(
             }
             (MatchKeys.NAME + plain).takeIf { plain != name && it !in rules }?.let { it to category }
         }
+
+        /**
+         * [rules] with one more for each made when every till of a shop still was a payee of its own: the rule for
+         * "HILLVIEW MARKET 052341" goes on for "HILLVIEW MARKET". The latest of them counts.
+         */
+        private fun withShopsOfOldCodes(rules: Map<String, String>): Map<String, String> =
+            rules.entries.mapNotNull { (key, category) -> MatchKeys.withoutCode(key).takeIf { it != key }?.let { it to category } }.toMap() + rules
 
         /** How I&M speaks of money going to or coming from a phone: "MB EKASH TO ...", "MOMO", "MOBILE MONEY". */
         private val MOBILE_MONEY = Regex("""\b(?:E-?KASH|MOMO|MOBILE\s*MONEY|WALLET)\b""", RegexOption.IGNORE_CASE)

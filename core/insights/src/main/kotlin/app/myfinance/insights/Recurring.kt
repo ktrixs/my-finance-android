@@ -98,7 +98,7 @@ object RecurringDetector {
         while (next.isBefore(today)) next = next.plusDays(gap.roundToLong())
         val latest = payments.maxBy { it.txn.at }
         return RecurringPayment(
-            name = Names.display(latest.txn.counterparty?.takeIf { it.isNotBlank() } ?: latest.txn.description),
+            name = Names.payee(latest.txn),
             matchKey = key,
             category = payments.groupingBy { it.category }.eachCount().maxBy { it.value }.key,
             typicalMinor = typical.roundToLong(),

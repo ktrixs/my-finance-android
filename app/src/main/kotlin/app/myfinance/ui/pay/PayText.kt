@@ -1,6 +1,8 @@
 package app.myfinance.ui.pay
 
+import app.myfinance.data.LedgerRow
 import app.myfinance.data.Money
+import app.myfinance.insights.Categories
 import app.myfinance.insights.CategorySource
 import app.myfinance.pay.BankAccounts
 import app.myfinance.pay.Billers
@@ -12,6 +14,7 @@ import app.myfinance.pay.OWN_LINE
 import app.myfinance.pay.Opened
 import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
+import app.myfinance.pay.PaymentMatch
 import app.myfinance.pay.PhoneNumbers
 import app.myfinance.pay.SimCard
 import java.time.format.DateTimeFormatter
@@ -383,3 +386,10 @@ object PayText {
         }
     }
 }
+
+/**
+ * The way this payment went, for paying there again. A betting company has none: it asks for the money itself, on its
+ * own page.
+ */
+val LedgerRow.payAgain: PayRoute?
+    get() = PaymentMatch.routesOf(categorized.txn).firstOrNull().takeUnless { categorized.category == Categories.BETTING }

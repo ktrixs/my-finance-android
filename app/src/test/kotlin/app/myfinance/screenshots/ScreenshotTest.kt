@@ -56,13 +56,16 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.myfinance.R
+import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.BinanceState
 import app.myfinance.data.BinanceStateBuilder
 import app.myfinance.data.CardEmailsState
 import app.myfinance.data.IndependenceInputs
 import app.myfinance.data.IndependenceSettings
 import app.myfinance.data.Ledger
+import app.myfinance.data.LedgerRow
 import app.myfinance.data.WalletSummary
+import app.myfinance.data.db.CategoryRuleEntity
 import app.myfinance.data.db.PaymentStatus
 import app.myfinance.data.settings.AppSettings
 import app.myfinance.data.settings.Appearance
@@ -166,6 +169,9 @@ import app.myfinance.ui.pay.StartedUi
 import app.myfinance.ui.pay.TokenUi
 import app.myfinance.ui.pay.TokensContent
 import app.myfinance.ui.pay.WHICH_SIM
+import app.myfinance.ui.payee.PayeeActions
+import app.myfinance.ui.payee.PayeeContent
+import app.myfinance.ui.payee.PayeeStateBuilder
 import app.myfinance.ui.plan.PaymentDraft
 import app.myfinance.ui.plan.PaymentFields
 import app.myfinance.ui.plan.PlanBasis
@@ -510,12 +516,10 @@ class ScreenshotTest {
     /** The newest of them was filed a moment ago, and the list doesn't know it yet. */
     @Test fun activityFiled() = shoot("03-activity-filed-dark", dark = true) { JustFiled { ActivityContent(activityState(), query = "") } }
 
-    /** The first payment that has no category, just filed under Groceries. */
+    /** The first payment that has no category, or [row], just filed under Groceries. */
     @Composable
-    private fun JustFiled(content: @Composable () -> Unit) {
-        val filed = remember {
-            JustFiled.of(data.ledger, data.ledger.rows.first { it.unsorted }, Categories.GROCERIES, everyTime = true).let { mutableStateOf(mapOf(it.id to it)) }
-        }
+    private fun JustFiled(row: LedgerRow = data.ledger.rows.first { it.unsorted }, content: @Composable () -> Unit) {
+        val filed = remember { JustFiled.of(data.ledger, row, Categories.GROCERIES, everyTime = true).let { mutableStateOf(mapOf(it.id to it)) } }
         CompositionLocalProvider(LocalSorting provides Sorting(filed), content = content)
     }
 
@@ -822,6 +826,12 @@ class ScreenshotTest {
         }
     }
 
+    /** With a way to everything else that was paid there. */
+    @Test fun transactionOneOfMany() = shoot("06-transaction-one-of-many") {
+        val row = data.ledger.rows.first { it.entity.counterparty == "Blue Lake Cafe" }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, payee = PayeeStateBuilder.link(data.ledger, "n:BLUE LAKE CAFE", data.today)), today = data.today)
+    }
+
     /** Money moved from I&M to the owner's MoMo, saved before the app knew the owner's name. */
     @Test fun transactionOwnTransfer() = shoot("06-transaction-own-transfer") {
         val row = data.ledger.rows.last { it.entity.template == app.myfinance.parser.Template.IMBANK_EMAIL_ALERT && it.entity.counterparty == "SAMPLE OWNER" }
@@ -849,15 +859,85 @@ class ScreenshotTest {
     private fun loansState() = LoansStateBuilder.build(data.ledger, data.rules)
 
     @Test @Config(qualifiers = TALL)
-    fun loans() = shoot("09-loans") { LoansContent(loansState(), expandedKeys = setOf("n:SANDRINE UWERA")) }
+    fun loans() = shoot("09-loans") { LoansContent(loansState()) }
 
     @Test fun loansDark() = shoot("09-loans-dark", dark = true) { LoansContent(loansState()) }
 
     @Test fun loansEmpty() = shoot("09-loans-empty") { LoansContent(LoansUiState(loading = false)) }
 
+    // --- One shop or person --------------------------------------------------------------------------
+
+    @Composable
+    private fun Payee(name: String, ledger: Ledger = data.ledger, picked: YearMonth? = null, currency: String = "RWF", textSize: Float = LocalDensity.current.fontScale) =
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) {
+            PayeeContent(PayeeStateBuilder.build(ledger, name, data.today, picked = picked, currency = currency), PayeeActions())
+        }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payeeShop() = shoot("26-payee-shop") { Payee("n:HILLVIEW MARKET") }
+
+    /** With another month chosen than the one it opens at. */
+    @Test @Config(qualifiers = YOURS)
+    fun payeeShopDark() = shoot("26-payee-shop-dark", dark = true) { Payee("n:HILLVIEW MARKET", picked = YearMonth.of(2026, 10)) }
+
+    @Test @Config(qualifiers = TALL)
+    fun payeeShopFull() = shoot("26-payee-shop-full") { Payee("n:BLUE LAKE CAFE") }
+
+    @Test @Config(qualifiers = "w360dp-h592dp-xhdpi")
+    fun payeeShopSmall() = still("26-payee-shop-small") { Payee("n:HILLVIEW MARKET") }
+
+    @Test @Config(qualifiers = "w846dp-h387dp-420dpi")
+    fun payeeShopLow() = still("26-payee-shop-low-dark", dark = true) { Payee("n:HILLVIEW MARKET") }
+
+    @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi")
+    fun payeeShopLargestText() = still("26-payee-shop-text-2.0") { Payee("n:HILLVIEW MARKET", textSize = 2f) }
+
+    /** Someone who owes the owner. Their name comes in three spellings, and all of it is here. */
+    @Test @Config(qualifiers = TALL)
+    fun payeeOwes() = shoot("26-payee-owes") { Payee("n:SANDRINE UWERA") }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payeeOwesDark() = shoot("26-payee-owes-dark", dark = true) { Payee("n:SANDRINE UWERA") }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payeeOwesLargerText() = still("26-payee-owes-text-1.3-dark", dark = true) { Payee("n:SANDRINE UWERA", textSize = 1.3f) }
+
     /** Someone the owner still owes: MoMo is one tap away. */
     @Test @Config(qualifiers = TALL)
-    fun loansPayBack() = shoot("09-loans-pay-back") { LoansContent(loansState(), expandedKeys = setOf("n:GRACE INGABIRE")) }
+    fun payeeToPayBack() = shoot("26-payee-pay-back") { Payee("n:GRACE INGABIRE") }
+
+    /** Someone with a loan that is paid back, and other payments since. */
+    @Test @Config(qualifiers = TALL)
+    fun payeePaidBack() = shoot("26-payee-paid-back-dark", dark = true) { Payee("n:ALINE UWASE") }
+
+    /** The landlord: the same rent every month. */
+    @Test @Config(qualifiers = YOURS)
+    fun payeeEveryMonth() = shoot("26-payee-every-month") { Payee("n:ERIC HABIMANA") }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payeeBiller() = shoot("26-payee-biller-dark", dark = true) { Payee("n:MTN CASH POWER") }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payeePaysYou() = shoot("26-payee-pays-you") { Payee("n:BRIGHTWAVE LTD") }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payeeBetting() = shoot("26-payee-betting-dark", dark = true) { Payee("n:KIVU BET LTD", data.bettingLedger) }
+
+    /** Nobody has said what it is for yet. */
+    @Test @Config(qualifiers = YOURS)
+    fun payeeToSort() = shoot("26-payee-to-sort") { Payee("n:KAMALIZA TRADING") }
+
+    /** And just after someone did. */
+    @Test @Config(qualifiers = YOURS)
+    fun payeeFiled() = shoot("26-payee-filed-dark", dark = true) {
+        val row = data.ledger.rows.first { it.entity.counterparty == "Kamaliza Trading" }
+        val filed = AnalyticsRepository.build(data.transactions, data.wallets, data.rules + CategoryRuleEntity("n:KAMALIZA TRADING", "groceries", "Kamaliza Trading", 1), settings = data.settings)
+        JustFiled(row) { PayeeContent(PayeeStateBuilder.build(filed, "n:KAMALIZA TRADING", data.today, justFiled = setOf(row.id)), PayeeActions()) }
+    }
+
+    /** Paid from Binance, in USDT as Insights shows it. */
+    @Test @Config(qualifiers = YOURS)
+    fun payeeOnBinance() = shoot("26-payee-on-binance") { Payee("d:SPOTIFY FAMILY", currency = "USDT") }
 
     @Test fun activityTransfers() = shoot("03-activity-between-accounts") {
         ActivityContent(ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.MOVES, data.today), query = "")

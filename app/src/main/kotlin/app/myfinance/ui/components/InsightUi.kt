@@ -203,6 +203,7 @@ fun PlaceRow(place: PlaceTotal, currency: String, modifier: Modifier = Modifier,
             RowName(place.name)
             Text(
                 listOfNotNull(
+                    place.code?.let { "Code $it" },
                     if (place.count == 1) "1 payment" else "${place.count} payments",
                     // A betting company runs both ways.
                     if (place.backMinor > 0) "${moneyText(place.backMinor, currency)} back" else null,

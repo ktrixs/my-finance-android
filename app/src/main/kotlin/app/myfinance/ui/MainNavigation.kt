@@ -20,6 +20,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.insights.PersonNames
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.PayRoute
 import app.myfinance.reminders.Opens
@@ -49,6 +50,7 @@ import app.myfinance.ui.pay.PayScreen
 import app.myfinance.ui.pay.PayTabActions
 import app.myfinance.ui.pay.PayTabScreen
 import app.myfinance.ui.pay.TokensScreen
+import app.myfinance.ui.payee.PayeeScreen
 import app.myfinance.ui.plan.PlanScreen
 import app.myfinance.ui.review.ReviewScreen
 import app.myfinance.ui.rules.RulesScreen
@@ -73,6 +75,7 @@ import kotlinx.coroutines.launch
 object Routes {
     const val TRANSACTION = "tx/{id}"
     const val CATEGORY = "category/{key}?month={month}&currency={currency}"
+    const val PAYEE = "payee/{key}?month={month}&currency={currency}"
     const val BINANCE = "binance"
     const val ADD_BINANCE = "add-binance?type={type}"
     const val BUY_USDT = "buy-usdt?payment={payment}&usdt={usdt}"
@@ -119,6 +122,10 @@ object Routes {
 
     fun category(key: String, month: YearMonth? = null, currency: String = "RWF") =
         "category/$key?month=${month ?: YearMonth.now()}&currency=$currency"
+
+    /** The page of a shop or a person, by the key their payments have in common. It opens at [month], or at the latest with anything in it. */
+    fun payee(key: String, month: YearMonth? = null, currency: String = "RWF") =
+        "payee/${Uri.encode(key)}?currency=$currency" + if (month == null) "" else "&month=$month"
 }
 
 /** What every screen goes by: whether amounts are hidden, and what files a payment where it is listed. */
@@ -196,11 +203,13 @@ fun MainNavigation(
                         onOpenAccount = { screens.open(Routes.account(it)) },
                         onMakePlan = { screens.open(Routes.PLAN) },
                         onOpenLoans = { screens.open(Routes.LOANS) },
+                        onOpenPayee = { screens.open(Routes.payee(it)) },
                         onOpenBinance = { screens.open(Routes.BINANCE) },
                     ),
                 )
                 Tab.ACTIVITY -> ActivityScreen(
                     onOpenTransaction = { screens.open(Routes.transaction(it)) },
+                    onOpenPayee = { screens.open(Routes.payee(it)) },
                     onAddBinance = { screens.open(Routes.BINANCE) },
                 )
                 Tab.PAY -> PayTabScreen(
@@ -212,6 +221,7 @@ fun MainNavigation(
                 )
                 Tab.INSIGHTS -> InsightsScreen(
                     onOpenCategory = { key, month, currency -> screens.open(Routes.category(key, month, currency)) },
+                    onOpenPayee = { key, month, currency -> screens.open(Routes.payee(key, month, currency)) },
                     onOpenSort = { screens.open(Routes.SORT) },
                     onOpenBudgets = { chosen = Tab.BUDGETS },
                     onOpenLoans = { screens.open(Routes.LOANS) },
@@ -290,6 +300,7 @@ private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenAc
             onBoughtUsdt = { screens.open(Routes.buyUsdt(it)) },
             onOpenBinance = { screens.open(Routes.BINANCE) },
             onOpenTransaction = { screens.open(Routes.transaction(it)) },
+            onOpenPayee = { if (screens.cameFromPayee(it)) onBack() else screens.open(Routes.payee(it)) },
             onPickPayment = { screens.open(Routes.payForUsdt(it)) },
             onPayAgain = { screens.open(Routes.payAgain(it)) },
         )
@@ -336,7 +347,35 @@ private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenAc
                 defaultValue = "RWF"
             },
         ),
-    ) { onBack -> CategoryScreen(onBack = onBack, onOpenTransaction = { screens.open(Routes.transaction(it)) }) }
+    ) { onBack ->
+        CategoryScreen(
+            onBack = onBack,
+            onOpenTransaction = { screens.open(Routes.transaction(it)) },
+            onOpenPayee = { key, month, currency -> screens.open(Routes.payee(key, month, currency)) },
+        )
+    }
+    screen(
+        Routes.PAYEE,
+        listOf(
+            navArgument("key") { type = NavType.StringType },
+            navArgument("month") {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            },
+            navArgument("currency") {
+                type = NavType.StringType
+                defaultValue = "RWF"
+            },
+        ),
+    ) { onBack ->
+        PayeeScreen(
+            onBack = onBack,
+            onOpenTransaction = { screens.open(Routes.transaction(it)) },
+            onPayAgain = { screens.open(Routes.payAgain(it)) },
+            onPayBack = { screens.open(Routes.payBack(it)) },
+        )
+    }
     screen(Routes.BINANCE) { onBack ->
         BinanceScreen(
             BinanceActions(
@@ -415,13 +454,13 @@ private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenAc
             onOpenSort = { screens.open(Routes.SORT) },
         )
     }
-    screen(Routes.LOANS) { onBack ->
-        LoansScreen(
-            onBack = onBack,
-            onOpenTransaction = { screens.open(Routes.transaction(it)) },
-            onPayBack = { screens.open(Routes.payBack(it)) },
-        )
-    }
+    screen(Routes.LOANS) { onBack -> LoansScreen(onBack, onOpenPayee = { screens.open(Routes.payee(it)) }) }
+}
+
+/** Whether the page on top was opened from the page of [payee], by whatever spelling of them, which is then right under it. */
+private fun Screens.cameFromPayee(payee: String): Boolean {
+    val key = nav.previousBackStackEntry?.takeIf { it.destination.route == Routes.PAYEE }?.arguments?.getString("key") ?: return false
+    return key == payee || PersonNames.same(key.substringAfter(':'), payee.substringAfter(':'))
 }
 
 private val WALLET = navArgument("wallet") { type = NavType.StringType }

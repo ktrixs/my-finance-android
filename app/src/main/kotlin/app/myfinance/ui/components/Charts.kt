@@ -33,7 +33,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -356,21 +359,47 @@ private fun compactOrHidden(hide: Boolean, minor: Long, currency: String): Strin
 fun monthShort(month: YearMonth): String = month.month.getDisplayName(JavaTextStyle.SHORT, Locale.ENGLISH)
 
 /**
- * One series over several months as columns, the last (current) month in ink and the others in
- * grey, with the current value on its column.
+ * One series over several months as columns, the [chosen] one in ink with its value on its column and the others in
+ * grey. Without a choice that is the last (current) month. With [onPick] a tap on another month chooses that one.
  */
 @Composable
-fun MonthBars(values: List<Pair<YearMonth, Long>>, currency: String, modifier: Modifier = Modifier, height: Dp = 140.dp) {
+fun MonthBars(
+    values: List<Pair<YearMonth, Long>>,
+    currency: String,
+    modifier: Modifier = Modifier,
+    height: Dp = 140.dp,
+    chosen: Int = values.lastIndex,
+    onPick: ((Int) -> Unit)? = null,
+) {
     val colors = AppTheme.colors
     val hide = LocalHideAmounts.current
     val labels = rememberLabels()
     val top = niceCeil((values.maxOfOrNull { it.second } ?: 0).toDouble() * 1.15)
     val heights = rememberColumns(remember(values, top) { values.map { it.second }.partsOf(top) })
+    // The light slides from the month that was chosen to the next one.
+    val lit by animateFloatAsState(chosen.toFloat(), Motion.settle(), label = "month")
+    val reading = rememberReading(values.size)
+    val picks by rememberUpdatedState(onPick)
     Spacer(
         modifier.fillMaxWidth().height(height)
             .semantics {
                 contentDescription = if (hide) "Month by month. $HIDDEN" else values.joinToString(". ") { "${monthShort(it.first)}: ${Money.format(it.second, currency)}" }
+                if (onPick != null) {
+                    customActions = values.mapIndexed { i, (month, _) ->
+                        CustomAccessibilityAction("Show ${monthShort(month)}") {
+                            onPick(i)
+                            true
+                        }
+                    }
+                }
             }
+            .then(
+                if (onPick == null || values.isEmpty()) {
+                    Modifier
+                } else {
+                    Modifier.reads(reading) { x -> (x / (size.width / values.size)).toInt().coerceIn(0, values.lastIndex).also { picks?.invoke(it) } }
+                },
+            )
             .drawBehind {
                 if (values.isEmpty()) return@drawBehind
                 val plot = Plot(right = size.width, top = 4.dp.toPx(), bottom = size.height - 20.dp.toPx() * labels.grown)
@@ -379,12 +408,16 @@ fun MonthBars(values: List<Pair<YearMonth, Long>>, currency: String, modifier: M
                 drawLine(colors.line, Offset(0f, plot.bottom), Offset(plot.right, plot.bottom), strokeWidth = 1.dp.toPx())
                 values.forEachIndexed { i, (month, value) ->
                     val middle = slot * i + slot / 2
-                    val last = i == values.lastIndex
                     val y = plot.y(heights[i])
-                    column(middle - half, middle + half, y, plot.bottom, if (last) colors.ink else colors.chartMuted)
+                    val color = when (val light = (1f - abs(i - lit)).coerceIn(0f, 1f)) {
+                        0f -> colors.chartMuted
+                        1f -> colors.ink
+                        else -> lerp(colors.chartMuted, colors.ink, light)
+                    }
+                    column(middle - half, middle + half, y, plot.bottom, color)
                     with(labels) {
-                        if (last && value > 0) write(compactOrHidden(hide, value, currency), middle, y - 20.dp.toPx() * grown, strongest, Labels.Align.CENTER)
-                        write(monthShort(month), middle, plot.bottom + 4.dp.toPx(), if (last) strongest else quiet, Labels.Align.CENTER)
+                        if (i == chosen && value > 0) write(compactOrHidden(hide, value, currency), middle, y - 20.dp.toPx() * grown, strongest, Labels.Align.CENTER)
+                        write(monthShort(month), middle, plot.bottom + 4.dp.toPx(), if (i == chosen) strongest else quiet, Labels.Align.CENTER)
                     }
                 }
             },

@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import app.myfinance.data.Ledger
 import app.myfinance.data.LedgerRow
 import app.myfinance.insights.Categories
+import app.myfinance.insights.Categorizer
 import app.myfinance.insights.Category
 import app.myfinance.ui.Format
 import app.myfinance.ui.TxText
@@ -136,8 +137,11 @@ data class JustFiled(
          */
         fun of(ledger: Ledger, row: LedgerRow, category: Category, everyTime: Boolean): JustFiled {
             val filed = JustFiled(row.id, category, everyTime = false, from = row.categorized.category, unsorted = row.unsorted)
-            val key = row.categorized.matchKey.takeIf { everyTime } ?: return filed
-            val others = ledger.rows.filter { it.categorized.matchKey == key && it.entity.categoryKey == null && it.id != row.id }
+            val payee = row.categorized.matchKey.takeIf { everyTime }?.let(ledger.people::of) ?: return filed
+            val others = ledger.rows.filter {
+                it.id != row.id && it.entity.categoryKey == null && it.categorized.matchKey?.let(ledger.people::of) == payee &&
+                    Categorizer.fits(category, it.categorized.txn)
+            }
             return filed.copy(everyTime = true, others = others.size, before = others.all { it.entity.occurredAt <= row.entity.occurredAt })
         }
     }

@@ -36,7 +36,9 @@ import app.myfinance.insights.Categories
 import app.myfinance.insights.Category
 import app.myfinance.insights.CategorySource
 import app.myfinance.insights.CategoryType
+import app.myfinance.insights.MatchKeys
 import app.myfinance.insights.PersonNames
+import app.myfinance.insights.ShopNames
 import app.myfinance.parser.Direction
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
@@ -62,14 +64,27 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** A rule and how many transactions it files. [person] rules cover every spelling of someone's name. */
-data class RuleUi(val rule: CategoryRuleEntity, val category: Category, val count: Int, val person: Boolean = false)
+/** A rule and how many transactions it files. */
+data class RuleUi(
+    val rule: CategoryRuleEntity,
+    val category: Category,
+    val count: Int,
+    /** It is about everything with someone you lend to. */
+    val person: Boolean = false,
+    val name: String = rule.label,
+    /** A shop's MoMoPay code, when there is a rule for another one of the same name. */
+    val code: String? = null,
+)
 
 data class RulesUiState(val loading: Boolean = true, val rules: List<RuleUi> = emptyList())
 
 object RulesStateBuilder {
     fun build(rules: List<CategoryRuleEntity>, ledger: Ledger): RulesUiState {
-        val counts = ledger.rows.groupingBy { it.categorized.matchKey }.eachCount()
+        val counts = ledger.rows.map { it.categorized }.filter { it.source == CategorySource.RULE && it.matchKey != null }
+            .groupingBy { ledger.people.of(it.matchKey!!) to it.category }.eachCount()
+        // Those from when each till of a shop had a rule of its own have its code in their label.
+        val names = rules.associate { it.matchKey to if (it.matchKey.startsWith("n:")) ShopNames.withoutCode(it.label) else it.label }
+        val codes = ShopNames.codesOfNamesakes(names)
         return RulesUiState(
             loading = false,
             rules = rules.mapNotNull { rule ->
@@ -81,9 +96,9 @@ object RulesStateBuilder {
                             PersonNames.same(person, it.entity.counterparty)
                     }
                 } else {
-                    counts[rule.matchKey] ?: 0
+                    counts[ledger.people.of(MatchKeys.withoutCode(rule.matchKey)) to category] ?: 0
                 }
-                RuleUi(rule, category, count, person = person != null)
+                RuleUi(rule, category, count, person = person != null, name = names.getValue(rule.matchKey), code = codes[rule.matchKey])
             },
         )
     }
@@ -156,7 +171,7 @@ fun RulesContent(
                     onRemove = {
                         onRemove(rule.rule)
                         scope.launch {
-                            val result = snackbar.showSnackbar("Rule for ${rule.rule.label} removed", actionLabel = "Undo", withDismissAction = true)
+                            val result = snackbar.showSnackbar("Rule for ${rule.name} removed", actionLabel = "Undo", withDismissAction = true)
                             if (result == SnackbarResult.ActionPerformed) onRestore(rule.rule)
                         }
                     },
@@ -170,7 +185,7 @@ fun RulesContent(
         CategoryPickerSheet(
             current = rule.category,
             direction = if (rule.category.type == CategoryType.INCOME) Direction.CREDIT else Direction.DEBIT,
-            payee = rule.rule.label,
+            payee = rule.name,
             forceEveryTime = true,
             onPick = { category, _ ->
                 editing = null
@@ -192,15 +207,19 @@ private fun RuleRow(rule: RuleUi, onChange: () -> Unit, onRemove: () -> Unit, mo
         CategoryAvatar(rule.category)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            RowName(rule.rule.label)
+            RowName(rule.name)
             Text(
-                "${rule.category.name}${if (rule.person) " · to and from them" else ""} · " +
+                listOfNotNull(
+                    rule.code?.let { "Code $it" },
+                    rule.category.name,
+                    "to and from them".takeIf { rule.person },
                     (if (rule.count == 1) "1 transaction" else "${rule.count} transactions").unbroken(),
+                ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = AppTheme.colors.muted,
             )
         }
         Spacer(Modifier.width(8.dp))
-        CircleIconButton(AppIcons.Trash, "Remove rule for ${rule.rule.label}", onRemove)
+        CircleIconButton(AppIcons.Trash, "Remove rule for ${rule.name}", onRemove)
     }
 }

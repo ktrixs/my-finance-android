@@ -108,6 +108,9 @@ import app.myfinance.ui.pay.StartedContent
 import app.myfinance.ui.pay.StartedUi
 import app.myfinance.ui.pay.TokenUi
 import app.myfinance.ui.pay.nextPage
+import app.myfinance.ui.payee.PayeeActions
+import app.myfinance.ui.payee.PayeeContent
+import app.myfinance.ui.payee.PayeeStateBuilder
 import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanContent
 import app.myfinance.ui.plan.PlanStateBuilder
@@ -200,6 +203,41 @@ class MotionFilm {
     @Test
     @Config(qualifiers = PHONE)
     fun sortingDark() = film("sorting-dark", dark = true) { sorting() }
+
+    /** From a name in Insights to the page of everything there, another month on it, and back. */
+    @Test
+    @Config(qualifiers = PHONE)
+    fun names() = film("names", dark = false) { intoAShop() }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun namesDark() = film("names-dark", dark = true) { intoAShop() }
+
+    private fun Camera.intoAShop() {
+        tap(tab(Tab.INSIGHTS))
+        roll(1_000)
+        // The other tabs name the shop too, and are there under this one.
+        fun paidMost(): Float? = if (compose.onAllNodesWithText("Paid most").fetchSemanticsNodes().isEmpty()) null else text("Paid most").bottom.value
+        while (paidMost().let { it == null || it > 520 }) {
+            swipe(Offset(200f, 640f), Offset(200f, 240f), 200)
+            roll(700)
+        }
+        scene("shop")
+        val shops = compose.onAllNodesWithText(SHOP)
+        tap(List(shops.fetchSemanticsNodes().size) { shops[it].getBoundsInRoot() }.filter { it.top.value > paidMost()!! }.minBy { it.top })
+        roll(1_300)
+        scene("month")
+        val bars = compose.onNodeWithContentDescription("Jul: ", substring = true).getBoundsInRoot()
+        val october = bars.left + (bars.right - bars.left) * (3.5f / 6)
+        tap(DpRect(october, bars.top, october, bars.bottom))
+        roll(900)
+        scene("list")
+        swipe(Offset(200f, 640f), Offset(200f, 340f), 260)
+        roll(900)
+        scene("back")
+        tap(back())
+        roll(900)
+    }
 
     private fun Camera.sorting() {
         tap(tab(Tab.ACTIVITY))
@@ -691,7 +729,11 @@ class MotionFilm {
                         }
                         Tab.INSIGHTS -> InsightsContent(
                             remember(month) { InsightsStateBuilder.build(data.ledger, data.budgets, month, "RWF", data.today) },
-                            InsightsActions(onMonth = { month = it }, onOpenCategory = { key, m, currency -> screens.open(Routes.category(key, m, currency)) }),
+                            InsightsActions(
+                                onMonth = { month = it },
+                                onOpenCategory = { key, m, currency -> screens.open(Routes.category(key, m, currency)) },
+                                onOpenPayee = { key, m, currency -> screens.open(Routes.payee(key, m, currency)) },
+                            ),
                         )
                         Tab.BUDGETS -> BudgetsContent(budgets, onOpenPlan = { screens.open(Routes.PLAN) })
                     }
@@ -707,6 +749,11 @@ class MotionFilm {
         }
         screen(Routes.CATEGORY) { onBack ->
             CategoryContent(remember { CategoryStateBuilder.build(data.ledger, data.budgets, Categories.GROCERIES.key, december, "RWF", data.today) }, onBack)
+        }
+        screen(Routes.PAYEE) { onBack ->
+            var picked by remember { mutableStateOf<YearMonth?>(null) }
+            val state = remember(picked) { PayeeStateBuilder.build(data.ledger, entry.arguments!!.getString("key")!!, data.today, picked = picked) }
+            PayeeContent(state, PayeeActions(onBack = onBack, onMonth = { picked = it }))
         }
         screen(Routes.PLAN) { onBack ->
             var saved by remember { mutableIntStateOf(20) }
@@ -832,6 +879,7 @@ class MotionFilm {
         /** How long it takes until the lists know what was filed. */
         const val SAVED = 180
         const val PAID_ID = 990_001L
+        const val SHOP = "Hillview Market"
         const val PHONE = "w411dp-h914dp-420dpi"
     }
 }

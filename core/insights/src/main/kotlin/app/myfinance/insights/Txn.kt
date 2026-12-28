@@ -72,9 +72,13 @@ object MatchKeys {
     internal const val NAME = "n:"
 
     fun of(txn: Txn): String? {
-        txn.counterparty?.let(::normalize)?.takeIf { it.isNotEmpty() }?.let { return NAME + it }
+        val name = if (txn.template == Template.MOMO_MERCHANT_PAYMENT) txn.counterparty?.let(ShopNames::toldBy) else txn.counterparty
+        name?.let(::normalize)?.takeIf { it.isNotEmpty() }?.let { return NAME + it }
         return txn.description?.let(::normalize)?.let(::withoutDates)?.takeIf { it.length >= 3 }?.let { "d:$it" }
     }
+
+    /** The key that a payment to the shop of [key] has now, for a key from when one with the code in it was made for each till. */
+    fun withoutCode(key: String): String = if (key.startsWith(NAME)) NAME + ShopNames.toldBy(key.removePrefix(NAME)) else key
 
     /** "Café  Neza Ltd." -> "CAFE NEZA LTD". */
     fun normalize(text: String): String {

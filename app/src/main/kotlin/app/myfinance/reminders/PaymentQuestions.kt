@@ -150,7 +150,7 @@ class PaymentQuestions @Inject constructor(
         // It was filed anew in the app since.
         if (row == null || row.categorized.category != category) return forget(id)
         // It had no category before, or it wouldn't have been asked about.
-        analytics.takeBack(AnalyticsRepository.Before(id, pick = null, ruleFor = row.categorized.matchKey, rule = null))
+        analytics.takeBack(AnalyticsRepository.Before(id, pick = null, ruleFor = row.categorized.matchKey, rules = emptyList()))
         ask(id, settings.current().hideAmounts, since = 0)
         widgets.refresh()
     }

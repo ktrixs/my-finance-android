@@ -1,5 +1,7 @@
 package app.myfinance.insights
 
+import app.myfinance.parser.Template
+
 /**
  * Tells whether two names are the same person. MoMo and I&M write one person's name in different
  * ways: "SANDRINE UWERA", "UWERA SANDRINE", "Uwera S." and, at I&M, sometimes with one more word.
@@ -47,6 +49,22 @@ object PersonNames {
 
     private fun initial(a: String, b: String): Boolean =
         (a.length == 1 && b.length > 1 && b[0] == a[0]) || (b.length == 1 && a.length > 1 && a[0] == b[0])
+
+    /** Messages about money that goes from one person to another. */
+    private val BETWEEN_PEOPLE = setOf(
+        Template.MOMO_P2P_SENT, Template.MOMO_RECEIVED, Template.MOMO_RECEIVED_WITH_SENDER_INFO,
+        Template.MOMO_BANK_TRANSFER, Template.BINANCE_PAY_TRANSFER,
+    )
+
+    /** Whether the other side of [txn] is someone by their full name, and not a shop or a company, as far as its message tells. */
+    fun isPerson(txn: Txn): Boolean {
+        val between = txn.template in BETWEEN_PEOPLE ||
+            // I&M's message about a transfer to a phone. Its others are about shops, salaries and charges.
+            (txn.template == Template.IMBANK_EMAIL_ALERT && txn.description.orEmpty().contains("EKASH", ignoreCase = true))
+        if (!between || Hints.isCompany(txn.counterparty)) return false
+        val name = words(txn.counterparty)
+        return name.size >= 2 && !Keywords.isBetting(name.joinToString(" "))
+    }
 
     /** The key a "this person, however it's spelled" rule is saved under. */
     fun ruleKey(name: String): String = PERSON_PREFIX + MatchKeys.normalize(name)

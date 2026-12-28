@@ -69,7 +69,7 @@ object InsightsStateBuilder {
         val all = ledger.countedIn(chosen)
         val current = YearMonth.from(today)
         val shownMonth = if (month.isAfter(current)) current else month
-        val summary = Analytics.month(all, shownMonth, chosen, today)
+        val summary = Analytics.month(all, shownMonth, chosen, today, ledger.people)
         val budgetSummary = ledger.budgetMonth(shownMonth, chosen, today, summary)
         val statuses = budgets.filter { it.currency == chosen }.map { BudgetMath.status(it, budgetSummary) }
         val writer = InsightWriter { Money.format(it, chosen) }

@@ -2,7 +2,6 @@ package app.myfinance.ui.detail
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,7 +19,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -34,7 +31,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -65,7 +61,6 @@ import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.PayRoute
-import app.myfinance.pay.PaymentMatch
 import app.myfinance.pay.PaymentsRepository
 import app.myfinance.ui.Format
 import app.myfinance.ui.TxText
@@ -77,13 +72,19 @@ import app.myfinance.ui.components.AppTextField
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingColumn
 import app.myfinance.ui.components.Ask
+import app.myfinance.ui.components.BOX_EDGE
+import app.myfinance.ui.components.BOX_MARK
+import app.myfinance.ui.components.BOX_MARK_GAP
+import app.myfinance.ui.components.BoxLine
 import app.myfinance.ui.components.CardGap
 import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.CategoryPickerSheet
 import app.myfinance.ui.components.ChoicePill
 import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.Company
+import app.myfinance.ui.components.DetailBox
 import app.myfinance.ui.components.HueAvatar
+import app.myfinance.ui.components.Initials
 import app.myfinance.ui.components.LabelValueRow
 import app.myfinance.ui.components.PageLead
 import app.myfinance.ui.components.RollingAmount
@@ -102,15 +103,20 @@ import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.pay.PayText
 import app.myfinance.ui.pay.TokenCard
 import app.myfinance.ui.pay.TokenUi
+import app.myfinance.ui.pay.payAgain
+import app.myfinance.ui.payee.PayeeLink
+import app.myfinance.ui.payee.PayeeStateBuilder
 import app.myfinance.ui.sort.Sorter
 import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.Figures
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -148,6 +154,8 @@ data class TransactionDetail(
     val token: TokenUi? = null,
     /** What to ask about it, while it has no category. */
     val ask: Ask? = null,
+    /** To the page of everything with the same shop or person, when there is more than this, or when it is a loan. */
+    val payee: PayeeLink? = null,
 )
 
 @HiltViewModel
@@ -170,6 +178,7 @@ class TransactionViewModel @Inject constructor(
                 val wallet = wallets.firstOrNull { w -> w.id == it.walletId }
                 val row = book?.rows?.firstOrNull { r -> r.id == it.id }
                 val buy = usdt?.buys?.firstOrNull { b -> it.id in b.paymentIds || b.usdtTxId == it.id }
+                val today = LocalDate.now()
                 TransactionDetail(
                     tx = it,
                     wallet = wallet,
@@ -186,12 +195,14 @@ class TransactionViewModel @Inject constructor(
                     canRecordBuy = row != null && BinanceStateBuilder.couldPayForUsdt(it, wallet?.type, row.categorized.category),
                     syncedBuyUnpaired = buy == null && BinanceStateBuilder.mayBeBought(it) && (it.conversionId == null || it.conversionId == it.id),
                     buySynced = buy != null && book?.rows?.firstOrNull { r -> r.id == buy.usdtTxId }?.entity?.source == SourceChannel.API,
-                    payAgain = row?.categorized?.txn?.let(PaymentMatch::routesOf)?.firstOrNull(),
+                    payAgain = row?.payAgain,
                     token = TokenUi.of(it, TokenUi.meters(saved)),
-                    ask = row?.let { r -> book.ask(r, LocalDate.now()) },
+                    ask = row?.let { r -> book.ask(r, today) },
+                    payee = row?.let(book::payeeOf)?.takeIf { payee -> book.byPayee.getValue(payee).size > 1 || book.loans.accountFor(row.id) != null }
+                        ?.let { payee -> PayeeStateBuilder.link(book, payee, today) },
                 )
             }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Takes back the link between this payment and the USDT it bought: the USDT entry goes too. */
     fun undoBuy() {
@@ -246,6 +257,7 @@ fun TransactionScreen(
     onBoughtUsdt: (Long) -> Unit = {},
     onOpenBinance: () -> Unit = {},
     onOpenTransaction: (Long) -> Unit = {},
+    onOpenPayee: (String) -> Unit = {},
     onPickPayment: (Long) -> Unit = {},
     onPayAgain: (Long) -> Unit = {},
     viewModel: TransactionViewModel = hiltViewModel(),
@@ -264,6 +276,7 @@ fun TransactionScreen(
         onBoughtUsdt = onBoughtUsdt,
         onOpenBinance = onOpenBinance,
         onOpenTransaction = onOpenTransaction,
+        onOpenPayee = onOpenPayee,
         onUndoBuy = viewModel::undoBuy,
         onPickPayment = onPickPayment,
         onPayAgain = onPayAgain,
@@ -287,6 +300,8 @@ fun TransactionContent(
     onBoughtUsdt: (Long) -> Unit = {},
     onOpenBinance: () -> Unit = {},
     onOpenTransaction: (Long) -> Unit = {},
+    /** Opens the page of a shop or a person, given the key of their payments. */
+    onOpenPayee: (String) -> Unit = {},
     onUndoBuy: () -> Unit = {},
     onPickPayment: (Long) -> Unit = {},
     onPayAgain: (Long) -> Unit = {},
@@ -324,9 +339,9 @@ fun TransactionContent(
                 if (row != null && category != null) {
                     DetailBox(
                         if (current.ask != null) "What was it for?" else category.name,
-                        if (current.ask != null) "${category.name}, until you say" else sourceText(row.categorized.source, TxText.payee(tx)),
+                        if (current.ask != null) "${category.name}, until you say" else sourceText(row.categorized.source, current.payee?.name ?: TxText.payee(tx)),
                         onClick = { picking = true },
-                        mark = { CategoryAvatar(category, size = MARK) },
+                        mark = { CategoryAvatar(category, size = BOX_MARK) },
                         end = AppIcons.Pencil,
                         endDescription = "Change category",
                     ) {
@@ -343,10 +358,14 @@ fun TransactionContent(
                         current.loan,
                         row.categorized.txn.id,
                         alwaysLoan = current.alwaysLoan.takeIf { tx.loanWith == null },
-                        onOpenLoans = onOpenLoans,
+                        onOpen = current.payee?.let { { onOpenPayee(it.payee) } } ?: onOpenLoans,
                         onRename = { namingLoan = true },
                         onAlwaysLoan = onAlwaysLoan,
                     )
+                } else {
+                    current.payee?.let {
+                        DetailBox(it.title, moneyWords(it.inShort), onClick = { onOpenPayee(it.payee) }, mark = { Initials(it.name, it.category.hue, size = BOX_MARK) })
+                    }
                 }
                 current.buy?.let { buy ->
                     BuyBox(
@@ -371,7 +390,7 @@ fun TransactionContent(
                     tx.note ?: "Add a note",
                     if (tx.note != null) "Your note" else null,
                     onClick = { editingNote = true },
-                    mark = { HueAvatar(AppIcons.Note, Hue.GRAY, size = MARK) },
+                    mark = { HueAvatar(AppIcons.Note, Hue.GRAY, size = BOX_MARK) },
                     end = AppIcons.Pencil,
                 )
             }
@@ -557,41 +576,6 @@ private fun Details(detail: TransactionDetail, today: LocalDate) {
     }
 }
 
-/** Something about this payment that can be changed or opened: what it is filed under, your note, what it paid. */
-@Composable
-private fun DetailBox(
-    title: String,
-    text: String?,
-    onClick: () -> Unit,
-    mark: @Composable () -> Unit,
-    end: ImageVector = AppIcons.CaretRight,
-    endDescription: String? = null,
-    below: @Composable ColumnScope.() -> Unit = {},
-) {
-    AppCard(onClick = onClick, contentPadding = PaddingValues(start = BOX_EDGE, end = 18.dp, top = BOX_EDGE, bottom = BOX_EDGE)) {
-        BoxLine(title, text, mark) {
-            Icon(end, contentDescription = endDescription, tint = AppTheme.colors.muted, modifier = Modifier.size(20.dp))
-        }
-        below()
-    }
-}
-
-@Composable
-private fun BoxLine(title: String, text: String?, mark: @Composable () -> Unit, end: (@Composable () -> Unit)? = null) {
-    Row(Modifier.heightIn(min = MARK), verticalAlignment = Alignment.CenterVertically) {
-        mark()
-        Spacer(Modifier.width(MARK_GAP))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            text?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.muted) }
-        }
-        if (end != null) {
-            Spacer(Modifier.width(10.dp))
-            end()
-        }
-    }
-}
-
 /** A MoMo or I&M payment and the USDT it bought on Binance, seen from either side. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -611,7 +595,7 @@ private fun BuyBox(
         } else {
             BoxLine("Paid ${moneyText(buy.rwfMinor, "RWF")} with $paidWith", "${rate}That payment counts as saved, not spent.", { UsdtMark() })
         }
-        FlowRow(Modifier.padding(start = MARK + MARK_GAP, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.padding(start = BOX_MARK + BOX_MARK_GAP, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SmallButton(if (isPayment) "USDT entry" else "The payment", onOpenOther)
             SmallButton("Binance", onOpenBinance)
             SmallButton("Undo", onUndo)
@@ -620,7 +604,7 @@ private fun BuyBox(
 }
 
 @Composable
-private fun UsdtMark() = HueAvatar(AppIcons.DollarCircle, Hue.AQUA, size = MARK)
+private fun UsdtMark() = HueAvatar(AppIcons.DollarCircle, Hue.AQUA, size = BOX_MARK)
 
 /** Asks whether this payment bought USDT, for payments a Binance P2P seller could have been paid with. */
 @Composable
@@ -666,7 +650,7 @@ private fun PlannedBox(detail: TransactionDetail, onClick: () -> Unit) {
             else -> "Link it to " + detail.plannedOptions.joinToString(" or ") { it.name } + ", and it stays out of your budgets."
         },
         onClick,
-        mark = { HueAvatar(AppIcons.Banknote, Hue.YELLOW, size = MARK) },
+        mark = { HueAvatar(AppIcons.Banknote, Hue.YELLOW, size = BOX_MARK) },
         end = AppIcons.Pencil,
         endDescription = "Change the payment to make",
     )
@@ -726,15 +710,15 @@ private fun NoteDialog(initial: String, onDismiss: () -> Unit, onSave: (String) 
 }
 
 /**
- * Who a loan is with and where it stands. With [alwaysLoan] (a payment to or from a person), a switch
- * makes everything with that person a loan.
+ * Who a loan is with and where it stands. A tap opens everything with that person. With [alwaysLoan] (a payment to or
+ * from a person), a switch makes all of it a loan.
  */
 @Composable
 private fun LoanBox(
     loan: LoanAccount?,
     txnId: Long,
     alwaysLoan: Boolean?,
-    onOpenLoans: () -> Unit,
+    onOpen: () -> Unit,
     onRename: () -> Unit,
     onAlwaysLoan: (Boolean) -> Unit,
 ) {
@@ -745,21 +729,21 @@ private fun LoanBox(
         loan.balanceMinor < 0 -> "You owe ${moneyText(-loan.balanceMinor, loan.currency)} now"
         else -> "All paid back"
     }
-    AppCard(onClick = onOpenLoans, contentPadding = PaddingValues(start = BOX_EDGE, end = 12.dp, top = BOX_EDGE, bottom = BOX_EDGE)) {
+    AppCard(onClick = onOpen, contentPadding = PaddingValues(start = BOX_EDGE, end = 12.dp, top = BOX_EDGE, bottom = BOX_EDGE)) {
         BoxLine(
             "Loan with ${loan?.name ?: "someone"}",
             listOfNotNull(state, "matched by the app".takeIf { entry?.matched == true }).joinToString(" · ").ifEmpty { null },
-            { HueAvatar(AppIcons.Person, Hue.GREEN, size = MARK) },
+            { HueAvatar(AppIcons.Person, Hue.GREEN, size = BOX_MARK) },
         ) {
             CircleIconButton(AppIcons.Pencil, "Change who this loan is with", onRename)
         }
         if (alwaysLoan != null) {
             // Lined up with the words above, past the tile.
-            HorizontalDivider(Modifier.padding(start = MARK + MARK_GAP, top = 10.dp, end = 4.dp), color = AppTheme.colors.line)
+            HorizontalDivider(Modifier.padding(start = BOX_MARK + BOX_MARK_GAP, top = 10.dp, end = 4.dp), color = AppTheme.colors.line)
             Row(
                 Modifier.fillMaxWidth()
                     .toggleable(alwaysLoan, role = Role.Switch, onValueChange = onAlwaysLoan)
-                    .padding(start = MARK + MARK_GAP, top = 10.dp, end = 4.dp),
+                    .padding(start = BOX_MARK + BOX_MARK_GAP, top = 10.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -809,8 +793,3 @@ private fun LoanPersonDialog(current: String, payee: String?, people: List<Strin
         dismissButton = { SmallButton("Cancel", onDismiss) },
     )
 }
-
-/** Every box has its tile at the same place, and its words start on one line. */
-private val BOX_EDGE = 14.dp
-private val MARK = 40.dp
-private val MARK_GAP = 14.dp

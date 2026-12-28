@@ -89,6 +89,26 @@ in Activity, under Other spending and on its own page (`PaymentRow`, `SortHere`)
   amount nor name, and another payment to the same payee takes its place. Settings, "Ask what a payment was for",
   switches it off.
 
+## A page for every shop and person
+
+A name in the app opens the page of everything that went to it and came from it (`PayeeScreen`): under a category, among those
+you paid most and pay regularly, on a payment, in Loans, and at the top of what a search in Activity finds.
+
+- **What does this shop cost me?** The page says what the month came to, with the last six as bars that can be chosen, how often
+  you go (`Rhythm`) and what you usually pay there, once there is enough to tell. It adds up as the lists do that lead to it
+  (`Analytics.places`), so that a shop never has two figures.
+- **Between people, what is open comes first**: who owes whom since when, and how much of it is back. Under it stands everything
+  that was sent, lent and paid back, and what was settled in cash, which can be taken back there.
+- **What to do next stands under it**: pay there again, pay someone back over MoMo, or file everything there under one category.
+  A betting company has no button to pay it.
+- **A shop is told by its name** (`ShopNames`). MoMo writes the code of the till behind it, and a supermarket has a code at
+  every till, so the code isn't part of who it is. Only where the name is a single word, as "Emmanuel 02111", does the code
+  belong to it: that is someone who sells under their first name, and there are many of those. Two in one list that are called
+  alike have their code beside them.
+- **People are told by their words** (`SamePeople`), since MoMo and the bank write a name in different orders, and one of them with
+  an initial. A name that could be two people's is never put together. One rule goes for every spelling of someone, whichever
+  of them it was made under (`Ledger.people`).
+
 ## Betting in the month's figures
 
 What goes to a betting company and what comes back from it are both filed under Betting, so that a month has one figure
