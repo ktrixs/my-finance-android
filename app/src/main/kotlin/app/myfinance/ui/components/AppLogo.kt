@@ -1,12 +1,9 @@
 package app.myfinance.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -18,37 +15,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
-import app.myfinance.ui.motion.LocalAppStart
-import app.myfinance.ui.motion.START_LOGO
 import app.myfinance.ui.theme.AppTheme
 
 /** The app's logo as it is on its icon: an M of three zigzag bands, in the colours of three notes, on a tile of ink. */
 @Composable
 fun AppLogo(size: Dp, modifier: Modifier = Modifier, behind: (band: Int) -> Float = { 0f }) {
     Spacer(modifier.size(size).clip(TileShape).background(AppTheme.colors.app.paper).drawBehind { drawLogo(this.size.toRect(), behind) })
-}
-
-/** What the app shows until it knows its first page: still the screen it started with. */
-@Composable
-fun StartScreen() = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { AppLogo(START_LOGO) }
-
-/** For a first page that has no logo: from the middle it goes towards you, while the page comes in under it. */
-@Composable
-fun StartLogoLeaves() {
-    val start = LocalAppStart.current ?: return
-    if (start.over) return
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        AppLogo(
-            START_LOGO,
-            Modifier.graphicsLayer {
-                alpha = (1f - 1.6f * start.gone).coerceIn(0f, 1f)
-                scaleX = 1f + 0.25f * start.gone
-                scaleY = scaleX
-            },
-        )
-    }
 }
 
 /** The M of the logo as it stands on this [tile]. [behind] is how far a band hangs below its place, in tiles. */

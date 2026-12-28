@@ -21,9 +21,6 @@ import app.myfinance.insights.UsdtRate
 import app.myfinance.pay.CodeWay
 import app.myfinance.pay.PayRoute
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -31,6 +28,9 @@ import java.time.YearMonth
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
 
@@ -39,6 +39,8 @@ data class AppSettings(
     val ownerName: String = "",
     val onboarded: Boolean = false,
     val pinHash: String? = null,
+    /** How many digits that PIN has, so that the app opens with the last one; null until it was typed once. */
+    val pinLength: Int? = null,
     val biometricEnabled: Boolean = false,
     val imapEmail: String? = null,
     val imapLastSyncMs: Long? = null,
@@ -71,6 +73,8 @@ data class AppSettings(
     val hideAmounts: Boolean = false,
     /** Whether the app is light, dark, or as the phone is. */
     val appearance: Appearance = Appearance.PHONE,
+    /** Whether the app opens with its land and its name, before the page it opens on. */
+    val openingScene: Boolean = true,
     /** The names I&M's alerts greet you by, so your own transfers are known even if you didn't type your name. */
     val learnedNames: Set<String> = emptySet(),
     /** Guess that small payments to people are transport fares. */
@@ -169,6 +173,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val OWNER_NAME = stringPreferencesKey("owner_name")
         val ONBOARDED = booleanPreferencesKey("onboarded")
         val PIN_HASH = stringPreferencesKey("pin_hash")
+        val PIN_LENGTH = intPreferencesKey("pin_length")
         val BIOMETRIC = booleanPreferencesKey("biometric_enabled")
         val IMAP_EMAIL = stringPreferencesKey("imap_email")
         val IMAP_LAST_SYNC = longPreferencesKey("imap_last_sync_ms")
@@ -202,6 +207,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val REMINDERS_SENT = stringSetPreferencesKey("reminders_sent")
         val HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts")
         val APPEARANCE = stringPreferencesKey("appearance")
+        val OPENING_SCENE = booleanPreferencesKey("opening_scene")
         val LEARNED_NAMES = stringSetPreferencesKey("learned_names")
         val FARE_GUESS = booleanPreferencesKey("fare_guess")
         val FARE_MIN = longPreferencesKey("fare_min_minor")
@@ -376,7 +382,13 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
 
     suspend fun setOnboarded() = edit { it[Keys.ONBOARDED] = true }
 
-    suspend fun setPinHash(hash: String) = edit { it[Keys.PIN_HASH] = hash }
+    suspend fun setPinHash(hash: String, length: Int? = null) = edit {
+        it[Keys.PIN_HASH] = hash
+        if (length == null) it.remove(Keys.PIN_LENGTH) else it[Keys.PIN_LENGTH] = length
+    }
+
+    /** For a PIN from before the app kept its length. */
+    suspend fun setPinLength(length: Int) = edit { it[Keys.PIN_LENGTH] = length }
 
     suspend fun setBiometricEnabled(enabled: Boolean) = edit { it[Keys.BIOMETRIC] = enabled }
 
@@ -476,6 +488,8 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
 
     suspend fun setAppearance(appearance: Appearance) = edit { it[Keys.APPEARANCE] = appearance.name }
 
+    suspend fun setOpeningScene(shown: Boolean) = edit { it[Keys.OPENING_SCENE] = shown }
+
     suspend fun setPhoneExplained() = edit { it[Keys.PHONE_EXPLAINED] = true }
 
     suspend fun setMenuExplained() = edit { it[Keys.MENU_EXPLAINED] = true }
@@ -517,6 +531,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         ownerName = this[Keys.OWNER_NAME].orEmpty(),
         onboarded = this[Keys.ONBOARDED] ?: false,
         pinHash = this[Keys.PIN_HASH],
+        pinLength = this[Keys.PIN_LENGTH],
         biometricEnabled = this[Keys.BIOMETRIC] ?: false,
         imapEmail = this[Keys.IMAP_EMAIL],
         imapLastSyncMs = this[Keys.IMAP_LAST_SYNC],
@@ -535,6 +550,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         monthReview = this[Keys.MONTH_REVIEW] ?: true,
         hideAmounts = this[Keys.HIDE_AMOUNTS] ?: false,
         appearance = Appearance.of(this[Keys.APPEARANCE]),
+        openingScene = this[Keys.OPENING_SCENE] ?: true,
         learnedNames = this[Keys.LEARNED_NAMES].orEmpty(),
         fareGuess = this[Keys.FARE_GUESS] ?: true,
         fareMinMinor = this[Keys.FARE_MIN] ?: CategorizerSettings.DEFAULT_FARES.first,

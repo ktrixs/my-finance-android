@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -521,9 +522,12 @@ fun EmptyState(
     }
 }
 
-/** A rounded filter choice: in ink when chosen. It can have the logo of a [company] in front. */
+/**
+ * A rounded choice: in ink when chosen. It can have the logo of a [company] in front. With [onClear] another tap on the
+ * chosen one lets go of it, which the cross on it says.
+ */
 @Composable
-fun ChoicePill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, company: Company? = null) {
+fun ChoicePill(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, company: Company? = null, onClear: (() -> Unit)? = null) {
     val colors = AppTheme.colors
     val fill by animateColorAsState(if (selected) colors.ink else softColor(), tween(180), label = "fill")
     val ink by animateColorAsState(if (selected) colors.onInk else colors.ink, tween(180), label = "ink")
@@ -531,14 +535,15 @@ fun ChoicePill(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
         modifier
             .clip(CircleShape)
             .drawBehind { drawRect(fill) }
-            .clickable(role = Role.RadioButton, onClick = onClick)
-            .padding(start = if (company == null) 16.dp else 9.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+            .selectable(selected, role = if (onClear == null) Role.RadioButton else Role.Checkbox) { if (selected && onClear != null) onClear() else onClick() }
+            .padding(start = if (company == null) 16.dp else 9.dp, end = if (selected && onClear != null) 12.dp else 16.dp, top = 10.dp, bottom = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // No taller than the words, so that every pill in a row is as high.
         company?.let { LogoTile(it, size = 20.dp) }
         BasicText(text, style = MaterialTheme.typography.labelLarge, color = { ink }, maxLines = 1)
+        if (selected && onClear != null) Icon(AppIcons.Close, contentDescription = null, tint = ink, modifier = Modifier.size(14.dp))
     }
 }
 

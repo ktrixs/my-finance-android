@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    Behind the app until it has drawn something: its page with the logo in the middle. Up to Android 11 this is also what
-    shows from the moment the app is tapped.
+    Behind the app until it has drawn something: its sky with the logo on the sun. Up to Android 11 this is also what shows
+    from the moment the app is tapped.
 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/window_background" />
+    <item android:drawable="@color/start_sky" />
     <item
         android:width="288dp"
         android:height="288dp"

@@ -1,7 +1,6 @@
 <resources>
-    <color name="window_background">#FFFFFF</color>
-    <!-- The tile under the logo while the app starts: the paper of the app's own note. -->
-    <color name="start_tile">#121514</color>
+    <!-- The sky that the app opens with, by day. -->
+    <color name="start_sky">#78BDFF</color>
 
     <!-- Behind the app's mark on a notification. -->
     <color name="notification">#121514</color>

@@ -2,6 +2,6 @@
     <style name="Theme.MyFinance.Page" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@drawable/start_window</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@color/window_background</item>
+        <item name="android:navigationBarColor">@color/start_sky</item>
     </style>
 </resources>

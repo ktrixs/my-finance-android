@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -75,15 +76,17 @@ import app.myfinance.ui.components.SlidesOn
 import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.TabTopBar
 import app.myfinance.ui.components.TransactionRow
-import app.myfinance.ui.components.TrendLine
 import app.myfinance.ui.components.TxItem
 import app.myfinance.ui.components.WordsAndEnd
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.components.rememberMomoAccess
+import app.myfinance.ui.components.rememberTrend
 import app.myfinance.ui.components.roughMoneyText
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.land.LandPart
+import app.myfinance.ui.land.rememberSunLine
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.motion.lightsUp
@@ -176,6 +179,7 @@ fun HomeContent(
         topBar = {
             TabTopBar(
                 scroll,
+                list,
                 actions = {
                     CircleIconButton(if (hidden) AppIcons.EyeSlash else AppIcons.Eye, if (hidden) "Show amounts" else "Hide amounts", actions.onToggleHide)
                     CircleIconButton(AppIcons.Gear, "Settings", actions.onOpenSettings)
@@ -205,7 +209,7 @@ fun HomeContent(
             ),
             gap = 0.dp,
         ) {
-            item("total") { TotalPart(state, actions.onOpenInsights) }
+            item("total") { TotalPart(state, padding.calculateTopPadding(), actions.onOpenInsights) }
             if (state.accounts.isNotEmpty()) {
                 item("accounts") {
                     // The stack has the words with least in them: an account's own page has the rest.
@@ -281,27 +285,28 @@ private fun LazyListScope.box(key: String, content: @Composable () -> Unit) =
     item(key) { Box(Modifier.animateItem().padding(horizontal = ScreenPadding).padding(top = 16.dp)) { content() } }
 
 /**
- * Everything you have, as large as the screen allows, what came in and went out this month, and the last 30 days as a
- * line. A finger drawn along the line turns the figure back to what it was on each of them.
+ * Everything you have, as large as the screen allows, and what came in and went out this month, on the sky over the hill that
+ * the last 30 days make. The sun stands over today. A finger drawn along the hill takes it back, and with it the figure to
+ * what it was on each of those days.
  */
 @Composable
-private fun TotalPart(state: HomeUiState, onOpenInsights: () -> Unit) {
-    var read by remember(state.trend) { mutableStateOf<Int?>(null) }
-    Column(Modifier.fillMaxWidth()) {
+private fun TotalPart(state: HomeUiState, above: Dp, onOpenInsights: () -> Unit) {
+    val trend = if (state.loading) emptyList() else state.trend
+    var read by remember(trend) { mutableStateOf<Int?>(null) }
+    val days = rememberSunLine(rememberTrend(trend) { read = it })
+    val colors = AppTheme.colors
+    LandPart(
+        above,
+        BalanceHills.HIGH,
+        scenery = { density, size, top -> BalanceHills(density, size, top, days, colors) },
+        hills = if (days.known) days.read("Your total on each of the last ${trend.size} days") else Modifier,
+    ) {
         Column(Modifier.padding(horizontal = PageEdge)) {
             Text(read?.let { dayRead(it, state.trend, state.today) } ?: "Total balance", style = MaterialTheme.typography.titleMedium)
             ReadFigure(state.totalMinor, state.trend, read, "RWF", Figures.total, waiting = state.loading)
             state.totalNote?.let { Text(moneyWords(it), style = MaterialTheme.typography.bodyMedium, color = AppTheme.colors.muted) }
         }
         Flows(state, onOpenInsights)
-        // While the figures are being read the line already has its place, so nothing below it jumps. Someone new has none.
-        if (state.loading || state.trend.count { it != null } > 1) TrendLine(
-            if (state.loading) emptyList() else state.trend,
-            AppTheme.colors.ink,
-            AppTheme.colors.page,
-            description = "Your total on each of the last ${state.trend.size} days",
-            onRead = { read = it },
-        )
     }
 }
 

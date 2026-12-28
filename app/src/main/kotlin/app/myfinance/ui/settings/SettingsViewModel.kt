@@ -154,6 +154,10 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.setAppearance(appearance) }
     }
 
+    fun setOpeningScene(on: Boolean) {
+        viewModelScope.launch { settingsRepository.setOpeningScene(on) }
+    }
+
     fun setBiometric(on: Boolean) {
         viewModelScope.launch { settingsRepository.setBiometricEnabled(on) }
     }
@@ -172,7 +176,7 @@ class SettingsViewModel @Inject constructor(
                 _form.update { it.copy(pinMessage = message) }
                 return@launch
             }
-            settingsRepository.setPinHash(withContext(Dispatchers.Default) { PinHasher.hash(new) })
+            settingsRepository.setPinHash(withContext(Dispatchers.Default) { PinHasher.hash(new) }, new.length)
             _form.update { it.copy(pinMessage = null) }
             onDone()
         }

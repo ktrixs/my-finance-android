@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    The logo that Android shows while the app starts: the app's icon as a tile of 128dp, in the middle of the 288dp that
-    Android 12 and later take for it, of which a circle of 192dp is sure to be seen. AppLogo draws the same one where the
-    app takes over, so that nothing jumps (AppStartTest compares the two).
+    What Android shows while the app starts: the app's icon as a tile of 128dp on a sun of 184dp, in the middle of the 288dp
+    that Android 12 and later take for it, of which a circle of 192dp is sure to be seen. StartScreen draws the same where
+    the app takes over, so that nothing jumps (AppStartTest compares the two).
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
@@ -16,7 +16,10 @@
         android:translateX="27"
         android:translateY="27">
         <path
-            android:fillColor="@color/start_tile"
+            android:fillColor="#FFD233"
+            android:pathData="M54,2.25 A51.75,51.75 0 0 1 54,105.75 A51.75,51.75 0 0 1 54,2.25 Z" />
+        <path
+            android:fillColor="#121514"
             android:pathData="M41.04,18 H66.96 A23.04,23.04 0 0 1 90,41.04 V66.96 A23.04,23.04 0 0 1 66.96,90 H41.04 A23.04,23.04 0 0 1 18,66.96 V41.04 A23.04,23.04 0 0 1 41.04,18 Z" />
         <path
             android:fillColor="#FFD233"

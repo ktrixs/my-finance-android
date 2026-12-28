@@ -30,6 +30,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -40,23 +41,28 @@ import app.myfinance.ui.Format
 import app.myfinance.ui.LocalBarRoom
 import app.myfinance.ui.Tab
 import app.myfinance.ui.components.AppCard
-import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.CardGap
 import app.myfinance.ui.components.HueAvatar
+import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.PagePart
 import app.myfinance.ui.components.PictureButton
+import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
+import app.myfinance.ui.components.TabTopBar
 import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.components.rememberFitting
 import app.myfinance.ui.home.HomeStateBuilder
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.land.LandPart
+import app.myfinance.ui.land.OpenLand
 import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.rememberTabListState
 import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.unbroken
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import javax.inject.Inject
@@ -105,20 +111,21 @@ fun PayTabContent(
     val scroll = rememberBarOver(list)
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        topBar = { AppTopBar("Pay", subtitle = momoHad(state.momoMinor, state.momoAt, today, zone), scrollBehavior = scroll) },
+        topBar = { TabTopBar("Pay", scroll, list) },
         containerColor = AppTheme.colors.page,
     ) { padding ->
         ArrivingList(
             ready = !state.loading,
             list = list,
             contentPadding = PaddingValues(
-                top = padding.calculateTopPadding() + 12.dp,
+                top = padding.calculateTopPadding(),
                 bottom = padding.calculateBottomPadding() + LocalBarRoom.current + 24.dp,
             ),
             gap = 0.dp,
         ) {
+            item("momo") { MomoPart(state, padding.calculateTopPadding(), today, zone) }
             if (state.loading) return@ArrivingList
-            item("ways") { PayTiles(state.bank, actions.onPay, Modifier.padding(horizontal = ScreenPadding)) }
+            item("ways") { PayTiles(state.bank, actions.onPay, Modifier.padding(horizontal = ScreenPadding).padding(top = 14.dp)) }
             // One that may still have to be typed into the meter comes first, and makes way again after a few days.
             val token = state.token
             if (token != null && state.tokenIsNew) {
@@ -136,6 +143,26 @@ fun PayTabContent(
             if (token != null && !state.tokenIsNew) item("tokens") {
                 TokensRow(token, today, actions.onOpenTokens, Modifier.animateItem().padding(horizontal = ScreenPadding).padding(top = 18.dp))
             }
+        }
+    }
+}
+
+/** What there is to pay from, as MoMo's last message had it. */
+@Composable
+private fun MomoPart(state: PayTabState, above: Dp, today: LocalDate, zone: ZoneId) {
+    val colors = AppTheme.colors
+    LandPart(above, OpenLand.HIGH, scenery = { density, size, top -> OpenLand(density, size, top, colors) }) {
+        Column(Modifier.padding(start = PageEdge, end = OpenLand.BESIDE)) {
+            val at = state.momoAt
+            Text(
+                when {
+                    state.loading -> ""
+                    state.momoMinor == null || at == null -> "From your MoMo"
+                    else -> "On MoMo, ${HomeStateBuilder.asOfLocal(Instant.ofEpochMilli(at).atZone(zone).toLocalDateTime(), today)}"
+                },
+                style = MaterialTheme.typography.titleMedium,
+            )
+            if (state.loading || state.momoMinor != null) RollingAmount(state.momoMinor, "RWF", style = MaterialTheme.typography.displayMedium)
         }
     }
 }

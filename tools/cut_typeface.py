@@ -6,7 +6,7 @@
     python3 tools/cut_typeface.py package/files
 
 Google Sans Flex is one font that can be drawn at any weight, width and size, over a megabyte with all its letters. The
-app needs eight still cuts of it, each with only the letters it is used for.
+app needs nine still cuts of it, each with only the letters it is used for.
 """
 import sys
 import tempfile
@@ -35,6 +35,8 @@ CUTS = {
     "Figures": (750, 82, 60, FIGURES),
     "Figures SemiBold": (600, 82, 24, FIGURES),
     "Amounts": (650, 88, 18, FIGURES),
+    # The app's name as it opens, as heavy as the typeface gets: only its own letters.
+    "Name": (1000, 92, 60, sorted(map(ord, set("My Finance")))),
 }
 
 # Digits of equal width, and what sets letters and accents right next to each other.

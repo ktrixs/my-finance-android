@@ -19,8 +19,14 @@ object Motion {
     /** From 0 to 1 for something large, such as a screen opening: quick, and settles without a wobble. */
     fun settle(): FiniteAnimationSpec<Float> = spring(dampingRatio = 0.9f, stiffness = 380f, visibilityThreshold = 0.001f)
 
-    /** The logo on its way from the middle of the screen as the app starts: longer than anything else, since it is the first to move. */
+    /** From the app's name to its first page: longer than anything else, since the whole screen moves. */
     fun start(): FiniteAnimationSpec<Float> = spring(dampingRatio = 0.86f, stiffness = 210f, visibilityThreshold = 0.001f)
+
+    /** From the lock to the page behind it. */
+    fun unlock(): FiniteAnimationSpec<Float> = tween(520, easing = CubicBezierEasing(0.5f, 0f, 0.15f, 1f))
+
+    /** From one tab to the next. */
+    fun turn(): FiniteAnimationSpec<Float> = tween(380, easing = CubicBezierEasing(0.3f, 0f, 0.1f, 1f))
 
     /** From 0 to 1 for something small that may show some life: the pill under a tab, a card under a finger. */
     fun lively(stiffness: Float = 520f): FiniteAnimationSpec<Float> = spring(dampingRatio = 0.68f, stiffness = stiffness, visibilityThreshold = 0.001f)

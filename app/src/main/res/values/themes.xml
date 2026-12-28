@@ -4,7 +4,7 @@
         <item name="android:windowBackground">@drawable/start_window</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:navigationBarColor">@color/window_background</item>
+        <item name="android:navigationBarColor">@color/start_sky</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
         <!-- Some phones darken light apps by themselves. This one has colours of its own for that, and stays light when asked to. -->
         <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>

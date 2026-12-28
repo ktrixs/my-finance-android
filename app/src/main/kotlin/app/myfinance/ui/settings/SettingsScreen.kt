@@ -77,6 +77,7 @@ data class SettingsActions(
 /** What can be changed on the page itself. */
 data class SettingsChanges(
     val onAppearance: (Appearance) -> Unit = {},
+    val onOpeningScene: (Boolean) -> Unit = {},
     val onName: (String) -> Unit = {},
     val onFareGuess: (Boolean) -> Unit = {},
     val onFareRange: (Long, Long) -> Unit = { _, _ -> },
@@ -137,6 +138,7 @@ fun SettingsScreen(actions: SettingsActions, viewModel: SettingsViewModel = hilt
         actions,
         SettingsChanges(
             onAppearance = viewModel::setAppearance,
+            onOpeningScene = viewModel::setOpeningScene,
             onName = viewModel::saveName,
             onFareGuess = viewModel::setFareGuess,
             onFareRange = viewModel::setFareRange,
@@ -189,6 +191,13 @@ fun SettingsContent(
     ) { padding ->
         ArrivingColumn(Modifier.fillMaxSize().padding(padding).verticalScroll(scroll), gap = 0.dp) {
             AppearancePart(settings.appearance, changes.onAppearance)
+            SwitchRow(
+                "Opening scene",
+                "The land and the app's name when the app starts. A tap skips it.",
+                settings.openingScene,
+                changes.onOpeningScene,
+                icon = AppIcons.SunHorizon,
+            )
 
             PagePart("Accounts") {
                 facts.accounts.forEach { (type, status) ->

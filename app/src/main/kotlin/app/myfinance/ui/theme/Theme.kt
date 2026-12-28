@@ -3,6 +3,7 @@ package app.myfinance.ui.theme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -34,6 +35,32 @@ data class HueColors(val field: Color, val ink: Color)
 data class NoteColors(val paper: Color, val pattern: Color, val ink: Color)
 
 /**
+ * The land that the app opens on and that every tab begins with: the three colours of the logo as its sky, its sun and
+ * its hills. Light is that land by day, dark is it at night. What is written on the sky is always ink: neither green nor
+ * red reads well on it.
+ */
+@Immutable
+data class LandColors(
+    val sky: Color,
+    /** The rays of the sun across the sky, one shade away. */
+    val ray: Color,
+    /** Something to press or to fill in on the sky, and the same while it is chosen or pressed. */
+    val box: Color,
+    val boxDeep: Color,
+    val ink: Color,
+    val muted: Color,
+    val sun: Color,
+    /** The hills far away and those closer by, each with the zigzags printed on it. What is closest is the page itself. */
+    val far: Color,
+    val farPrint: Color,
+    val near: Color,
+    val nearPrint: Color,
+    val cloud: Color,
+    /** What hangs in the sky hangs on this. */
+    val thread: Color,
+)
+
+/**
  * The colours of the app. Light is a white page with bright notes on it, dark is a black one with the same notes at
  * night: each was drawn for itself, neither is the other turned around. Words are ink, and so is what can be pressed;
  * green is only money that came in, and red only trouble. Every ink reads at 4.5:1 or more on what it is printed on.
@@ -47,7 +74,7 @@ data class AppColors(
     /** The same on a box, and the part of a bar that isn't filled yet. */
     val boxDeep: Color,
     val line: Color,
-    /** The pattern on the page itself, behind the PIN: hardly there. */
+    /** The bands printed on the page's own hill: hardly there. */
     val print: Color,
     val ink: Color,
     val onInk: Color,
@@ -73,6 +100,7 @@ data class AppColors(
     /** What a figure is measured against: last month, the days to come. */
     val chartMuted: Color,
     val chartIncome: Color,
+    val land: LandColors,
     private val hues: Map<Hue, HueColors>,
 ) {
     fun hue(hue: Hue): HueColors = hues.getValue(hue)
@@ -104,6 +132,21 @@ private val LightAppColors = AppColors(
     app = NoteColors(Color(0xFF121514), Color(0xFF1E2221), Color.White),
     chartMuted = Color(0xFFC6CBC5),
     chartIncome = Color(0xFF00A05F),
+    land = LandColors(
+        sky = Color(0xFF78BDFF),
+        ray = Color(0xFF8AC6FF),
+        box = Color(0xFFB4DAFF),
+        boxDeep = Color(0xFFD6EBFF),
+        ink = Color(0xFF0F1211),
+        muted = Color(0xFF12304F),
+        sun = Color(0xFFFFD233),
+        far = Color(0xFFFFB8DA),
+        farPrint = Color(0xFFFF9FCB),
+        near = Color(0xFFFFD233),
+        nearPrint = Color(0xFFFFC21A),
+        cloud = Color(0xFFE9F5FF),
+        thread = Color(0xFF0F1211),
+    ),
     hues = mapOf(
         Hue.YELLOW to HueColors(Color(0xFFFFD84D), Color(0xFF1A1400)),
         Hue.ORANGE to HueColors(Color(0xFFFFB982), Color(0xFF2B1000)),
@@ -143,6 +186,21 @@ private val DarkAppColors = AppColors(
     app = NoteColors(Color(0xFF272B2E), Color(0xFF33383B), Color(0xFFF3F5F2)),
     chartMuted = Color(0xFF3F4547),
     chartIncome = Color(0xFF2FBF78),
+    land = LandColors(
+        sky = Color(0xFF0D1F3E),
+        ray = Color(0xFF132A50),
+        box = Color(0xFF1E3A68),
+        boxDeep = Color(0xFF2B4C82),
+        ink = Color.White,
+        muted = Color(0xFFC6D9F2),
+        sun = Color(0xFFFFD233),
+        far = Color(0xFF5E1C46),
+        farPrint = Color(0xFF742859),
+        near = Color(0xFF4F4000),
+        nearPrint = Color(0xFF635207),
+        cloud = Color(0xFF223F72),
+        thread = Color(0xFF7090C0),
+    ),
     hues = mapOf(
         Hue.YELLOW to HueColors(Color(0xFF352C00), Color(0xFFFFDC5E)),
         Hue.ORANGE to HueColors(Color(0xFF40240F), Color(0xFFFFBE91)),
@@ -213,6 +271,29 @@ private val DarkScheme = DarkAppColors.scheme(
     onSnackbar = Color(0xFF0F1211),
 )
 
+/** For what stands on the sky instead of the page. What is green or red elsewhere is ink there. */
+private fun AppColors.onSky() = copy(
+    page = land.sky,
+    box = land.box,
+    boxDeep = land.boxDeep,
+    line = land.ray,
+    print = land.ray,
+    ink = land.ink,
+    muted = land.muted,
+    faint = land.muted,
+    moneyIn = land.ink,
+    warning = land.ink,
+    bad = land.ink,
+    chartMuted = land.boxDeep,
+)
+
+private fun AppColors.skyScheme() = scheme(sheet = land.sky, dialog = land.sky, menu = land.box, errorField = hue(Hue.RED), onSnackbar = land.sun)
+
+private val LightSkyColors = LightAppColors.onSky()
+private val DarkSkyColors = DarkAppColors.onSky()
+private val LightSkyScheme = LightSkyColors.skyScheme()
+private val DarkSkyScheme = DarkSkyColors.skyScheme()
+
 private val LocalAppColors = staticCompositionLocalOf { LightAppColors }
 
 object AppTheme {
@@ -231,6 +312,17 @@ fun Appearance.isDark(): Boolean = when (this) {
     Appearance.LIGHT -> false
     Appearance.DARK -> true
     Appearance.PHONE -> isSystemInDarkTheme()
+}
+
+/** Everything in it takes the colours that read on the sky: the same buttons, fields and words as on a page. */
+@Composable
+fun OnSky(content: @Composable () -> Unit) {
+    val dark = AppTheme.colors.dark
+    CompositionLocalProvider(LocalAppColors provides if (dark) DarkSkyColors else LightSkyColors) {
+        MaterialTheme(colorScheme = if (dark) DarkSkyScheme else LightSkyScheme) {
+            CompositionLocalProvider(LocalContentColor provides AppTheme.colors.ink, content = content)
+        }
+    }
 }
 
 @Composable

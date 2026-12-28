@@ -2,7 +2,7 @@ package app.myfinance.ui.onboarding
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,17 +10,19 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -28,43 +30,27 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.center
-import androidx.compose.ui.geometry.lerp
-import androidx.compose.ui.geometry.toRect
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -76,26 +62,28 @@ import app.myfinance.ui.components.GmailSetupSection
 import app.myfinance.ui.components.GmailStatus
 import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.MomoSections
-import app.myfinance.ui.components.NoteShape
 import app.myfinance.ui.components.PageAsks
 import app.myfinance.ui.components.PageEdge
-import app.myfinance.ui.components.Pattern
 import app.myfinance.ui.components.PinField
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.StatusLine
 import app.myfinance.ui.components.SwitchRow
-import app.myfinance.ui.components.WalletMark
 import app.myfinance.ui.components.WalletSwitchRow
-import app.myfinance.ui.components.drawLogo
-import app.myfinance.ui.components.note
-import app.myfinance.ui.components.printed
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.land.AppNameComes
+import app.myfinance.ui.land.LandScape
+import app.myfinance.ui.land.SUN_AND_NAME
+import app.myfinance.ui.land.SUN_REACH
+import app.myfinance.ui.land.Season
+import app.myfinance.ui.land.Stand
+import app.myfinance.ui.land.hurries
+import app.myfinance.ui.land.lerp
+import app.myfinance.ui.land.rememberComing
+import app.myfinance.ui.land.rememberSeason
+import app.myfinance.ui.land.standsWithName
+import app.myfinance.ui.land.topOfSky
 import app.myfinance.ui.motion.LocalAppStart
-import app.myfinance.ui.motion.LocalOnScreen
 import app.myfinance.ui.motion.Motion
-import app.myfinance.ui.motion.START_LOGO
-import app.myfinance.ui.motion.comesAroundLogo
-import app.myfinance.ui.motion.grownTo
 import app.myfinance.ui.system.SystemSettings
 import app.myfinance.ui.theme.AppTheme
 
@@ -141,6 +129,10 @@ fun OnboardingScreen(viewModel: OnboardingViewModel = hiltViewModel()) {
     OnboardingContent(state, viewModel.sms, actions, pin, pinConfirm)
 }
 
+/**
+ * The setup, on the hills under the sky that the app opens with. The first page leaves the app's name standing there. After
+ * it a strip of the sky stays over the pages, and the sun goes up in it with every page that is done.
+ */
 @Composable
 internal fun OnboardingContent(
     state: OnboardingUiState,
@@ -148,167 +140,132 @@ internal fun OnboardingContent(
     actions: OnboardingActions = OnboardingActions(),
     pin: TextFieldState = rememberTextFieldState(),
     pinConfirm: TextFieldState = rememberTextFieldState(),
+    season: Season = rememberSeason(),
 ) {
     val steps = state.steps
     val index = steps.indexOf(state.step)
     // To the page before, not out of the app.
     BackHandler(enabled = index > 0, onBack = actions.onBack)
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(vertical = 12.dp)) {
-        Steps(index, steps.size, Modifier.comesAroundLogo().padding(horizontal = PageEdge))
-        Spacer(Modifier.height(20.dp))
-        AnimatedContent(
-            state.step,
-            Modifier.weight(1f),
-            transitionSpec = {
-                val way = if (targetState > initialState) 1 else -1
-                val comes = fadeIn(tween(200, delayMillis = 60)) + slideInHorizontally(tween(320, easing = Motion.Landing)) { way * it / 6 }
-                comes togetherWith fadeOut(tween(90)) using null
-            },
-            label = "page",
-        ) { step ->
-            // Each page scrolls by itself: one that was left at its end doesn't have the next begin there.
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                when (step) {
-                    Step.WELCOME -> WelcomeStep()
-                    Step.NAME -> NameStep(state.name, actions.onName)
-                    Step.WALLETS -> WalletsStep(state, actions)
-                    Step.MOMO -> MomoSections(sms, state.smsImport, actions.onImportSms, alone = true)
-                    Step.GMAIL -> GmailStep(state, actions)
-                    Step.PIN -> PinStep(state, actions, pin, pinConfirm)
+    val coming = rememberComing()
+    val asks by animateFloatAsState(if (index > 0) 1f else 0f, Motion.settle(), label = "asks")
+    val along by animateFloatAsState(index.toFloat() / (steps.size - 1), Motion.settle(), label = "along")
+    // Where the words of the first page begin. The hills reach down to there.
+    var wordsFrom by remember { mutableFloatStateOf(0f) }
+    val under = Modifier.graphicsLayer { translationY = (1f - coming.there()) * (size.height + 240.dp.toPx()) }
+    Box(Modifier.fillMaxSize().hurries(LocalAppStart.current)) {
+        val top = topOfSky()
+        val clock = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
+        val stands: Density.(Size) -> Stand = { size ->
+            val first = lerp(standsWithName(size, season), standsOverWords(size, wordsFrom, clock), coming.there())
+            if (asks == 0f) first else lerp(first, standsOverPages(size, clock, along), asks)
+        }
+        LandScape(season, coming::came, stands, there = coming::there, bare = { asks }, returns = !coming.opens, top = top)
+        if (index == 0 || asks < 0.4f) {
+            AppNameComes(season, coming::came, stands, name = { 1f - 2.6f * asks }, line = { 1f - 2.6f * coming.there() })
+        }
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(bottom = 12.dp)) {
+            Spacer(Modifier.fillMaxWidth().height(STRIP).clearAndSetSemantics { contentDescription = "Page ${index + 1} of ${steps.size}" })
+            AnimatedContent(
+                state.step,
+                Modifier.weight(1f).then(under),
+                transitionSpec = {
+                    val way = if (targetState > initialState) 1 else -1
+                    val comes = fadeIn(tween(200, delayMillis = 60)) + slideInHorizontally(tween(320, easing = Motion.Landing)) { way * it / 6 }
+                    comes togetherWith fadeOut(tween(90)) using null
+                },
+                label = "page",
+            ) { step ->
+                if (step == Step.WELCOME) {
+                    WelcomeStep { wordsFrom = it }
+                    return@AnimatedContent
+                }
+                // Each page scrolls by itself: one that was left at its end doesn't have the next begin there.
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    when (step) {
+                        Step.NAME -> NameStep(state.name, actions.onName)
+                        Step.WALLETS -> WalletsStep(state, actions)
+                        Step.MOMO -> MomoSections(sms, state.smsImport, actions.onImportSms, alone = true)
+                        Step.GMAIL -> GmailStep(state, actions)
+                        else -> PinStep(state, actions, pin, pinConfirm)
+                    }
                 }
             }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(
-            Modifier.comesAroundLogo().padding(horizontal = ScreenPadding),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (index > 0) CircleIconButton(AppIcons.ArrowLeft, "Back", actions.onBack)
-            MainButton(
-                when (state.step) {
-                    Step.WELCOME -> "Get started"
-                    Step.GMAIL -> if (state.gmail is GmailStatus.Connected) "Next" else "Skip for now"
-                    Step.PIN -> "Finish"
-                    else -> "Next"
-                },
-                onClick = { if (state.step == Step.PIN) actions.onFinish(pin.text.toString(), pinConfirm.text.toString()) else actions.onNext() },
-                modifier = Modifier.weight(1f),
-                enabled = when (state.step) {
-                    Step.NAME -> state.name.isNotBlank()
-                    Step.WALLETS -> state.momo || state.imBank || state.binance
-                    Step.PIN -> !state.finishing
-                    else -> true
-                },
-            )
-        }
-    }
-}
-
-/** How far the setup is: a bar for each of its [count] pages, in ink up to the one that is open. */
-@Composable
-private fun Steps(open: Int, count: Int, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Page ${open + 1} of $count" },
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        repeat(count) { step ->
-            val done by animateColorAsState(if (step <= open) AppTheme.colors.ink else AppTheme.colors.boxDeep, label = "step")
-            Spacer(Modifier.weight(1f).height(5.dp).clip(CircleShape).drawBehind { drawRect(done) })
-        }
-    }
-}
-
-/** What the app is, for whoever sees it for the first time: your accounts as a handful of banknotes. */
-@Composable
-private fun WelcomeStep() {
-    WalletOfNotes(Modifier.fillMaxWidth().height(232.dp))
-    Spacer(Modifier.height(22.dp))
-    Column(Modifier.comesAroundLogo(away = 0.8f).padding(horizontal = PageEdge)) {
-        Text("My Finance", style = MaterialTheme.typography.displayMedium)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "Your MoMo, I&M Bank and Binance money in one place, filled in from the alerts you already get.",
-            style = MaterialTheme.typography.titleLarge,
-        )
-        Spacer(Modifier.height(18.dp))
-        Text(
-            "Everything stays on this phone, in an encrypted database, behind a PIN. There is no account, " +
-                "no server and no ads. The app reads only SMS from MoMo and MoKash, I&M's alert emails and, if you " +
-                "want it to, your Binance account and its emails about card payments.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = AppTheme.colors.muted,
-        )
-    }
-}
-
-/** A note of each account, in a wallet with the app's logo on it. They fan out of it as the page comes in. */
-@Composable
-private fun WalletOfNotes(modifier: Modifier) {
-    val start = LocalAppStart.current
-    val walletIsHere = remember(start) { derivedStateOf { start == null || start.gone > 0.7f } }
-    Box(modifier, contentAlignment = Alignment.BottomCenter) {
-        CompositionLocalProvider(LocalOnScreen provides walletIsHere) { Notes(Modifier.matchParentSize()) }
-        WalletFront(Modifier.padding(horizontal = 28.dp).widthIn(max = 340.dp).fillMaxWidth().height(96.dp))
-    }
-}
-
-@Composable
-private fun Notes(modifier: Modifier) {
-    val fanned by grownTo(1f)
-    Box(modifier.comesAroundLogo(away = 0.7f).clipToBounds(), contentAlignment = Alignment.BottomCenter) {
-        listOf(Wallet.BINANCE, Wallet.MOKASH, Wallet.IM_BANK, Wallet.MOMO).forEachIndexed { i, account ->
-            Box(
-                Modifier.padding(horizontal = 64.dp).widthIn(max = 272.dp).fillMaxWidth().height(168.dp)
-                    .graphicsLayer {
-                        transformOrigin = TransformOrigin(0.5f, 1.25f)
-                        rotationZ = (i * 9f - 15f) * fanned
-                        translationY = (i * 12f - 30f).dp.toPx() + (1f - fanned) * 60.dp.toPx()
-                    }
-                    .clip(NoteShape)
-                    .printed(AppTheme.colors.note(account), Pattern.of(account), whole = true)
-                    .padding(14.dp),
-            ) { WalletMark(account, size = 40.dp) }
-        }
-    }
-}
-
-/** The front of the wallet. When this is what the app opens with, the tile of its logo grows into it from the middle of the screen. */
-@Composable
-private fun WalletFront(modifier: Modifier) {
-    val start = LocalAppStart.current
-    val note = AppTheme.colors.app
-    var tile by remember { mutableStateOf(Rect.Zero) }
-    val half = with(LocalDensity.current) { START_LOGO.toPx() / 2 }
-    Spacer(
-        modifier
-            .onPlaced { tile = Rect(it.findRootCoordinates().size.toSize().center - it.positionInRoot(), half) }
-            .drawWithContent {
-                val here = start?.gone ?: 1f
-                val front = Path().apply { pocket(lerp(tile, size.toRect(), here), corner = lerp(tile.height * 0.32f, size.height * 0.28f, here), dip = size.height * 0.3f * here) }
-                drawPath(front, note.paper)
-                clipPath(front) { this@drawWithContent.drawContent() }
-                val mark = Rect(Offset(size.width / 2, size.height * 0.64f), size.height * 0.31f)
-                drawLogo(lerp(tile, mark, here)) { band -> start?.behind(band) ?: 0f }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                under.padding(horizontal = ScreenPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (index > 0) CircleIconButton(AppIcons.ArrowLeft, "Back", actions.onBack)
+                MainButton(
+                    when (state.step) {
+                        Step.WELCOME -> "Get started"
+                        Step.GMAIL -> if (state.gmail is GmailStatus.Connected) "Next" else "Skip for now"
+                        Step.PIN -> "Finish"
+                        else -> "Next"
+                    },
+                    onClick = { if (state.step == Step.PIN) actions.onFinish(pin.text.toString(), pinConfirm.text.toString()) else actions.onNext() },
+                    modifier = Modifier.weight(1f),
+                    enabled = when (state.step) {
+                        Step.NAME -> state.name.isNotBlank()
+                        Step.WALLETS -> state.momo || state.imBank || state.binance
+                        Step.PIN -> !state.finishing
+                        else -> true
+                    },
+                )
             }
-            .printed(note, Pattern.ZIGZAG, whole = true),
-    )
+        }
+    }
 }
 
-/** The outline of a wallet's front: round corners, and a [dip] in the middle of its top to take a note out by. */
-private fun Path.pocket(front: Rect, corner: Float, dip: Float) {
-    val round = CornerRadius(corner)
-    addRoundRect(RoundRect(front, round))
-    if (dip <= 0f) return
-    val middle = front.center.x
-    val hollow = Path().apply {
-        moveTo(middle - 2.1f * dip, front.top)
-        cubicTo(middle - 1.1f * dip, front.top, middle - 1.1f * dip, front.top + dip, middle, front.top + dip)
-        cubicTo(middle + 1.1f * dip, front.top + dip, middle + 1.1f * dip, front.top, middle + 2.1f * dip, front.top)
-        close()
-    }
-    op(this, hollow, PathOperation.Difference)
+/** On the first page: the sun and the app's name have what is left of the screen above its words. */
+private fun Density.standsOverWords(size: Size, from: Float, clock: Float): Stand {
+    val steep = 0.72f
+    val apart = 38.dp.toPx()
+    val hills = from - 26.dp.toPx() - 70.dp.toPx() * steep
+    val room = hills - 2 * apart - clock
+    val radius = (room / SUN_AND_NAME).coerceIn(20.dp.toPx(), 100.dp.toPx())
+    val sun = clock + (room - radius * SUN_AND_NAME) / 2 + radius * SUN_REACH
+    return Stand(Offset(size.width / 2, sun), radius, radius * 1.22f, hills, apart, steep)
 }
+
+/** On the pages after it: a small sun, further up on its way over the strip of sky the further [along] the setup is. */
+private fun Density.standsOverPages(size: Size, clock: Float, along: Float): Stand {
+    val apart = 13.dp.toPx()
+    val steep = 0.3f
+    val hills = clock + STRIP.toPx() - 18.dp.toPx() - 70.dp.toPx() * steep
+    val radius = 15.dp.toPx()
+    val sun = Offset(lerp(0.1f, 0.88f, along) * size.width, lerp(hills - apart * 2, clock + radius * SUN_REACH + 2.dp.toPx(), along))
+    return Stand(sun, radius, 0f, hills, apart, steep)
+}
+
+/** What the app is, for whoever sees it for the first time. It tells from where on the screen its words [begin]. */
+@Composable
+private fun WelcomeStep(begin: (Float) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = maxHeight), verticalArrangement = Arrangement.Bottom) {
+        // On a small screen the words may want all of it.
+        Spacer(Modifier.height(LAND_AT_LEAST))
+        Column(Modifier.onGloballyPositioned { begin(it.positionInWindow().y) }.padding(horizontal = PageEdge)) {
+            Text(
+                "Your MoMo, I&M Bank and Binance money in one place, filled in from the alerts you already get.",
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "Everything stays on this phone, in an encrypted database, behind a PIN. There is no account, " +
+                    "no server and no ads. The app reads only SMS from MoMo and MoKash, I&M's alert emails and, if you " +
+                    "want it to, your Binance account and its emails about card payments.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = AppTheme.colors.muted,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+/** How high the sky is over the pages, under the clock. */
+private val STRIP = 88.dp
+private val LAND_AT_LEAST = 150.dp
 
 @Composable
 private fun NameStep(name: String, onChange: (String) -> Unit) {

@@ -45,10 +45,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -68,9 +70,7 @@ import app.myfinance.ui.LocalBarRoom
 import app.myfinance.ui.Tab
 import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppSheet
-import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
-import app.myfinance.ui.components.BudgetBar
 import app.myfinance.ui.components.CategoryAvatar
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.NoticeCard
@@ -85,15 +85,23 @@ import app.myfinance.ui.components.SheetTitle
 import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.StateLabel
 import app.myfinance.ui.components.SwitchRow
+import app.myfinance.ui.components.TabTopBar
 import app.myfinance.ui.components.WordsAndEnd
 import app.myfinance.ui.components.categoryIcon
 import app.myfinance.ui.components.markOf
 import app.myfinance.ui.components.moneyNumber
 import app.myfinance.ui.components.moneyText
+import app.myfinance.ui.components.partsOf
 import app.myfinance.ui.components.rememberBarOver
+import app.myfinance.ui.components.rememberLabels
+import app.myfinance.ui.components.rememberTrend
 import app.myfinance.ui.components.roughMoneyNumber
 import app.myfinance.ui.components.roughMoneyText
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.land.LandPart
+import app.myfinance.ui.land.OpenLand
+import app.myfinance.ui.land.addedUp
+import app.myfinance.ui.land.rememberSunLine
 import app.myfinance.ui.motion.Sinks
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.motion.collectWhenSeen
@@ -105,8 +113,6 @@ import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.Figures
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
-import java.time.format.TextStyle
-import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
@@ -202,40 +208,23 @@ fun BudgetsContent(
     val summary = state.summary
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        topBar = {
-            AppTopBar(
-                "Budgets",
-                scrollBehavior = scroll,
-                subtitle = summary?.let { "${it.month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)} · ${it.daysInMonth - it.daysElapsed} days to go" },
-            )
-        },
+        topBar = { TabTopBar("Budgets", scroll, list) },
         containerColor = AppTheme.colors.page,
     ) { padding ->
         ArrivingList(
             ready = summary != null,
             list = list,
-            contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + LocalBarRoom.current + 24.dp),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + LocalBarRoom.current + 24.dp),
             gap = 0.dp,
         ) {
-            if (summary == null) return@ArrivingList
+            val overall = state.overall
             item("overall") {
-                val overall = state.overall
-                if (overall != null) {
-                    OverallPart(overall, state.today, onEdit = { editing = Editing(null, overall.limitMinor, state.overallSuggestedMinor, state.overallAverageMinor) })
-                } else {
-                    NoticeCard(
-                        "Set a monthly budget",
-                        state.overallAverageMinor?.takeIf { it > 0 }?.let {
-                            "You spend about ${roughMoneyText(it, "RWF")} a month. A budget shows each day whether you're on track, and warns you at 80%."
-                        } ?: "A budget shows each day whether you're on track, and warns you at 80%.",
-                        action = "Set a budget",
-                        onAction = { editing = Editing(null, null, state.overallSuggestedMinor, state.overallAverageMinor) },
-                        modifier = Modifier.padding(horizontal = ScreenPadding).padding(top = 8.dp),
-                        icon = AppIcons.PiggyBank,
-                        hue = Hue.AQUA,
-                    )
-                }
+                val above = padding.calculateTopPadding()
+                val edit = { editing = Editing(null, overall?.limitMinor, state.overallSuggestedMinor, state.overallAverageMinor) }
+                if (summary != null && overall == null) NoBudgetPart(state.overallAverageMinor, above, edit) else LeftPart(overall, state, above, edit)
             }
+            if (summary == null) return@ArrivingList
+            if (overall != null) item("spent") { SpentOfBudget(overall, Modifier.arrives()) }
             item("categories-title") {
                 val total = state.categories.sumOf { it.limitMinor }
                 val monthly = state.overall?.limitMinor
@@ -401,45 +390,96 @@ fun BudgetStateLabel(state: BudgetState, modifier: Modifier = Modifier) {
     }
 }
 
-/** What is left of the month's budget, how fast it goes, and what a day may still cost. */
+/** What is left of the month's budget and what a day may still cost, on the sky over the way it goes down. */
 @Composable
-private fun OverallPart(status: BudgetStatus, today: LocalDate, onEdit: () -> Unit) {
+private fun LeftPart(status: BudgetStatus?, state: BudgetsUiState, above: Dp, onEdit: () -> Unit) {
+    val summary = state.summary
+    val left = remember(status, summary) {
+        if (status == null || summary == null) emptyList() else summary.dailySpent.take(summary.daysElapsed).addedUp().map { status.limitMinor - it }
+    }
+    var read by remember(left) { mutableStateOf<Int?>(null) }
+    val days = summary?.daysInMonth ?: 1
+    val line = rememberSunLine(
+        rememberTrend(
+            left,
+            remember(left) { List(left.size) { it / days.toFloat() } },
+            remember(left) { left.partsOf(maxOf(status?.limitMinor ?: 0, 1).toDouble()) },
+            onRead = { read = it?.coerceAtLeast(1) },
+        ),
+    )
     val colors = AppTheme.colors
-    val end = today.withDayOfMonth(today.lengthOfMonth())
-    val over = status.leftMinor < 0
-    Column(Modifier.fillMaxWidth().arrives().padding(horizontal = PageEdge)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (over) "Over your monthly budget" else "Left until ${Format.dayMonth(end)}",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
-            SmallButton("Change", onEdit, Modifier.offset(x = PageEdge - ScreenPadding))
+    val labels = rememberLabels()
+    LandPart(
+        above,
+        LeftHill.HIGH,
+        scenery = { density, size, top -> LeftHill(density, size, top, line, days, colors, labels) },
+        hills = if (line.known) line.read("What was left of the budget after each day") else Modifier,
+    ) {
+        Column(Modifier.padding(horizontal = PageEdge)) {
+            val then = read?.let(left::getOrNull)
+            val minor = then ?: status?.leftMinor
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    when {
+                        minor == null -> ""
+                        then != null -> (if (minor < 0) "Over on " else "Left on ") + Format.dayMonth(state.today.withDayOfMonth(read ?: 1))
+                        minor < 0 -> "Over your monthly budget"
+                        else -> "Left until ${Format.dayMonth(state.today.withDayOfMonth(days))}"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                SmallButton("Change", onEdit, Modifier.offset(x = PageEdge - ScreenPadding))
+            }
+            RollingAmount(minor?.let(::abs), "RWF", style = MaterialTheme.typography.displayLarge, quick = then != null)
+            Text(status?.let { perDay(it) } ?: AnnotatedString(""), style = MaterialTheme.typography.bodyLarge)
         }
-        RollingAmount(abs(status.leftMinor), "RWF", style = MaterialTheme.typography.displayLarge, color = if (over) colors.bad else colors.ink)
-        Spacer(Modifier.height(10.dp))
-        BudgetBar(status.used, status.state, today.dayOfMonth / today.lengthOfMonth().toFloat())
-        Spacer(Modifier.height(8.dp))
-        Row {
-            Text("${moneyNumber(status.spentMinor)} spent", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Text("of ${moneyNumber(status.limitMinor)}", style = MaterialTheme.typography.bodyMedium, color = colors.muted)
+    }
+}
+
+/** "45,801 RWF a day keeps you on budget for the 10 days left." */
+@Composable
+private fun perDay(status: BudgetStatus): AnnotatedString = buildAnnotatedString {
+    val days = if (status.daysLeft == 1) "1 day" else "${status.daysLeft} days"
+    when {
+        status.daysLeft <= 0 -> append("Today is the last day of the month.")
+        status.leftMinor > 0 -> {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("${moneyText(status.leftMinor / status.daysLeft, "RWF")} a day") }
+            append(" keeps you on budget for the $days left.")
         }
-        if (status.daysLeft > 0) {
-            Spacer(Modifier.height(12.dp))
-            val strong = SpanStyle(color = colors.ink, fontWeight = FontWeight.SemiBold)
+        else -> append("The budget is used up with $days to go.")
+    }
+}
+
+/** How much of the budget is spent, and where that leads. */
+@Composable
+private fun SpentOfBudget(status: BudgetStatus, modifier: Modifier = Modifier) {
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = AppTheme.colors.ink, fontWeight = FontWeight.SemiBold)) { append("${moneyNumber(status.spentMinor)} spent") }
+            append(" of ${moneyText(status.limitMinor, "RWF")}.")
+            if (status.daysLeft > 0 && status.projectedMinor > status.spentMinor) append(" At this pace you end on ${moneyText(status.projectedMinor, "RWF")}.")
+        },
+        modifier.padding(horizontal = PageEdge).padding(top = 10.dp),
+        style = MaterialTheme.typography.bodyLarge,
+        color = AppTheme.colors.muted,
+    )
+}
+
+/** What a monthly budget is for, for someone who has none. */
+@Composable
+private fun NoBudgetPart(averageMinor: Long?, above: Dp, onSet: () -> Unit) {
+    val colors = AppTheme.colors
+    LandPart(above, OpenLand.HIGH, scenery = { density, size, top -> OpenLand(density, size, top, colors) }) {
+        Column(Modifier.padding(horizontal = PageEdge)) {
+            Text("Set a monthly budget", style = MaterialTheme.typography.headlineSmall)
             Text(
-                buildAnnotatedString {
-                    if (status.leftMinor > 0) {
-                        withStyle(strong) { append("${moneyText(status.leftMinor / status.daysLeft, "RWF")} a day") }
-                        append(" keeps you on budget for the ${status.daysLeft} days left.")
-                    } else {
-                        append("The budget is used up with ${status.daysLeft} days to go.")
-                    }
-                    if (status.projectedMinor > status.spentMinor) append(" At this pace you end on ${moneyText(status.projectedMinor, "RWF")}.")
-                },
+                (averageMinor?.takeIf { it > 0 }?.let { "You spend about ${roughMoneyText(it, "RWF")} a month. " } ?: "") +
+                    "A budget shows each day whether you're on track, and warns you at 80%.",
+                Modifier.padding(top = 4.dp, bottom = 12.dp),
                 style = MaterialTheme.typography.bodyLarge,
-                color = colors.muted,
             )
+            SmallButton("Set a budget", onSet, strong = true)
         }
     }
 }

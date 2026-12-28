@@ -1,6 +1,5 @@
 <resources>
-    <color name="window_background">#0A0B0B</color>
-    <color name="start_tile">#272B2E</color>
+    <color name="start_sky">#0D1F3E</color>
 
     <color name="widget_paper">#16181A</color>
     <color name="widget_box">#232628</color>

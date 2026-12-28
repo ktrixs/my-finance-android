@@ -55,7 +55,10 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) requests.ask(opensFrom(intent))
+        val opens = opensFrom(intent)
+        if (savedInstanceState == null) requests.ask(opens)
+        // Whoever comes for something, or comes back to an app that Android had put away, goes on to it.
+        if (opens != null || savedInstanceState != null) start.hurry()
         // The database is opened and read while the first screen is being put together, not after it.
         lifecycleScope.launch(Dispatchers.Default) { analytics.get().ledger.first { it != null } }
         lifecycleScope.launch(Dispatchers.Default) { root.appearance.filterNotNull().collect { it.tellAndroid(this@MainActivity) } }

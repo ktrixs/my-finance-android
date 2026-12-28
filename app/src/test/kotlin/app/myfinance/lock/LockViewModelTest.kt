@@ -5,7 +5,13 @@ import android.os.Looper
 import app.myfinance.data.TestLedger
 import app.myfinance.ui.lock.LockUiState
 import app.myfinance.ui.lock.LockViewModel
-import kotlinx.coroutines.runBlocking
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -17,10 +23,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /** When a PIN is checked, and what it takes to open the app. The hash itself is for [PinHasherTest]. */
 @RunWith(RobolectricTestRunner::class)
@@ -51,7 +53,11 @@ class LockViewModelTest {
         app.close()
     }
 
-    private fun setPin(pin: String) = runBlocking { app.settings.setPinHash(pin) }
+    /** The page goes on meanwhile: it may be keeping something itself, which takes the main thread. */
+    private fun setPin(pin: String, length: Int? = null) {
+        val kept = CoroutineScope(Dispatchers.IO).launch { app.settings.setPinHash(pin, length) }
+        until { kept.isCompleted && page.state.value.length == length }
+    }
 
     private fun type(pin: String) = pin.forEach(page::onDigit)
 
@@ -145,7 +151,7 @@ class LockViewModelTest {
         slow.getValue("4821").countDown()
         until { !lock.locked.value }
         assertEquals(listOf("4821"), checked)
-        assertEquals(LockUiState(), page.state.value)
+        until { page.state.value == LockUiState(length = 4) }
     }
 
     @Test
@@ -161,5 +167,59 @@ class LockViewModelTest {
         page.submit()
         until { page.state.value.error == "Wrong PIN" }
         assertTrue(lock.locked.value)
+    }
+
+
+    @Test
+    fun `the last digit opens the app once it is known how long the PIN is`() {
+        setPin("4821", length = 4)
+        type("482")
+        repeat(20) { settle() }
+        assertTrue("nothing to check yet", checked.isEmpty())
+        type("1")
+        until { !lock.locked.value }
+        assertEquals(listOf("4821"), checked)
+    }
+
+    @Test
+    fun `the app learns how long a PIN from before is`() {
+        setPin("48213")
+        type("48213")
+        page.submit()
+        until { page.state.value.length == 5 }
+
+        lock.lock()
+        type("48213")
+        until { !lock.locked.value }
+    }
+
+    @Test
+    fun `a wrong PIN is told with its last digit and no more digits count than it has`() {
+        setPin("4821", length = 4)
+        slow["4822"] = CountDownLatch(1)
+        type("48229")
+        assertEquals("4822", page.state.value.pin)
+        slow.getValue("4822").countDown()
+        until { page.state.value.error == "Wrong PIN" }
+        assertEquals("" to 1, page.state.value.run { pin to wrong })
+        assertTrue(lock.locked.value)
+        type("4821")
+        until { !lock.locked.value }
+    }
+
+    @Test
+    fun `after five wrong ones no digit counts for half a minute`() {
+        setPin("4821", length = 4)
+        repeat(5) { i ->
+            type("1111")
+            until { page.state.value.wrong == i + 1 }
+        }
+        until { page.state.value.pausedSeconds > 0 }
+        type("4821")
+        assertEquals("", page.state.value.pin)
+        shadowOf(Looper.getMainLooper()).idleFor(31, TimeUnit.SECONDS)
+        until { page.state.value.pausedSeconds == 0 }
+        type("4821")
+        until { !lock.locked.value }
     }
 }

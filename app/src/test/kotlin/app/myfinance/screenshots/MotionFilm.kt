@@ -42,6 +42,7 @@ import app.myfinance.pay.MomoSim
 import app.myfinance.pay.Opened
 import app.myfinance.pay.PayRoute
 import app.myfinance.sms.StandInSms
+import app.myfinance.ui.Lockable
 import app.myfinance.ui.OverTabs
 import app.myfinance.ui.Routes
 import app.myfinance.ui.Shell
@@ -55,7 +56,6 @@ import app.myfinance.ui.budgets.BudgetsStateBuilder
 import app.myfinance.ui.category.CategoryContent
 import app.myfinance.ui.category.CategoryStateBuilder
 import app.myfinance.ui.components.LocalHideAmounts
-import app.myfinance.ui.components.StartScreen
 import app.myfinance.ui.detail.TransactionContent
 import app.myfinance.ui.detail.TransactionDetail
 import app.myfinance.ui.home.AccountActions
@@ -69,6 +69,8 @@ import app.myfinance.ui.home.PlanSettings
 import app.myfinance.ui.insights.InsightsActions
 import app.myfinance.ui.insights.InsightsContent
 import app.myfinance.ui.insights.InsightsStateBuilder
+import app.myfinance.ui.land.Season
+import app.myfinance.ui.land.StartScreen
 import app.myfinance.ui.lock.LockContent
 import app.myfinance.ui.lock.LockUiState
 import app.myfinance.ui.motion.AppStart
@@ -132,6 +134,7 @@ class MotionFilm {
     private var finger: Offset? = null
 
     private val home = MutableStateFlow(HomeUiState(today = data.today))
+    private var tab by mutableStateOf(Tab.HOME)
     private val payTab = MutableStateFlow(PayTab.build(data.payData(), data.payAt))
     private var form by mutableStateOf(PayForm())
     private var payment by mutableStateOf<StartedUi?>(null)
@@ -152,18 +155,117 @@ class MotionFilm {
     @Test
     fun colours() = film("colours", dark = false) { colours() }
 
-    /** The first moment of the app, from the logo in the middle of the screen that Android shows before it. */
+    /** The first moments of the app, from the logo in the sun that Android shows before it, until the PIN has opened it. */
     @Test
-    fun startLocked() = start("start-locked", dark = false) { LockContent(LockUiState(biometricEnabled = true), onFingerprint = {}) }
+    @Config(qualifiers = PHONE)
+    fun startLocked() = start("start-holidays", dark = false) { Lock(Season.HOLIDAYS) }
 
     @Test
-    fun startLockedDark() = start("start-locked-dark", dark = true) { LockContent(LockUiState(biometricEnabled = true), onFingerprint = {}) }
+    @Config(qualifiers = PHONE)
+    fun startLockedDark() = start("start-holidays-dark", dark = true) { Lock(Season.HOLIDAYS) }
 
     @Test
-    fun startNew() = start("start-new", dark = false) { OnboardingContent(OnboardingUiState(), StandInSms(available = false)) }
+    @Config(qualifiers = PHONE)
+    fun startEveryDay() = start("start-every-day", dark = false) { Lock(Season.EVERY_DAY) }
 
     @Test
-    fun startNewDark() = start("start-new-dark", dark = true) { OnboardingContent(OnboardingUiState(), StandInSms(available = false)) }
+    @Config(qualifiers = PHONE)
+    fun startEveryDayDark() = start("start-every-day-dark", dark = true) { Lock(Season.EVERY_DAY) }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun startNewYear() = start("start-new-year", dark = false) { Lock(Season.NEW_YEAR) }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun startNewYearDark() = start("start-new-year-dark", dark = true) { Lock(Season.NEW_YEAR) }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun startNew() = start("start-setup", dark = false) { OnboardingContent(OnboardingUiState(), StandInSms(available = false), season = Season.EVERY_DAY) }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun startNewDark() = start("start-setup-dark", dark = true) { OnboardingContent(OnboardingUiState(), StandInSms(available = false), season = Season.HOLIDAYS) }
+
+    /** From the PIN page into the app, whose tab the PIN page's land turns into. */
+    @Test
+    @Config(qualifiers = PHONE)
+    fun unlockHome() = unlock("unlock-home", dark = false, Season.EVERY_DAY, Tab.HOME)
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun unlockHomeDark() = unlock("unlock-home-dark", dark = true, Season.HOLIDAYS, Tab.HOME)
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun unlockActivity() = unlock("unlock-activity", dark = false, Season.HOLIDAYS, Tab.ACTIVITY)
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun unlockPay() = unlock("unlock-pay", dark = true, Season.EVERY_DAY, Tab.PAY)
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun unlockInsights() = unlock("unlock-insights", dark = false, Season.EVERY_DAY, Tab.INSIGHTS)
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun unlockBudgets() = unlock("unlock-budgets", dark = true, Season.NEW_YEAR, Tab.BUDGETS)
+
+    private fun unlock(name: String, dark: Boolean, season: Season, on: Tab) {
+        val dir = folder(name)
+        home.value = loadedHome()
+        tab = on
+        made = Tab.entries.toSet()
+        var pin by mutableStateOf("")
+        compose.setContent {
+            MyFinanceTheme(dark) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Lockable(
+                        locked = pin.length < 4,
+                        lock = { leaves -> LockContent(LockUiState(pin, length = 4, biometricEnabled = true), onDigit = { pin += it }, onFingerprint = {}, season = season, leaves = leaves) },
+                    ) { App() }
+                }
+            }
+        }
+        with(Camera(dir)) {
+            compose.mainClock.advanceTimeBy(1_200)
+            for (digit in "2580") {
+                tap(text("$digit"))
+                roll(64)
+            }
+            roll(1_300)
+        }
+    }
+
+    /** Round all five tabs, whose lands turn into each other, and in a hurry past one at the end. */
+    @Test
+    @Config(qualifiers = PHONE)
+    fun around() = around("around", dark = false)
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun aroundDark() = around("around-dark", dark = true)
+
+    private fun around(name: String, dark: Boolean) = film(name, dark) {
+        for (next in listOf(Tab.ACTIVITY, Tab.PAY, Tab.INSIGHTS, Tab.BUDGETS, Tab.HOME)) {
+            scene(next.label)
+            tap(tab(next))
+            roll(900)
+        }
+        scene("hurry")
+        tap(tab(Tab.ACTIVITY))
+        roll(120)
+        tap(tab(Tab.PAY))
+        roll(700)
+    }
+
+    @Composable
+    private fun Lock(season: Season) {
+        var pin by remember { mutableStateOf("") }
+        LockContent(LockUiState(pin, length = 4, biometricEnabled = true), onDigit = { pin += it }, onFingerprint = {}, season = season)
+    }
 
     private fun start(name: String, dark: Boolean, page: @Composable () -> Unit) {
         val dir = folder(name)
@@ -185,7 +287,13 @@ class MotionFilm {
             roll(96)
             known = true
             start.seen()
-            roll(1_600)
+            roll(2_600)
+            if (compose.onAllNodesWithText("5").fetchSemanticsNodes().isEmpty()) return
+            for (digit in "2580") {
+                tap(text("$digit"))
+                roll(110)
+            }
+            roll(400)
         }
     }
 
@@ -359,7 +467,6 @@ class MotionFilm {
     private fun App() {
         val screens = rememberScreens()
         val touched = remember { LastTouched() }
-        var tab by remember { mutableStateOf(Tab.HOME) }
         val activity = remember { ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today) }
         val budgets = remember { BudgetsStateBuilder.build(data.ledger, data.budgets, true, data.today).copy(salaryMinor = 865_000, savePercent = 20) }
         CompositionLocalProvider(LocalHideAmounts provides hidden) {
@@ -528,5 +635,6 @@ class MotionFilm {
         const val FRAME = 16
         const val PAY = "pay"
         const val PAID_ID = 990_001L
+        const val PHONE = "w411dp-h914dp-420dpi"
     }
 }

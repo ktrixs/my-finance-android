@@ -109,7 +109,7 @@ class OnboardingViewModel @Inject constructor(
             val hash = withContext(Dispatchers.Default) { PinHasher.hash(pin) }
             ledger.setUpWallets(momo = s.momo, imBank = s.imBank, binance = s.binance)
             settings.setOwnerName(s.name)
-            settings.setPinHash(hash)
+            settings.setPinHash(hash, pin.length)
             settings.setBiometricEnabled(s.biometric)
             appLock.unlock()
             settings.setOnboarded()
