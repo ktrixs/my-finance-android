@@ -19,8 +19,8 @@ android {
         applicationId = "app.myfinance"
         minSdk = 26
         targetSdk = 36
-        versionCode = 32
-        versionName = "0.13.0"
+        versionCode = 33
+        versionName = "0.14.0"
 
         // The logos of MoMo, I&M, MoKash, Binance and Airtel on their accounts and numbers. They belong to those
         // companies, and Google Play wants their permission first: -PnoLogos builds without them (see the README).
