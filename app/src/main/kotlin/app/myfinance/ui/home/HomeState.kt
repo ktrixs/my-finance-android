@@ -201,6 +201,10 @@ data class HomeUiState(
     /** A payment from Binance that looks like one of this month's payments to make, for you to say. */
     val maybePaid: MaybePaid? = null,
 ) {
+    /** The accounts that what you spend comes from, as far as you keep track of them. Both while there is neither. */
+    val spendsFrom: List<String>
+        get() = SPENT_FROM.filterKeys { type -> wallets.any { it.type == type } }.ifEmpty { SPENT_FROM }.values.toList()
+
     /**
      * Says beside I&M's balance what the app is doing about new alerts. Not a part of [HomeStateBuilder.build], which
      * goes through everything you have, because this changes each time you open the app.
@@ -222,6 +226,8 @@ data class HomeUiState(
         )
     }
 }
+
+private val SPENT_FROM = mapOf(Wallet.MOMO to "MoMo", Wallet.IM_BANK to "I&M")
 
 object HomeStateBuilder {
     private const val CURRENCY = "RWF"
@@ -261,7 +267,7 @@ object HomeStateBuilder {
             "bank alert".takeIf { summaries.any { it.wallet.type == Wallet.IM_BANK } },
         ).joinToString(" or ").ifEmpty { null }
         val totalNote = when {
-            shares.isEmpty() -> waitsFor?.let { "Shows once a $it states a balance" }
+            shares.isEmpty() -> waitsFor?.let { "Shows once a $it states one" }
             else -> (listOfNotNull("Less ${money(owed)} of overdraft".takeIf { owed > 0 }) + missing).joinToString(" · ").ifEmpty { null }
         }
         val percents = shares.map { it.type }.zip(wholePercents(shares.map { it.rwfMinor })).toMap()

@@ -56,6 +56,7 @@ import app.myfinance.ui.components.PagePart
 import app.myfinance.ui.components.PinField
 import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.SwitchRow
+import app.myfinance.ui.components.ThousandsSeparators
 import app.myfinance.ui.components.rememberMomoAccess
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.system.SystemSettings
@@ -392,8 +393,8 @@ private fun ChangePinDialog(message: String?, onDismiss: () -> Unit, onSave: (St
 private fun FareRangeDialog(minMinor: Long, maxMinor: Long, onDismiss: () -> Unit, onSave: (Long, Long) -> Unit) {
     var from by remember { mutableStateOf(minMinor.toString()) }
     var to by remember { mutableStateOf(maxMinor.toString()) }
-    val min = from.filter(Char::isDigit).toLongOrNull()
-    val max = to.filter(Char::isDigit).toLongOrNull()
+    val min = from.toLongOrNull()
+    val max = to.toLongOrNull()
     val valid = min != null && max != null && min in 1..max && max <= 100_000
     AppDialog(
         onDismissRequest = onDismiss,
@@ -407,18 +408,20 @@ private fun FareRangeDialog(minMinor: Long, maxMinor: Long, onDismiss: () -> Uni
                 )
                 AppTextField(
                     value = from,
-                    onValueChange = { from = it.take(7) },
+                    onValueChange = { from = it.filter(Char::isDigit).take(7) },
                     label = { Text("From, RWF") },
                     singleLine = true,
+                    visualTransformation = ThousandsSeparators,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 AppTextField(
                     value = to,
-                    onValueChange = { to = it.take(7) },
+                    onValueChange = { to = it.filter(Char::isDigit).take(7) },
                     label = { Text("To, RWF") },
                     singleLine = true,
                     isError = !valid,
+                    visualTransformation = ThousandsSeparators,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )

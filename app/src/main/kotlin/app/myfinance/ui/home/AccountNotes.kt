@@ -173,8 +173,8 @@ private fun overdraftText(card: WalletCardUi): String =
     card.headline ?: card.amountMinor?.let { moneyText(abs(it), card.currency) + " owed" } ?: ""
 
 /**
- * The figure over a line of the last days: [now], or while a finger reads the line what it was on that day. A dash stands
- * for one that isn't known.
+ * The figure over a line of the last days: [now], or while a finger reads the line what it was on that day. Words stand for
+ * one that isn't known: a dash as large as the figure looks like something blacked out.
  */
 @Composable
 internal fun ReadFigure(
@@ -191,7 +191,7 @@ internal fun ReadFigure(
     val then = read?.let { trend.getOrNull(it) }
     val ink = note?.ink ?: AppTheme.colors.ink
     if (now == null && !waiting) {
-        Text("—", modifier, style = style, color = ink)
+        Text("No balance yet", modifier, style = MaterialTheme.typography.headlineLarge, color = ink)
     } else {
         // Under a finger every day is there at once; only what really changes turns.
         RollingAmount(then ?: now, currency, modifier, style = style, color = ink, counts = counts, quick = read != null)

@@ -223,7 +223,7 @@ fun HomeContent(
                 }
             }
             notices(state, momoAlertsOff, actions)
-            state.safe?.let { safe -> item("safe") { SafeToSpendPart(safe, state.today, actions.onOpenBudgets, onPayday = { pickingPayday = true }, Modifier.animateItem()) } }
+            state.safe?.let { safe -> item("safe") { SafeToSpendPart(safe, state.spendsFrom, state.today, actions.onOpenBudgets, onPayday = { pickingPayday = true }, Modifier.animateItem()) } }
             if (!state.loading && !state.hasTransactions) {
                 item("empty") {
                     EmptyState(
@@ -477,7 +477,14 @@ private fun Owed(label: String, minor: Long, ink: Color) {
  * the month's saving are set aside; or how far short the money is.
  */
 @Composable
-private fun SafeToSpendPart(safe: SafeToSpend, today: LocalDate, onOpen: () -> Unit, onPayday: () -> Unit, modifier: Modifier = Modifier) {
+private fun SafeToSpendPart(
+    safe: SafeToSpend,
+    from: List<String>,
+    today: LocalDate,
+    onOpen: () -> Unit,
+    onPayday: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val short = safe.shortMinor > 0
     val until = SafeText.until(safe, today)
     PagePart(if (short) "Short before payday" else "Safe to spend", modifier, action = "Budgets", onAction = onOpen) {
@@ -491,7 +498,7 @@ private fun SafeToSpendPart(safe: SafeToSpend, today: LocalDate, onOpen: () -> U
             Spacer(Modifier.height(4.dp))
             Text(
                 if (short) {
-                    "What must come out before payday is more than MoMo and I&M hold, $until."
+                    "What must come out before payday is more than ${from.joinToString(" and ")} ${if (from.size == 1) "holds" else "hold"}, $until."
                 } else {
                     "${moneyText(safe.safeMinor, "RWF")} to last $until."
                 },
@@ -499,7 +506,7 @@ private fun SafeToSpendPart(safe: SafeToSpend, today: LocalDate, onOpen: () -> U
             )
             if (!short && safe.setAsideMinor > 0 && safe.availableMinor > 0) {
                 Spacer(Modifier.height(14.dp))
-                SafeBar(safe)
+                SafeBar(safe, from)
             }
             val hidden = LocalHideAmounts.current
             listOfNotNull(SafeText.setAside(safe, hidden), SafeText.fromBinance(safe, hidden)).forEach {
@@ -512,15 +519,15 @@ private fun SafeToSpendPart(safe: SafeToSpend, today: LocalDate, onOpen: () -> U
     }
 }
 
-/** The money on MoMo and I&M: the part safe to spend, and the part set aside. */
+/** The money on the accounts you spend [from]: the part safe to spend, and the part set aside. */
 @Composable
-private fun SafeBar(safe: SafeToSpend) {
+private fun SafeBar(safe: SafeToSpend, from: List<String>) {
     val total = safe.availableMinor.coerceAtLeast(1)
     val aside = safe.setAsideMinor.coerceIn(0, total)
     val colors = AppTheme.colors
     ShareBar(
         listOf(colors.ink to total - aside, colors.chartMuted to aside).filter { it.second > 0 },
-        "${(aside * 100.0 / total).roundToInt()}% of the money on MoMo and I&M is set aside",
+        "${(aside * 100.0 / total).roundToInt()}% of the money on ${from.joinToString(" and ")} is set aside",
     )
     Spacer(Modifier.height(8.dp))
     LegendRow(listOf(Key(colors.ink, "Safe to spend"), Key(colors.chartMuted, "Set aside")), line = false)

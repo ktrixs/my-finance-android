@@ -458,6 +458,11 @@ class ScreenshotTest {
     }
 
     @Test @Config(qualifiers = YOURS)
+    fun newPay() = shoot("25-new-3-pay") {
+        PayTabContent(PayTab.build(PayData(newSummaries, newLedger), data.payAt), today = data.today, zone = data.offset)
+    }
+
+    @Test @Config(qualifiers = YOURS)
     fun newInsights() = shoot("25-new-4-insights") {
         InsightsContent(InsightsStateBuilder.build(newLedger, emptyList(), december, "RWF", data.today))
     }
@@ -467,6 +472,9 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = YOURS)
     fun newMomo() = shoot("25-new-6-momo") { AccountContent(newState, Wallet.MOMO) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun newPlan() = shoot("25-new-7-plan") { PlanContent(PlanStateBuilder.build(PlanBasis.from(newLedger, data.today), "", 20, hasBudgets = false)) }
 
     private fun budgetsState() = BudgetsStateBuilder.build(data.ledger, data.budgets, true, data.today)
 

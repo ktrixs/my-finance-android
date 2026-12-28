@@ -344,8 +344,8 @@ private fun OwedPart(state: LoansUiState) {
             Spacer(Modifier.height(8.dp))
         }
         Text(
-            "Loans count as neither spending nor income. When someone pays you back by MoMo or I&M, " +
-                "the app matches it to what they owe.",
+            "Loans count as neither spending nor income. When an alert says that someone paid you back, the app matches it " +
+                "to what they owe.",
             style = MaterialTheme.typography.bodyMedium,
             color = muted,
         )
@@ -357,7 +357,7 @@ private fun OwedPart(state: LoansUiState) {
 private fun LendPeoplePart(people: List<LendPersonUi>, onAdd: () -> Unit, onRemove: (String) -> Unit) {
     PagePart(
         "People you lend to",
-        subtitle = "Money you send them is a loan and money from them pays it back, however MoMo or I&M spells the name.",
+        subtitle = "Money you send them is a loan and money from them pays it back, however an alert spells the name.",
         action = "Add",
         onAction = onAdd,
     ) {
@@ -410,7 +410,7 @@ private fun AddLendPersonDialog(choices: List<PersonChoiceUi>, onDismiss: () -> 
                 }
                 if (shown.isEmpty() && words.isNotEmpty()) {
                     Text(
-                        "No one by that name in your MoMo or I&M history yet. You can still add the name.",
+                        "No one by that name in your history yet. You can still add the name.",
                         style = MaterialTheme.typography.bodySmall,
                         color = AppTheme.colors.muted,
                     )
