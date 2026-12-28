@@ -5,11 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -38,7 +40,9 @@ class ActivityPageTest {
     private val data = SampleData
     private var wallet by mutableStateOf(WalletFilter.ALL)
     private var flow by mutableStateOf(FlowFilter.ALL)
-    private val state get() = ActivityStateBuilder.build(data.ledger, data.wallets, "", wallet, flow, data.today)
+    private var sorted by mutableStateOf(false)
+    private val ledger get() = if (sorted) data.ledger.copy(rows = data.ledger.rows.filter { !it.unsorted }) else data.ledger
+    private val state get() = ActivityStateBuilder.build(ledger, data.wallets, "", wallet, flow, data.today)
 
     @Before
     fun show() = compose.setContent {
@@ -49,19 +53,33 @@ class ActivityPageTest {
 
     @Test
     fun `a pill that is chosen lets go with another tap`() {
-        pill("Money out").assertIsNotSelected().performClick()
+        pill("Out").assertIsNotSelected().performClick()
         assertEquals(FlowFilter.OUT, flow)
-        pill("Money out").assertIsSelected()
-        pill("Money in").performClick()
+        pill("Out").assertIsSelected()
+        pill("In").performClick()
         assertEquals("one way at a time", FlowFilter.IN, flow)
-        pill("Money out").assertIsNotSelected()
-        pill("Money in").performClick()
+        pill("Out").assertIsNotSelected()
+        pill("In").performClick()
         assertEquals(FlowFilter.ALL, flow)
     }
 
     @Test
+    fun `payments to sort have a filter that is there for as long as there are any`() {
+        pill("To sort: 6").assertIsNotSelected().performClick()
+        assertEquals(FlowFilter.TO_SORT, flow)
+        pill("Blue Lake Cafe").assertDoesNotExist()
+        compose.onAllNodesWithContentDescription("File under Groceries").assertCountEquals(2)
+        sorted = true
+        pill("Everything is sorted").assertIsDisplayed()
+        pill("To sort").assertIsSelected().performClick()
+        assertEquals(FlowFilter.ALL, flow)
+        pill("To sort").assertDoesNotExist()
+        pill("Out").assertIsDisplayed()
+    }
+
+    @Test
     fun `the way and the account are chosen in one row, side by side`() {
-        pill("Money out").performClick()
+        pill("Out").performClick()
         compose.onNode(hasText("MoMo") and androidx.compose.ui.test.isSelectable()).performClick()
         assertEquals(FlowFilter.OUT to WalletFilter.MOMO, flow to wallet)
         compose.onNode(hasText("MoMo") and androidx.compose.ui.test.isSelectable()).performClick()

@@ -1,6 +1,7 @@
 package app.myfinance.ui.sort
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,7 +32,6 @@ import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.Ledger
 import app.myfinance.insights.Category
-import app.myfinance.insights.CategorySource
 import app.myfinance.insights.Hue
 import app.myfinance.parser.Direction
 import app.myfinance.ui.Format
@@ -44,6 +44,7 @@ import app.myfinance.ui.components.EmptyState
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.RowName
+import app.myfinance.ui.components.SortPills
 import app.myfinance.ui.components.WordsAndEnd
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
@@ -68,16 +69,17 @@ data class UnsortedPayee(
     val totalMinor: Long,
     val currency: String,
     val lastDate: LocalDate,
+    /** What it was most likely for, the likeliest first. */
+    val likely: List<Category> = emptyList(),
 )
 
 data class SortUiState(val loading: Boolean = true, val payees: List<UnsortedPayee> = emptyList())
 
 object SortStateBuilder {
     fun build(ledger: Ledger): SortUiState {
-        val payees = ledger.rows
-            .filter { it.categorized.source == CategorySource.UNSORTED && it.entity.direction == Direction.DEBIT && it.categorized.matchKey != null }
-            .groupBy { it.categorized.matchKey!! }
-            .map { (key, rows) ->
+        val payees = ledger.unsorted
+            .mapNotNull { (key, rows) ->
+                if (key == null) return@mapNotNull null
                 val latest = rows.first()
                 val currency = latest.inRwf.txn.currency
                 UnsortedPayee(
@@ -88,6 +90,7 @@ object SortStateBuilder {
                     totalMinor = rows.map { it.inRwf.txn }.filter { it.currency == currency }.sumOf { it.amountMinor },
                     currency = currency,
                     lastDate = latest.categorized.txn.date,
+                    likely = ledger.likely.of(latest.inRwf),
                 )
             }
             .sortedWith(compareBy<UnsortedPayee> { it.currency != "RWF" }.thenByDescending { it.totalMinor })
@@ -127,6 +130,15 @@ fun SortContent(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var picking by remember { mutableStateOf<UnsortedPayee?>(null) }
+    val sort = { payee: UnsortedPayee, category: Category ->
+        onSort(payee, category)
+        scope.launch {
+            // The one before has had its time once the next is sorted.
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar("${payee.label} is now ${category.name}", actionLabel = "Undo", withDismissAction = true)
+            if (result == SnackbarResult.ActionPerformed) onUndo(payee)
+        }
+    }
     Scaffold(
         topBar = { AppTopBar("Sort your spending", onBack = onBack, over = list) },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -160,7 +172,10 @@ fun SortContent(
                 }
                 // Rows of their own, so one that has been sorted leaves and the others close up behind it.
                 items(state.payees, key = { payee -> payee.matchKey + payee.currency }) { payee ->
-                    PayeeRow(payee, onClick = { picking = payee }, Modifier.animateItem().arrives())
+                    Column(Modifier.animateItem().arrives()) {
+                        PayeeRow(payee, onClick = { picking = payee })
+                        SortPills(payee.likely, onPick = { sort(payee, it) }, onMore = { picking = payee })
+                    }
                 }
             }
         }
@@ -173,13 +188,10 @@ fun SortContent(
             payee = payee.label,
             title = "What is ${payee.label}?",
             forceEveryTime = true,
+            likely = payee.likely,
             onPick = { category, _ ->
                 picking = null
-                onSort(payee, category)
-                scope.launch {
-                    val result = snackbar.showSnackbar("${payee.label} is now ${category.name}", actionLabel = "Undo", withDismissAction = true)
-                    if (result == SnackbarResult.ActionPerformed) onUndo(payee)
-                }
+                sort(payee, category)
             },
             onDismiss = { picking = null },
         )

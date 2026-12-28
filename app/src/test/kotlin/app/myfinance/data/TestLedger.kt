@@ -15,6 +15,9 @@ import app.myfinance.ingest.imap.ImapAlertClient
 import app.myfinance.ingest.imap.SyncScheduler
 import app.myfinance.parser.ParserEngine
 import app.myfinance.pay.PaymentsRepository
+import app.myfinance.reminders.PaymentQuestions
+import app.myfinance.ui.InFront
+import app.myfinance.ui.home.HomeNow
 import app.myfinance.ui.pay.PayBook
 import app.myfinance.widget.WidgetUpdater
 import java.io.Closeable
@@ -47,7 +50,10 @@ class TestLedger(folder: File, context: Application = RuntimeEnvironment.getAppl
     val ledger = LedgerRepository(db.wallets(), db.transactions(), ingestor, budgets)
     val binance = BinanceRepository(analytics, db.balanceChecks(), db.transactions(), ledger, settings, scope)
     val payBook = PayBook(analytics, ledger, binance, payments, settings, scope)
-    val widgets: WidgetUpdater by lazy { WidgetUpdater(context, ledger, analytics, binance, settings, scope) }
+    val home = HomeNow(ledger, analytics, binance, settings)
+    val widgets: WidgetUpdater by lazy { WidgetUpdater(context, home, settings, scope) }
+    val inFront = InFront()
+    val questions by lazy { PaymentQuestions(context, analytics, settings, home, widgets, inFront, scope) }
 
     /** Reads Binance's emails about card payments, with no rates for other currencies than its own. */
     val cardEmails by lazy {

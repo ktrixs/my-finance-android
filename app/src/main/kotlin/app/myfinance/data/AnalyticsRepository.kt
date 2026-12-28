@@ -22,6 +22,8 @@ import app.myfinance.insights.Categories
 import app.myfinance.insights.Categorized
 import app.myfinance.insights.Categorizer
 import app.myfinance.insights.CategorizerSettings
+import app.myfinance.insights.CategorySource
+import app.myfinance.insights.Likely
 import app.myfinance.insights.LoanBook
 import app.myfinance.insights.LoanSettlement
 import app.myfinance.insights.Loans
@@ -40,6 +42,13 @@ import app.myfinance.insights.UsdtRate
 import app.myfinance.insights.UsdtRates
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Wallet
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.YearMonth
+import java.time.ZoneOffset
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -51,13 +60,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import java.time.Instant
-import java.time.LocalDate
-import java.time.OffsetDateTime
-import java.time.YearMonth
-import java.time.ZoneOffset
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /** A saved transaction with its wallet, the category it ends up in, and the payment to make it pays, if any. */
 data class LedgerRow(
@@ -72,6 +74,9 @@ data class LedgerRow(
 
     /** What it cost on top, also where no message says so. */
     val feeMinor: Long get() = categorized.txn.feeMinor
+
+    /** The app can't tell what this was for and asks you: a payment to someone it knows nothing about. */
+    val unsorted: Boolean get() = categorized.source == CategorySource.UNSORTED && entity.direction == Direction.DEBIT
 
     /** Its amounts as they add up in [currency]: everything counts in RWF, and Binance on its own in USDT. */
     fun countedIn(currency: String): Categorized = if (currency == RWF) inRwf else categorized
@@ -99,6 +104,12 @@ data class Ledger(
      * and savings are added up from. What has no rate yet stays in USDT, and is left out of sums in RWF.
      */
     val inRwf: List<Categorized> by lazy { rows.map { it.inRwf } }
+
+    /** What the app can't tell the category of, by who got it and newest first; what names no one is under null. */
+    val unsorted: Map<String?, List<LedgerRow>> by lazy { rows.filter { it.unsorted }.groupBy { it.categorized.matchKey } }
+
+    /** What such a payment was most likely for. */
+    val likely: Likely by lazy { Likely(inRwf) }
 
     /** What budgets count: everything but the payments to make, which the salary plan sets aside. In RWF. */
     val budgetable: List<Categorized> by lazy { budgetableIn(LedgerRow.RWF) }
@@ -194,19 +205,33 @@ class AnalyticsRepository @Inject constructor(
     suspend fun ownTransfersNow(): Set<Long> =
         snapshot().rows.filter { it.categorized.category == Categories.TRANSFERS }.map { it.id }.toSet()
 
+    /** How a transaction was filed before you filed it anew, for [takeBack]. [rule] is what its payee, [ruleFor], had. */
+    class Before internal constructor(val id: Long, val pick: String?, val ruleFor: String?, val rule: CategoryRuleEntity?)
+
     /**
      * Puts a transaction in [categoryKey]. With [everyTime], every transaction to or from the same payee
-     * goes there too, now and in future; otherwise only this one.
+     * goes there too, now and in future; otherwise only this one. Says what was there before.
      */
-    suspend fun setCategory(row: LedgerRow, categoryKey: String, everyTime: Boolean, nowMs: Long = System.currentTimeMillis()) {
-        val key = row.categorized.matchKey
-        if (everyTime && key != null) {
+    suspend fun setCategory(row: LedgerRow, categoryKey: String, everyTime: Boolean, nowMs: Long = System.currentTimeMillis()): Before {
+        val key = row.categorized.matchKey.takeIf { everyTime }
+        // As it is saved now: the row may have been read before the last tap was.
+        val before = Before(row.id, transactionDao.byId(row.id)?.categoryKey, key, key?.let { ruleDao.byKey(it) })
+        if (key != null) {
             val label = Names.display(row.entity.counterparty?.takeIf { it.isNotBlank() } ?: row.entity.description?.takeIf { it.isNotBlank() } ?: key.substringAfter(':'))
             ruleDao.upsert(CategoryRuleEntity(key, categoryKey, label, nowMs))
             transactionDao.setCategory(row.id, null)
         } else {
             transactionDao.setCategory(row.id, categoryKey)
         }
+        return before
+    }
+
+    /** Files a transaction and its payee the way they were before [setCategory]. */
+    suspend fun takeBack(before: Before) {
+        if (before.ruleFor != null) {
+            if (before.rule != null) ruleDao.upsert(before.rule) else ruleDao.delete(before.ruleFor)
+        }
+        transactionDao.setCategory(before.id, before.pick)
     }
 
     /** Files every payment to one payee under [categoryKey] (from "Sort your spending"). */

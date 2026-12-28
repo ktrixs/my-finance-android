@@ -17,19 +17,20 @@ import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.Network
 import app.myfinance.pay.PayeeKind
-import org.json.JSONArray
-import org.json.JSONException
-import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 
 /** The settings a backup carries. Never the PIN, the fingerprint switch or the Gmail app password. */
 data class BackupSettings(
     val ownerName: String = "",
     val learnedNames: Set<String> = emptySet(),
     val budgetAlerts: Boolean = true,
+    val askWhatFor: Boolean = true,
     val hideAmounts: Boolean = false,
     /** Light or dark, by its name, when one of them was chosen; null when the app goes by the phone. */
     val appearance: String? = null,
@@ -371,6 +372,7 @@ object BackupJson {
         .put("owner_name", s.ownerName)
         .put("learned_names", JSONArray(s.learnedNames.sorted()))
         .put("budget_alerts", s.budgetAlerts)
+        .put("ask_what_for", s.askWhatFor)
         .put("hide_amounts", s.hideAmounts)
         .putNullable("appearance", s.appearance)
         .put("fare_guess", s.fareGuess)
@@ -386,6 +388,7 @@ object BackupJson {
         ownerName = o.optString("owner_name", ""),
         learnedNames = o.optJSONArray("learned_names")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
         budgetAlerts = o.optBoolean("budget_alerts", true),
+        askWhatFor = o.optBoolean("ask_what_for", true),
         hideAmounts = o.optBoolean("hide_amounts", false),
         appearance = o.str("appearance"),
         fareGuess = o.optBoolean("fare_guess", true),

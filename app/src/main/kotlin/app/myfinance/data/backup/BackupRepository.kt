@@ -8,19 +8,19 @@ import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.db.AlertKeys
 import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.db.TxStatus
-import app.myfinance.insights.PlannedPayments
 import app.myfinance.data.settings.Appearance
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.insights.PlannedPayments
 import app.myfinance.parser.TxKind
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStreamWriter
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** What a restore changed on this phone. */
 data class RestoreResult(
@@ -49,6 +49,7 @@ class BackupRepository @Inject constructor(
                 ownerName = s.ownerName,
                 learnedNames = s.learnedNames,
                 budgetAlerts = s.budgetAlerts,
+                askWhatFor = s.askWhatFor,
                 hideAmounts = s.hideAmounts,
                 appearance = s.appearance.takeIf { it != Appearance.PHONE }?.name,
                 fareGuess = s.fareGuess,

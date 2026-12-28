@@ -71,6 +71,24 @@ One figure says what can still be spent today. Home, its widget, Budgets and the
 - A tap on it opens the page with both sums, line by line (`TodayScreen`).
 - The sun beside it has 24 points, which go out one by one as the money is spent (`SunGauge`).
 
+## Sorting a payment where you see it
+
+A payment the app can't tell the category of (`LedgerRow.unsorted`) asks what it was for wherever it is listed: on Home,
+in Activity, under Other spending and on its own page (`PaymentRow`, `SortHere`).
+
+- **The likeliest categories are one tap away** (`Likely` in `core/insights`). They follow from the words of the name, from
+  the amount and the time of day, and from what you filed yourself before. The rest are behind the round button, with the
+  likely ones on top there too. In a list the newest payment to a payee asks, since one answer goes for all of them.
+- **One tap files every payment to that payee**, those before and those to come, and says so in the same place, with "Undo"
+  (`Sorter`). A payment that names no one is filed alone. What you picked a category for by hand keeps it.
+- **Nothing moves under your finger.** What was filed stays where it was, and can be taken back, until you go to another
+  page. So the payments under Activity's "To sort" can be done one after the other.
+- **The question also comes to you** (`PaymentQuestions`). When MoMo's message about such a payment comes in and the app
+  isn't on screen, a notification has the three likeliest as buttons, and what is left to spend today. A button files it
+  without opening the app, and "Undo" is there for a few seconds. It comes without a sound, a locked screen shows neither
+  amount nor name, and another payment to the same payee takes its place. Settings, "Ask what a payment was for",
+  switches it off.
+
 ## Betting in the month's figures
 
 What goes to a betting company and what comes back from it are both filed under Betting, so that a month has one figure

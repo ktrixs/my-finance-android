@@ -9,9 +9,11 @@ import app.myfinance.parser.Direction
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.TxText
 import app.myfinance.ui.components.DayGroup
+import app.myfinance.ui.components.asks
 import app.myfinance.ui.components.groupByDay
 import app.myfinance.ui.components.incomeMinor
 import app.myfinance.ui.components.spendingMinor
+import app.myfinance.ui.components.toItem
 import java.time.LocalDate
 import java.util.Locale
 
@@ -31,8 +33,10 @@ enum class WalletFilter(val label: String, val types: Set<Wallet>?) {
 
 enum class FlowFilter(val label: String) {
     ALL("Everything"),
-    OUT("Money out"),
-    IN("Money in"),
+    /** Money out that has no category yet. */
+    TO_SORT("To sort"),
+    OUT("Out"),
+    IN("In"),
     MOVES("Between accounts"),
 }
 
@@ -47,6 +51,8 @@ data class ActivityUiState(
     val searching: Boolean = false,
     val days: List<DayGroup> = emptyList(),
     val count: Int = 0,
+    /** How many of the listed account's payments, with the words that are looked for, have no category yet. */
+    val toSort: Int = 0,
     /** Totals of what is listed, in RWF, shown while searching or filtering. */
     val outMinor: Long = 0,
     val inMinor: Long = 0,
@@ -58,6 +64,7 @@ data class ActivityUiState(
 object ActivityStateBuilder {
     const val LAST_DAYS = 14
 
+    /** Those that were [justFiled] are still among the ones to sort: the line that takes it back is under them. */
     fun build(
         ledger: Ledger,
         wallets: List<WalletEntity>,
@@ -65,22 +72,24 @@ object ActivityStateBuilder {
         wallet: WalletFilter,
         flow: FlowFilter,
         today: LocalDate,
+        justFiled: Set<Long> = emptySet(),
     ): ActivityUiState {
         val shownTypes = wallets.filter { it.enabled }.map { it.type }.toSet()
         val filters = WalletFilter.entries.filter { f -> f.types == null || f.types.any { it in shownTypes } }
         val activeWallet = wallet.takeIf { it in filters } ?: WalletFilter.ALL
         val words = query.trim().lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotEmpty() }
-        val rows = ledger.rows.filter { row ->
-            (activeWallet.types == null || row.wallet.type in activeWallet.types) && fits(row, flow) && matches(row, words)
-        }
+        val found = ledger.rows.filter { row -> (activeWallet.types == null || row.wallet.type in activeWallet.types) && matches(row, words) }
+        val rows = found.filter { row -> fits(row, flow) || (flow == FlowFilter.TO_SORT && row.id in justFiled) }
+        val asks = ledger.asks(rows, today)
         return ActivityUiState(
             loading = false,
             walletFilters = if (filters.size > 2) filters else listOf(WalletFilter.ALL),
             wallet = activeWallet,
             flow = flow,
             searching = words.isNotEmpty() || flow != FlowFilter.ALL || activeWallet != WalletFilter.ALL,
-            days = groupByDay(rows, today),
+            days = groupByDay(rows, today) { row -> row.toItem().copy(ask = asks[row.id]) },
             count = rows.size,
+            toSort = found.count { it.unsorted },
             outMinor = rows.sumOf { it.spendingMinor() }.coerceAtLeast(0),
             inMinor = rows.sumOf { it.incomeMinor() }.coerceAtLeast(0),
             lastDays = lastDays(rows, flow, today),
@@ -109,6 +118,7 @@ object ActivityStateBuilder {
         val credit = row.entity.direction == Direction.CREDIT
         return when (flow) {
             FlowFilter.ALL -> true
+            FlowFilter.TO_SORT -> row.unsorted
             FlowFilter.OUT -> !transfer && !credit
             FlowFilter.IN -> !transfer && credit
             FlowFilter.MOVES -> transfer

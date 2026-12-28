@@ -22,6 +22,8 @@ import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.Network
 import app.myfinance.pay.PayeeKind
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -36,8 +38,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.io.ByteArrayOutputStream
-import java.util.zip.GZIPOutputStream
 
 /** Backups lock with a password, hold everything, and restore without losing what the phone has. Data is made up. */
 @RunWith(RobolectricTestRunner::class)
@@ -398,7 +398,7 @@ class BackupTest {
         val settings = json.getJSONObject("settings")
         assertEquals(
             setOf(
-                "owner_name", "learned_names", "budget_alerts", "hide_amounts", "appearance", "fare_guess", "fare_min_minor",
+                "owner_name", "learned_names", "budget_alerts", "ask_what_for", "hide_amounts", "appearance", "fare_guess", "fare_min_minor",
                 "fare_max_minor", "salary_minor", "save_percent", "growth_percent", "usdt_rate", "usdt_rate_at_ms",
             ),
             settings.keys().asSequence().toSet(),

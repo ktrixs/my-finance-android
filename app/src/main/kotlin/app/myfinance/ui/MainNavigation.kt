@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -55,6 +56,8 @@ import app.myfinance.ui.settings.AccountSettingsScreen
 import app.myfinance.ui.settings.SettingsActions
 import app.myfinance.ui.settings.SettingsScreen
 import app.myfinance.ui.sort.SortScreen
+import app.myfinance.ui.sort.Sorter
+import app.myfinance.ui.sort.SortsPayments
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.YearMonth
 import javax.inject.Inject
@@ -118,9 +121,9 @@ object Routes {
         "category/$key?month=${month ?: YearMonth.now()}&currency=$currency"
 }
 
-/** Settings every screen needs: whether amounts are hidden. */
+/** What every screen goes by: whether amounts are hidden, and what files a payment where it is listed. */
 @HiltViewModel
-class MainViewModel @Inject constructor(private val settings: SettingsRepository) : ViewModel() {
+class MainViewModel @Inject constructor(private val settings: SettingsRepository, val sorter: Sorter) : ViewModel() {
     /** Null for the moment before the setting is read. */
     val hideAmounts: StateFlow<Boolean?> = settings.settings.map { it.hideAmounts }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -147,13 +150,18 @@ fun MainNavigation(
     val tab = if (chosen in tabs) chosen else Tab.HOME
     val touched = remember { LastTouched() }
 
-    // A tapped reminder can ask for a tab (the month in review opens Insights), and a shortcut for paying.
+    // A tapped notification can ask for a tab (the month in review opens Insights), and a shortcut for paying.
     val opens by requests.requests.collectAsStateWithLifecycle()
     LaunchedEffect(opens) {
         val asked = opens ?: return@LaunchedEffect
         if (asked == Opens.INSIGHTS) {
             screens.closeAll()
             chosen = Tab.INSIGHTS
+        }
+        if (asked == Opens.TO_SORT) {
+            screens.closeAll()
+            activity.showToSort()
+            chosen = Tab.ACTIVITY
         }
         asked.pays?.let { route ->
             screens.closeAll()
@@ -162,7 +170,14 @@ fun MainNavigation(
         requests.done()
     }
 
-    CompositionLocalProvider(LocalHideAmounts provides hide) {
+    // What was just filed can be taken back where it was, for as long as you stay on that page.
+    LaunchedEffect(tab, screens) { screens.nav.currentBackStackEntryFlow.collect { viewModel.sorter.turnPage() } }
+    LifecycleStartEffect(viewModel.sorter) {
+        viewModel.sorter.turnPage()
+        onStopOrDispose {}
+    }
+
+    ForEveryScreen(hide, viewModel.sorter) {
         Shell(screens, tab, onTab = { chosen = it }, madeTabs(tabs, tab, touched, home), touched, tabs, page = { page ->
             when (page) {
                 Tab.HOME -> HomeScreen(
@@ -221,6 +236,10 @@ fun MainNavigation(
         }
     }
 }
+
+@Composable
+private fun ForEveryScreen(hideAmounts: Boolean, sorter: Sorter, content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalHideAmounts provides hideAmounts) { SortsPayments(sorter, content) }
 
 /**
  * The tabs that have been put together. Once Home has something to show and nobody is touching the screen, the

@@ -33,6 +33,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.LedgerRepository
+import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.insights.Hue
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
 import app.myfinance.ui.LocalBarRoom
@@ -43,6 +45,7 @@ import app.myfinance.ui.components.ChoicePill
 import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.Company
 import app.myfinance.ui.components.EmptyState
+import app.myfinance.ui.components.NoticeCard
 import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
@@ -55,6 +58,8 @@ import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.land.LandPart
 import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.rememberTabListState
+import app.myfinance.ui.sort.Sorter
+import app.myfinance.ui.system.rememberNotifyAccess
 import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.Figures
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -70,12 +75,18 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @OptIn(FlowPreview::class)
 @HiltViewModel
-class ActivityViewModel @Inject constructor(analytics: AnalyticsRepository, ledger: LedgerRepository) : ViewModel() {
+class ActivityViewModel @Inject constructor(
+    analytics: AnalyticsRepository,
+    ledger: LedgerRepository,
+    private val sorter: Sorter,
+    private val settings: SettingsRepository,
+) : ViewModel() {
     private val _query = MutableStateFlow("")
 
     /** What is typed in the search box, as typed. The list follows it a moment later. */
@@ -87,11 +98,18 @@ class ActivityViewModel @Inject constructor(analytics: AnalyticsRepository, ledg
         analytics.ledger.filterNotNull(),
         ledger.wallets,
         _query.debounce(150),
-        wallet,
-        flow,
-    ) { book, wallets, q, w, f -> ActivityStateBuilder.build(book, wallets, q, w, f, LocalDate.now()) }
+        combine(wallet, flow, ::Pair),
+        sorter.filed { it.unsorted },
+    ) { book, wallets, q, (w, f), justFiled -> ActivityStateBuilder.build(book, wallets, q, w, f, LocalDate.now(), justFiled) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActivityUiState())
+
+    /** Whether you are to be asked in a notification what a payment was for. */
+    val asks: StateFlow<Boolean> = settings.settings.map { it.askWhatFor }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun dontAsk() {
+        viewModelScope.launch { settings.setAskWhatFor(false) }
+    }
 
     fun setQuery(value: String) {
         _query.value = value
@@ -102,6 +120,8 @@ class ActivityViewModel @Inject constructor(analytics: AnalyticsRepository, ledg
     }
 
     fun setFlow(value: FlowFilter) {
+        // Another list, as good as another page.
+        sorter.turnPage()
         flow.value = value
     }
 
@@ -111,12 +131,20 @@ class ActivityViewModel @Inject constructor(analytics: AnalyticsRepository, ledg
         flow.value = FlowFilter.ALL
         setQuery("")
     }
+
+    /** Everything that has no category yet. */
+    fun showToSort() {
+        showAllOf(null)
+        flow.value = FlowFilter.TO_SORT
+    }
 }
 
 @Composable
 fun ActivityScreen(onOpenTransaction: (Long) -> Unit, onAddBinance: () -> Unit, viewModel: ActivityViewModel = hiltViewModel()) {
     val state by viewModel.state.collectWhenSeen { it.loading }
     val query by viewModel.query.collectAsStateWithLifecycle()
+    val asks by viewModel.asks.collectAsStateWithLifecycle()
+    val notify = rememberNotifyAccess {}
     ActivityContent(
         state = state,
         query = query,
@@ -125,6 +153,8 @@ fun ActivityScreen(onOpenTransaction: (Long) -> Unit, onAddBinance: () -> Unit, 
         onFlow = viewModel::setFlow,
         onOpenTransaction = onOpenTransaction,
         onAddBinance = onAddBinance,
+        onLetAsk = if (asks && !notify.can) ({ notify.ask() }) else null,
+        onDontAsk = viewModel::dontAsk,
     )
 }
 
@@ -138,6 +168,9 @@ fun ActivityContent(
     onFlow: (FlowFilter) -> Unit = {},
     onOpenTransaction: (Long) -> Unit = {},
     onAddBinance: () -> Unit = {},
+    /** Lets the app ask in a notification what a payment was for; null once it may, or when it isn't to. */
+    onLetAsk: (() -> Unit)? = null,
+    onDontAsk: () -> Unit = {},
 ) {
     val list = rememberTabListState(Tab.ACTIVITY)
     val scroll = rememberBarOver(list)
@@ -182,7 +215,7 @@ fun ActivityContent(
             }
             if (state.searching && state.count > 0) {
                 item("totals") {
-                    val parts = buildList {
+                    val parts = if (state.flow == FlowFilter.TO_SORT && state.toSort == 0) listOf("Everything is sorted") else buildList {
                         add(if (state.count == 1) "1 transaction" else "${state.count} transactions")
                         if (state.outMinor > 0) add("out ${moneyText(state.outMinor, "RWF")}")
                         if (state.inMinor > 0) add("in ${moneyText(state.inMinor, "RWF")}")
@@ -195,9 +228,26 @@ fun ActivityContent(
                     )
                 }
             }
+            if (state.flow == FlowFilter.TO_SORT && state.toSort > 0 && onLetAsk != null) {
+                item("ask") {
+                    NoticeCard(
+                        "Be asked as soon as you pay",
+                        "In a notification with the likeliest categories, so that sorting a payment takes one tap. Android has to allow that first.",
+                        action = "Allow notifications",
+                        onAction = onLetAsk,
+                        modifier = Modifier.padding(horizontal = ScreenPadding).padding(top = 14.dp).animateItem(),
+                        icon = AppIcons.BellRinging,
+                        hue = Hue.YELLOW,
+                        refusal = "No thanks",
+                        onRefuse = onDontAsk,
+                    )
+                }
+            }
             if (!state.loading && state.days.isEmpty()) {
                 item("empty") {
-                    if (state.searching) {
+                    if (state.flow == FlowFilter.TO_SORT && query.isBlank()) {
+                        EmptyState(AppIcons.CheckCircle, "Everything is sorted", "A payment to someone the app doesn't know yet waits here until you say what it was for.")
+                    } else if (state.searching) {
                         EmptyState(AppIcons.Search, "No matches", "Try another word, or clear the filters.")
                     } else {
                         EmptyState(AppIcons.Receipt, "Nothing here yet", "Your MoMo SMS and bank alerts show up here as they arrive.")
@@ -259,10 +309,13 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) = AppTextField
 private fun Filters(state: ActivityUiState, onFlow: (FlowFilter) -> Unit, onWallet: (WalletFilter) -> Unit) {
     val row = rememberLazyListState()
     val wallets = state.walletFilters - WalletFilter.ALL
+    val sorting = state.flow == FlowFilter.TO_SORT
+    // Only while there is something to sort, or until you let go of it.
+    val asks = state.toSort > 0 || sorting
     // One that was chosen on another page may be further along the row than can be seen.
     val chosen = wallets.indexOf(state.wallet)
     LaunchedEffect(chosen) {
-        val at = WAYS.size + chosen
+        val at = (if (asks) 1 else 0) + WAYS.size + chosen
         if (chosen >= 0 && row.layoutInfo.visibleItemsInfo.none { it.index == at && it.offset + it.size <= row.layoutInfo.viewportEndOffset }) row.animateScrollToItem(at)
     }
     LazyRow(
@@ -270,6 +323,12 @@ private fun Filters(state: ActivityUiState, onFlow: (FlowFilter) -> Unit, onWall
         contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (asks) {
+            item("to-sort") {
+                val name = if (state.toSort > 0) "${FlowFilter.TO_SORT.label}: ${state.toSort}" else FlowFilter.TO_SORT.label
+                ChoicePill(name, sorting, onClick = { onFlow(FlowFilter.TO_SORT) }, Modifier.animateItem(), onClear = { onFlow(FlowFilter.ALL) })
+            }
+        }
         items(WAYS) { flow -> ChoicePill(flow.label, flow == state.flow, onClick = { onFlow(flow) }, onClear = { onFlow(FlowFilter.ALL) }) }
         items(wallets) { w -> ChoicePill(w.label, w == state.wallet, onClick = { onWallet(w) }, company = w.types?.first()?.let(Company::of), onClear = { onWallet(WalletFilter.ALL) }) }
         item { ChoicePill(FlowFilter.MOVES.label, state.flow == FlowFilter.MOVES, onClick = { onFlow(FlowFilter.MOVES) }, onClear = { onFlow(FlowFilter.ALL) }) }

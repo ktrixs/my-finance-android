@@ -235,6 +235,8 @@ data class PayUiState(
     /** What MoMo charges for a bill that only MTN's window says the amount of, where that doesn't depend on it. */
     val billFee: Long? = null,
     val filed: Filed? = null,
+    /** What it is most likely for, when the app knows nothing about who gets it. */
+    val likely: List<Category> = emptyList(),
     /** The payment to make ("Tuition") that this pays. */
     val planned: String? = null,
     /** What is left to spend today once this is paid, or now while there is no amount. Null for your own money moving. */
@@ -338,6 +340,7 @@ object PayUi {
             cost = if (amount == null || fee == null) null else AfterPayment(amount, fee, data.momoMinor, data.ledger.overdraft.availableMinor),
             billFee = if (route in ONE_FEE) MoMoFees.estimate(route, AMOUNT_AT_MTN, data.txns, today) else null,
             filed = filed,
+            likely = categorized?.takeIf { it.source == CategorySource.UNSORTED }?.let(data.ledger.likely::of).orEmpty(),
             planned = paid?.let { PlannedPayments.match(data.ledger.planned.payments, data.ledger.inRwf + it).paymentFor(DraftMessage.ID)?.name },
             left = when {
                 form.kind == PayeeKind.BANK || !route.asksHowMuch -> null

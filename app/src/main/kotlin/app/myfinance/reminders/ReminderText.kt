@@ -25,6 +25,9 @@ enum class Opens(
     PAY_SHOP(PayRoute.MOMO_PAY),
     TO_BANK(PayRoute.EKASH_ACCOUNT),
     SEND_AIRTEL(PayRoute.EKASH_NUMBER),
+
+    /** Activity, with what has no category yet. */
+    TO_SORT,
 }
 
 /**

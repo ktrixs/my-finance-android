@@ -71,6 +71,22 @@ fun categoryIcon(category: Category): ImageVector = when (category.key) {
     else -> AppIcons.Dots
 }
 
+/** What a category is called on a button with little room. */
+fun shortName(category: Category): String = when (category.key) {
+    Categories.AIRTIME_DATA.key -> "Airtime"
+    Categories.UTILITIES.key -> "Power & water"
+    Categories.TV_SUBSCRIPTIONS.key -> "TV & apps"
+    Categories.HOME_RENT.key -> "Home"
+    Categories.ONLINE_PAYMENTS.key -> "Online"
+    Categories.PERSONAL_CARE.key -> "Care"
+    Categories.ENTERTAINMENT.key -> "Fun"
+    Categories.SENT_PEOPLE.key -> "People"
+    Categories.GIFTS.key -> "Gifts"
+    Categories.TAXES_GOV.key -> "Taxes"
+    Categories.CASH.key -> "Cash"
+    else -> category.name
+}
+
 /** A category's icon on a tile of its colour. */
 @Composable
 fun CategoryAvatar(category: Category, modifier: Modifier = Modifier, size: Dp = 44.dp) {

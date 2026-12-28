@@ -41,6 +41,7 @@ import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.PagePart
 import app.myfinance.ui.components.PartTitle
 import app.myfinance.ui.components.Pattern
+import app.myfinance.ui.components.PaymentRow
 import app.myfinance.ui.components.PrintedNote
 import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.RowLine
@@ -48,7 +49,6 @@ import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.ShareBar
 import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.StateLabel
-import app.myfinance.ui.components.TransactionRow
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.components.note
@@ -111,7 +111,7 @@ fun TodayContent(state: HomeUiState, actions: TodayActions = TodayActions()) {
             item("shares") { SharesPart(left, state.today, actions.onOpenBudgets) }
             item("spent") { SpentTitle(left) }
             items(state.spentToday, key = { "tx-${it.id}" }, contentType = { "transaction" }) { row ->
-                TransactionRow(row, onClick = { actions.onOpenTransaction(row.id) }, Modifier.animateItem().arrives())
+                PaymentRow(row, onClick = { actions.onOpenTransaction(row.id) }, Modifier.animateItem().arrives())
             }
             val safe = left.safe
             val byMoney = left.byMoney

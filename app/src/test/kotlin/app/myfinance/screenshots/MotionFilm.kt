@@ -23,7 +23,9 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
@@ -36,6 +38,9 @@ import app.myfinance.data.db.PaymentStatus
 import app.myfinance.data.settings.AppSettings
 import app.myfinance.data.settings.Appearance
 import app.myfinance.insights.Categories
+import app.myfinance.insights.Categorized
+import app.myfinance.insights.Category
+import app.myfinance.insights.CategorySource
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.FilledIn
 import app.myfinance.pay.MomoSim
@@ -56,7 +61,10 @@ import app.myfinance.ui.budgets.BudgetsContent
 import app.myfinance.ui.budgets.BudgetsStateBuilder
 import app.myfinance.ui.category.CategoryContent
 import app.myfinance.ui.category.CategoryStateBuilder
+import app.myfinance.ui.components.JustFiled
 import app.myfinance.ui.components.LocalHideAmounts
+import app.myfinance.ui.components.LocalSorting
+import app.myfinance.ui.components.Sorting
 import app.myfinance.ui.detail.TransactionContent
 import app.myfinance.ui.detail.TransactionDetail
 import app.myfinance.ui.home.AccountActions
@@ -147,6 +155,14 @@ class MotionFilm {
     private var payment by mutableStateOf<StartedUi?>(null)
     private var month by mutableStateOf(december)
     private var made by mutableStateOf(setOf(Tab.HOME))
+    private var ledger by mutableStateOf(data.ledger)
+    private var flow by mutableStateOf(FlowFilter.ALL)
+    private val filed = mutableStateOf(emptyMap<Long, JustFiled>())
+    private val sorting = Sorting(
+        filed,
+        onFile = { item, category -> filed.value += item.id to JustFiled.of(ledger, ledger.rows.first { it.id == item.id }, category, everyTime = true) },
+        onUndo = { id -> filed.value += id to filed.value.getValue(id).copy(takenBack = true) },
+    )
     private var hidden by mutableStateOf(false)
     private var appearance by mutableStateOf(Appearance.LIGHT)
 
@@ -175,6 +191,46 @@ class MotionFilm {
     @Test
     @Config(qualifiers = PHONE)
     fun todayDark() = film("today-dark", dark = true) { intoToday() }
+
+    /** A payment gets its category where it is listed, and gives it back; then all of those that have none yet. */
+    @Test
+    @Config(qualifiers = PHONE)
+    fun sorting() = film("sorting", dark = false) { sorting() }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun sortingDark() = film("sorting-dark", dark = true) { sorting() }
+
+    private fun Camera.sorting() {
+        tap(tab(Tab.ACTIVITY))
+        roll(1_100)
+        scene("file")
+        file(Categories.GROCERIES)
+        scene("undo")
+        tap(text("Undo"))
+        roll(SAVED)
+        ledger = data.ledger
+        roll(900)
+        filed.value = emptyMap()
+        roll(300)
+        scene("to sort")
+        tap(text("To sort: 6"))
+        roll(1_000)
+        repeat(2) { file(Categories.SHOPPING) }
+        scene("another page")
+        filed.value = emptyMap()
+        roll(900)
+    }
+
+    /** The list knows it a moment after the tap, as when it is read again. */
+    private fun Camera.file(category: Category) {
+        tap(compose.onAllNodesWithContentDescription("File under ${category.name}").onFirst().getBoundsInRoot())
+        roll(SAVED)
+        val key = ledger.rows.first { it.id == filed.value.keys.last() }.categorized.matchKey
+        fun Categorized.filed() = if (matchKey == key) copy(category = category, source = CategorySource.RULE) else this
+        ledger = ledger.copy(rows = ledger.rows.map { it.copy(categorized = it.categorized.filed(), inRwf = it.inRwf.filed()) })
+        roll(1_300)
+    }
 
     private fun Camera.intoToday() {
         scene("page")
@@ -597,9 +653,10 @@ class MotionFilm {
     private fun App() {
         val screens = rememberScreens()
         val touched = remember { LastTouched() }
-        val activity = remember { ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today) }
+        val justFiled = filed.value.keys
+        val activity = remember(ledger, flow, justFiled) { ActivityStateBuilder.build(ledger, data.wallets, "", WalletFilter.ALL, flow, data.today, justFiled) }
         val budgets = remember { BudgetsStateBuilder.build(data.ledger, data.budgets, true, data.today, plan, data.summaries, data.binanceState) }
-        CompositionLocalProvider(LocalHideAmounts provides hidden) {
+        CompositionLocalProvider(LocalHideAmounts provides hidden, LocalSorting provides sorting) {
             Shell(
                 screens,
                 tab,
@@ -621,7 +678,7 @@ class MotionFilm {
                                 ),
                             )
                         }
-                        Tab.ACTIVITY -> ActivityContent(activity, query = "", onOpenTransaction = { screens.open(Routes.transaction(it)) })
+                        Tab.ACTIVITY -> ActivityContent(activity, query = "", onFlow = { flow = it }, onOpenTransaction = { screens.open(Routes.transaction(it)) })
                         Tab.PAY -> {
                             val shown by payTab.collectWhenSeen { it.loading }
                             val actions = PayTabActions(
@@ -771,6 +828,9 @@ class MotionFilm {
     private companion object {
         const val FRAME = 16
         const val PAY = "pay"
+
+        /** How long it takes until the lists know what was filed. */
+        const val SAVED = 180
         const val PAID_ID = 990_001L
         const val PHONE = "w411dp-h914dp-420dpi"
     }

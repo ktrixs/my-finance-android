@@ -10,18 +10,21 @@ import app.myfinance.ingest.MessageIngestor
 import app.myfinance.ingest.NotificationText
 import app.myfinance.parser.RawMessage
 import app.myfinance.parser.SourceChannel
+import app.myfinance.reminders.PaymentQuestions
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
-/** Saves an SMS from MoMo or MoKash the moment it arrives. SMS from anyone else are ignored. */
+/** Saves an SMS from MoMo or MoKash the moment it arrives, and asks what it was for if the app can't tell. SMS from anyone else are ignored. */
 @AndroidEntryPoint
 class SmsReceiver : BroadcastReceiver() {
     @Inject lateinit var ingestor: MessageIngestor
+
+    @Inject lateinit var questions: PaymentQuestions
 
     @Inject @ApplicationScope
     lateinit var scope: CoroutineScope
@@ -44,15 +47,17 @@ class SmsReceiver : BroadcastReceiver() {
         val pending = goAsync()
         scope.launch {
             try {
-                for (message in messages) {
+                val saved = messages.mapNotNull { message ->
                     try {
                         ingestor.ingest(message)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         Log.w(TAG, "Could not save a MoMo SMS", e)
+                        null
                     }
                 }
+                questions.askSoon(saved)
             } finally {
                 pending.finish()
             }

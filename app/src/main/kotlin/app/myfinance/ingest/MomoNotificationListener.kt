@@ -9,13 +9,14 @@ import androidx.core.app.NotificationCompat
 import app.myfinance.di.ApplicationScope
 import app.myfinance.parser.RawMessage
 import app.myfinance.parser.SourceChannel
+import app.myfinance.reminders.PaymentQuestions
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * Reads alerts from MoMo and MoKash from the SMS app's notifications, so the app works without the SMS
@@ -25,6 +26,8 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class MomoNotificationListener : NotificationListenerService() {
     @Inject lateinit var ingestor: MessageIngestor
+
+    @Inject lateinit var questions: PaymentQuestions
 
     @Inject @ApplicationScope
     lateinit var scope: CoroutineScope
@@ -63,7 +66,7 @@ class MomoNotificationListener : NotificationListenerService() {
         if (messages.isEmpty()) return
 
         scope.launch {
-            for (message in messages) {
+            val saved = messages.mapNotNull { message ->
                 val receivedAt = Instant.ofEpochMilli(message.timeMs ?: sbn.postTime).atZone(KIGALI).toOffsetDateTime()
                 try {
                     ingestor.ingest(
@@ -78,8 +81,10 @@ class MomoNotificationListener : NotificationListenerService() {
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "Could not save a MoMo alert", e)
+                    null
                 }
             }
+            questions.askSoon(saved)
         }
     }
 

@@ -1,5 +1,7 @@
 package app.myfinance.ui.activity
 
+import app.myfinance.insights.Categories
+import app.myfinance.insights.CategorySource
 import app.myfinance.insights.UsdtRates
 import app.myfinance.parser.Wallet
 import app.myfinance.screenshots.SampleData
@@ -63,6 +65,35 @@ class ActivityStateTest {
         val without = ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today)
         fun ActivityUiState.spentOn19() = days.first { it.date.dayOfMonth == 19 && it.date.monthValue == 12 }.spentMinor
         assertEquals(without.spentOn19() + 10_000, withRest.spentOn19())
+    }
+
+    @Test
+    fun `what has no category yet is a filter of its own, counted in the account and the search`() {
+        assertEquals(6, state(WalletFilter.MOMO).toSort)
+        assertEquals(8, state(WalletFilter.ALL).toSort)
+        val toSort = state(WalletFilter.ALL, FlowFilter.TO_SORT)
+        assertEquals(8 to 8, toSort.count to toSort.toSort)
+        assertEquals(ledger.rows.filter { it.unsorted }.map { it.id }, toSort.days.flatMap { it.items }.map { it.id })
+        assertEquals(4, state(WalletFilter.MOMO, FlowFilter.TO_SORT, "kamaliza").count)
+        assertEquals("the pill says how many there are, whatever is listed", 8, state(WalletFilter.ALL, FlowFilter.IN).toSort)
+    }
+
+    @Test
+    fun `each payee is asked about once, at the newest payment that is listed`() {
+        fun asked(flow: FlowFilter, query: String = "") = state(WalletFilter.MOMO, flow, query).days.flatMap { it.items }.filter { it.ask != null }.map { it.title }
+        assertEquals(listOf("Kamaliza Trading", "Inzozi Ltd"), asked(FlowFilter.TO_SORT))
+        assertEquals(listOf("Kamaliza Trading", "Inzozi Ltd"), asked(FlowFilter.ALL))
+        assertEquals(listOf("Inzozi Ltd"), asked(FlowFilter.ALL, "inzozi"))
+    }
+
+    @Test
+    fun `a payment that was just filed stays among those to sort, with its way back`() {
+        val row = data.ledger.rows.first { it.unsorted }
+        val sorted = data.ledger.copy(rows = data.ledger.rows.filter { !it.unsorted } + row.copy(categorized = row.categorized.copy(category = Categories.GROCERIES, source = CategorySource.RULE)))
+        fun toSort(vararg justFiled: Long) = ActivityStateBuilder.build(sorted, data.wallets, "", WalletFilter.ALL, FlowFilter.TO_SORT, data.today, justFiled.toSet())
+        assertEquals(0 to 0, toSort().run { count to toSort })
+        assertEquals("listed, but no longer to be sorted", 1 to 0, toSort(row.id).run { count to toSort })
+        assertNull(toSort(row.id).days.single().items.single().ask)
     }
 
     @Test

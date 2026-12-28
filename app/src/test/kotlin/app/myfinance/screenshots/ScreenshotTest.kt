@@ -116,8 +116,12 @@ import app.myfinance.ui.components.ArrivingColumn
 import app.myfinance.ui.components.CategoryPickerContent
 import app.myfinance.ui.components.GmailSetupSection
 import app.myfinance.ui.components.GmailStatus
+import app.myfinance.ui.components.JustFiled
 import app.myfinance.ui.components.LocalHideAmounts
 import app.myfinance.ui.components.LocalOnBox
+import app.myfinance.ui.components.LocalSorting
+import app.myfinance.ui.components.Sorting
+import app.myfinance.ui.components.ask
 import app.myfinance.ui.detail.TransactionContent
 import app.myfinance.ui.detail.TransactionDetail
 import app.myfinance.ui.home.AccountContent
@@ -490,6 +494,36 @@ class ScreenshotTest {
         ActivityContent(ActivityStateBuilder.build(data.ledger, data.wallets, "cafe", WalletFilter.ALL, FlowFilter.OUT, data.today), query = "cafe")
     }
 
+    // Payments the app can't tell the category of ask what they were for where they are listed.
+
+    @Test fun activityToSort() = shoot("03-activity-to-sort") {
+        ActivityContent(ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.TO_SORT, data.today), query = "")
+    }
+
+    /** Before Android lets the app notify. */
+    @Test fun activityLetAsk() = shoot("03-activity-let-ask") {
+        ActivityContent(ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.TO_SORT, data.today), query = "", onLetAsk = {})
+    }
+
+    @Test fun activityAsksDark() = shoot("03-activity-asks-dark", dark = true) { ActivityContent(activityState(), query = "") }
+
+    /** The newest of them was filed a moment ago, and the list doesn't know it yet. */
+    @Test fun activityFiled() = shoot("03-activity-filed-dark", dark = true) { JustFiled { ActivityContent(activityState(), query = "") } }
+
+    /** The first payment that has no category, just filed under Groceries. */
+    @Composable
+    private fun JustFiled(content: @Composable () -> Unit) {
+        val filed = remember {
+            JustFiled.of(data.ledger, data.ledger.rows.first { it.unsorted }, Categories.GROCERIES, everyTime = true).let { mutableStateOf(mapOf(it.id to it)) }
+        }
+        CompositionLocalProvider(LocalSorting provides Sorting(filed), content = content)
+    }
+
+    @Test fun activityAllSorted() = shoot("03-activity-all-sorted") {
+        val sorted = data.ledger.copy(rows = data.ledger.rows.filter { !it.unsorted })
+        ActivityContent(ActivityStateBuilder.build(sorted, data.wallets, "", WalletFilter.ALL, FlowFilter.TO_SORT, data.today), query = "")
+    }
+
     /** Everything on Binance: USDT, and under it what a payment counts for in RWF. */
     @Test @Config(qualifiers = TALL)
     fun activityBinance() = shoot("03-activity-binance-dark", dark = true) {
@@ -752,6 +786,16 @@ class ScreenshotTest {
         TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
     }
 
+    private fun unsorted(): TransactionDetail {
+        val row = data.ledger.rows.first { it.unsorted }
+        return TransactionDetail(row.entity, row.wallet, row, ask = data.ledger.ask(row, data.today))
+    }
+
+    /** One the app can't tell the category of. */
+    @Test fun transactionUnsorted() = shoot("06-transaction-unsorted") { TransactionContent(unsorted(), today = data.today) }
+
+    @Test fun transactionFiled() = shoot("06-transaction-filed-dark", dark = true) { JustFiled { TransactionContent(unsorted(), today = data.today) } }
+
     @Test fun transactionDark() = shoot("06-transaction-dark", dark = true) {
         val row = data.ledger.rows.first { it.entity.counterparty == "ERIC HABIMANA" }
         TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
@@ -820,6 +864,8 @@ class ScreenshotTest {
     }
 
     @Test fun sort() = shoot("07-sort") { SortContent(SortStateBuilder.build(data.ledger)) }
+
+    @Test fun categoryOther() = shoot("05-category-other") { CategoryContent(categoryState("other")) }
 
     // --- Binance ------------------------------------------------------------------------------------
 
@@ -1536,6 +1582,26 @@ class ScreenshotTest {
             )
         }
     }
+
+    @Composable
+    private fun WhatFor() = OnSheet {
+        val row = data.ledger.rows.first { it.unsorted }
+        val ask = data.ledger.ask(row, data.today)!!
+        CategoryPickerContent(
+            current = null,
+            direction = Direction.DEBIT,
+            payee = ask.payee,
+            title = "What was it for?",
+            subtitle = "${ask.payee} · 10,000\u00A0RWF · ${ask.paidAt}",
+            likely = ask.likely,
+            onPick = { _, _ -> },
+        )
+    }
+
+    /** What the button beside the likely categories opens. */
+    @Test fun pickerWhatFor() = still("11-picker-what-for") { WhatFor() }
+
+    @Test fun pickerWhatForDark() = still("11-picker-what-for-dark", dark = true) { WhatFor() }
 
     /** The same for money that came in: from a friend, from betting, or your own. */
     @Test fun pickerMoneyIn() = still("11-picker-money-in") {

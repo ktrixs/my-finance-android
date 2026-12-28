@@ -6,23 +6,24 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Configuration
-import app.myfinance.di.ApplicationScope
 import app.myfinance.data.db.DatabaseFile
 import app.myfinance.data.settings.SettingsRepository
+import app.myfinance.di.ApplicationScope
 import app.myfinance.ingest.imap.GmailWatch
 import app.myfinance.ingest.imap.SyncScheduler
 import app.myfinance.lock.AppLock
+import app.myfinance.reminders.PaymentQuestions
 import app.myfinance.reminders.Reminders
 import app.myfinance.sms.SmsFeature
+import app.myfinance.ui.InFront
 import app.myfinance.widget.WidgetUpdater
 import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @HiltAndroidApp
 class MyFinanceApp : Application(), Configuration.Provider {
@@ -43,6 +44,10 @@ class MyFinanceApp : Application(), Configuration.Provider {
 
     @Inject lateinit var widgets: Lazy<WidgetUpdater>
 
+    @Inject lateinit var questions: Lazy<PaymentQuestions>
+
+    @Inject lateinit var inFront: InFront
+
     @Inject lateinit var database: Lazy<DatabaseFile>
 
     @Inject @ApplicationScope
@@ -62,24 +67,24 @@ class MyFinanceApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         ProcessLifecycleOwner.get().lifecycle.addObserver(appLock)
-        val inFront = MutableStateFlow(false)
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
-                    inFront.value = true
+                    inFront.now.value = true
                 }
 
-                // Leaving the app brings the widget up to date with whatever changed in it.
+                // Leaving the app brings what it shows outside up to date with whatever changed in it.
                 override fun onStop(owner: LifecycleOwner) {
-                    inFront.value = false
+                    inFront.now.value = false
                     scope.launch { widgets.get().refresh() }
+                    scope.launch { questions.get().tidy() }
                 }
             },
         )
         scope.launch {
-            inFront.first { it }
+            inFront.now.first { it }
             delay(DRAWN_AFTER_MS)
-            gmail.get().follow(inFront)
+            gmail.get().follow(inFront.now)
         }
         scope.launch {
             delay(SETTLED_AFTER_MS)
