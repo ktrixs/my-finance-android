@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
@@ -38,7 +39,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.land.drawHem
+import app.myfinance.ui.land.hem
+import app.myfinance.ui.land.skyUnderBar
 import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.theme.OnSky
 
 /**
  * What tells the bar over a [list] that something is scrolled under it. The bar only hears of scrolling by hand, so a
@@ -54,37 +59,31 @@ fun rememberBarOver(list: LazyListState): TopAppBarScrollBehavior {
     return bar
 }
 
-/**
- * The bar at the top of a page, in the page's own colour. A tab has its name in large letters on the left, which get
- * smaller once the page is scrolled, as the [scrollBehavior] tells. A page over the tabs has a round button back, and its
- * name in the middle; [over] is what it scrolls with.
- */
+/** The bar of a tab with its name in large letters, which get smaller once the page is scrolled. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TabTopBar(title: String, scrollBehavior: TopAppBarScrollBehavior?, list: LazyListState, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) =
+    TabTopBar(scrollBehavior, list, modifier, actions) {
+        Text(
+            title,
+            style = MaterialTheme.typography.headlineLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.getsSmaller(scrollBehavior),
+        )
+    }
+
+/** The bar of a page over the tabs, in the page's own colour: a round button back, and its name in the middle. [over] is what it scrolls with. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppTopBar(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    onBack: (() -> Unit)? = null,
-    scrollBehavior: TopAppBarScrollBehavior? = null,
+    onBack: () -> Unit,
     over: ScrollableState? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    if (onBack == null) {
-        TabTopBar(scrollBehavior, modifier, twoLines = subtitle != null, actions = actions) {
-            Column {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.headlineLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.getsSmaller(scrollBehavior, over = subtitle != null),
-                )
-                Subtitle(subtitle)
-            }
-        }
-        return
-    }
     CenterAlignedTopAppBar(
         title = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -105,35 +104,47 @@ fun AppTopBar(
     )
 }
 
-/** For a tab's name: smaller once the page is scrolled, and close to what is under it if it stands [over] something. */
+/** For a tab's name: smaller once the page is scrolled. */
 @OptIn(ExperimentalMaterial3Api::class)
-fun Modifier.getsSmaller(scrollBehavior: TopAppBarScrollBehavior?, over: Boolean = false): Modifier = graphicsLayer {
+fun Modifier.getsSmaller(scrollBehavior: TopAppBarScrollBehavior?): Modifier = graphicsLayer {
     val size = lerp(1f, SCROLLED_TITLE, scrollBehavior.scrolled())
     scaleX = size
     scaleY = size
-    transformOrigin = TransformOrigin(0f, if (over) 0.85f else 0.5f)
+    transformOrigin = TransformOrigin(0f, 0.5f)
 }
 
-/** The bar of a tab with anything for its [words]. */
+/**
+ * The bar of a tab with anything for its [words]. It stands on the sky that the tab's [list] begins with. Once that is
+ * scrolled away a strip of it stays, with a hem of zigzags over what comes up under it.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TabTopBar(
     scrollBehavior: TopAppBarScrollBehavior?,
+    list: LazyListState,
     modifier: Modifier = Modifier,
-    twoLines: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
     words: @Composable () -> Unit,
-) = TopAppBar(
-    title = { Box(Modifier.padding(start = PageEdge - TITLE_INSET)) { words() } },
-    modifier = modifier.lineUnder { scrollBehavior.scrolled() },
-    actions = {
-        actions()
-        Spacer(Modifier.width(BAR_EDGE))
-    },
-    expandedHeight = barHeight(MaterialTheme.typography.headlineLarge.lineHeight.value, twoLines),
-    scrollBehavior = scrollBehavior,
-    colors = barColors(),
-)
+) = OnSky {
+    val sky = AppTheme.colors.page
+    TopAppBar(
+        title = { Box(Modifier.padding(start = PageEdge - TITLE_INSET)) { words() } },
+        modifier = modifier.drawWithCache {
+            val hem = hem(size.width)
+            onDrawWithContent {
+                drawContent()
+                drawHem(sky, hem, 1f - skyUnderBar(list, soft = 24.dp.toPx()))
+            }
+        },
+        actions = {
+            actions()
+            Spacer(Modifier.width(BAR_EDGE))
+        },
+        expandedHeight = barHeight(MaterialTheme.typography.headlineLarge.lineHeight.value, twoLines = false),
+        scrollBehavior = scrollBehavior,
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = sky.copy(alpha = 0f), scrolledContainerColor = sky),
+    )
+}
 
 /** How far the page is scrolled under the bar: 0 at its top, 1 once the bar's height of it is gone. */
 @OptIn(ExperimentalMaterial3Api::class)

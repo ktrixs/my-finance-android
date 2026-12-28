@@ -6,6 +6,8 @@ import app.myfinance.data.backup.BackupSettings
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -13,7 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Light, dark or as the phone is: what is kept of the choice. */
+/** Light, dark or as the phone is, and what the app opens with: what is kept of the choice. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = Application::class)
 class AppearanceTest {
@@ -59,5 +61,14 @@ class AppearanceTest {
     fun `an older backup says nothing about it`() = runTest {
         settings.restoreFrom(BackupSettings())
         assertEquals(Appearance.PHONE, settings.current().appearance)
+    }
+
+    @Test
+    fun `the app opens with its scene until that is switched off`() = runTest {
+        assertTrue(settings.current().openingScene)
+        settings.setOpeningScene(false)
+        assertFalse(settings.current().openingScene)
+        settings.setOpeningScene(true)
+        assertTrue(settings.current().openingScene)
     }
 }

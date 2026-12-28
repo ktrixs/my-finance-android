@@ -29,8 +29,11 @@ object PinHasher {
         return MessageDigest.isEqual(derive(pin, salt, iterations), expected)
     }
 
+    /** The most digits a PIN has. */
+    const val LONGEST = 8
+
     /** A PIN is 4 to 8 digits. */
-    fun isValid(pin: String): Boolean = pin.length in 4..8 && pin.all { it in '0'..'9' }
+    fun isValid(pin: String): Boolean = pin.length in 4..LONGEST && pin.all { it in '0'..'9' }
 
     private fun derive(pin: String, salt: ByteArray, iterations: Int): ByteArray {
         val spec = PBEKeySpec(pin.toCharArray(), salt, iterations, KEY_BITS)

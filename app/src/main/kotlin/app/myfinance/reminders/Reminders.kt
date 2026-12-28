@@ -115,8 +115,8 @@ class Reminders @Inject constructor(
         private const val NOTIFICATION_BASE = 2_000
         val SEND_AT: LocalTime = LocalTime.of(8, 0)
 
-        fun canNotify(context: Context) = Build.VERSION.SDK_INT < 33 ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        /** Since Android 13 the app has to ask first, and on any Android you can turn its notifications off. */
+        fun canNotify(context: Context): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()
 
         fun ensureChannel(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return

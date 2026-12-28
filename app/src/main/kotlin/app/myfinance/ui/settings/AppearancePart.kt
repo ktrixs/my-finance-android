@@ -1,7 +1,6 @@
 package app.myfinance.ui.settings
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.indication
@@ -11,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -50,6 +51,13 @@ import app.myfinance.data.settings.Appearance
 import app.myfinance.ui.components.PageWords
 import app.myfinance.ui.components.rememberFitting
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.land.LEVEL
+import app.myfinance.ui.land.drawRays
+import app.myfinance.ui.land.drawSun
+import app.myfinance.ui.land.lineOf
+import app.myfinance.ui.land.ray
+import app.myfinance.ui.land.sunPoint
+import app.myfinance.ui.land.zigzags
 import app.myfinance.ui.motion.Motion
 import app.myfinance.ui.motion.Sinks
 import app.myfinance.ui.motion.Sliding
@@ -166,37 +174,50 @@ private val OtherHalf = GenericShape { size, _ ->
     close()
 }
 
-/** A picture of Home about as large as a thumb: the date, the total, the accounts' notes and the bar with the tabs. */
+/** A picture of Home about as large as a thumb: the total in the sky, its hills, the accounts' notes and the bar with the tabs. */
 @Composable
 private fun SmallHome(modifier: Modifier) {
     val colors = AppTheme.colors
-    Canvas(modifier.fillMaxSize()) {
-        val w = size.width
-        drawRect(colors.page)
-        bar(colors.ink, 0.09f, 0.12f, 0.24f, 0.045f)
-        drawCircle(colors.boxDeep, 0.05f * w, Offset(0.86f * w, 0.143f * w))
+    val land = colors.land
+    Spacer(
+        modifier.fillMaxSize().drawWithCache {
+            val w = size.width
+            val sun = Offset(0.86f * w, 0.42f * w)
+            val ray = ray(w)
+            val point = sunPoint()
+            val far = zigzags(w, wave = 0.5f * w, rise = 0.13f * w, shift = 0.52f * w, top = 0.41f * w).ground(size.height)
+            val hills = lineOf(0f, 0.46f, 0.2f, 0.47f, 0.3f, 0.52f, 0.76f, 0.535f, 0.83f, 0.43f, 1f, 0.42f, 1f, 2f, 0f, 2f, scale = w)
+            onDrawBehind {
+                drawRect(land.sky)
+                drawRays(sun, ray, land.ray, turned = LEVEL)
+                drawPath(far, land.far)
+                drawSun(sun, 0.085f * w, point, land)
+                drawPath(hills, colors.page)
 
-        bar(colors.faint, 0.09f, 0.29f, 0.2f, 0.03f)
-        bar(colors.ink, 0.09f, 0.36f, 0.56f, 0.09f)
+                bar(land.ink, 0.09f, 0.1f, 0.22f, 0.035f)
+                drawCircle(land.box, 0.05f * w, Offset(0.86f * w, 0.118f * w))
+                bar(land.ink, 0.09f, 0.22f, 0.56f, 0.09f)
 
-        // Each lies on the foot of the one before it, as they do on Home.
-        listOf(colors.momo, colors.bank, colors.mokash).forEachIndexed { i, note ->
-            val top = (0.55f + i * 0.155f) * w
-            val high = (if (i == 2) 0.2f else 0.24f) * w
-            drawRoundRect(note.paper, Offset(0.07f * w, top), Size(0.86f * w, high), CornerRadius(0.07f * w))
-            val middle = 0.55f + i * 0.155f + 0.08f
-            drawRoundRect(note.ink, Offset(0.13f * w, (middle - 0.035f) * w), Size(0.07f * w, 0.07f * w), CornerRadius(0.02f * w))
-            bar(note.ink, 0.24f, middle - 0.017f, if (i == 1) 0.14f else 0.2f, 0.034f)
-            bar(note.ink, if (i == 1) 0.63f else 0.68f, middle - 0.02f, if (i == 1) 0.24f else 0.19f, 0.04f)
-        }
+                // Each lies on the foot of the one before it, as they do on Home.
+                listOf(colors.momo, colors.bank, colors.mokash).forEachIndexed { i, note ->
+                    val top = 0.6f + i * 0.145f
+                    val high = if (i == 2) 0.17f else 0.22f
+                    drawRoundRect(note.paper, Offset(0.07f * w, top * w), Size(0.86f * w, high * w), CornerRadius(0.07f * w))
+                    val middle = top + 0.075f
+                    drawRoundRect(note.ink, Offset(0.13f * w, (middle - 0.035f) * w), Size(0.07f * w, 0.07f * w), CornerRadius(0.02f * w))
+                    bar(note.ink, 0.24f, middle - 0.017f, if (i == 1) 0.14f else 0.2f, 0.034f)
+                    bar(note.ink, if (i == 1) 0.63f else 0.68f, middle - 0.02f, if (i == 1) 0.24f else 0.19f, 0.04f)
+                }
 
-        val high = 0.13f * w
-        val at = Offset(0.17f * w, size.height - high - 0.05f * w)
-        drawRoundRect(colors.bar, at, Size(0.66f * w, high), CornerRadius(high / 2))
-        repeat(5) { tab ->
-            drawCircle(if (tab == 0) colors.barInk else colors.barMuted.copy(alpha = 0.6f), 0.021f * w, Offset((0.26f + tab * 0.12f) * w, at.y + high / 2))
-        }
-    }
+                val high = 0.13f * w
+                val at = Offset(0.17f * w, size.height - high - 0.05f * w)
+                drawRoundRect(colors.bar, at, Size(0.66f * w, high), CornerRadius(high / 2))
+                repeat(5) { tab ->
+                    drawCircle(if (tab == 0) colors.barInk else colors.barMuted.copy(alpha = 0.6f), 0.021f * w, Offset((0.26f + tab * 0.12f) * w, at.y + high / 2))
+                }
+            }
+        },
+    )
 }
 
 /** A line of text too small to read. Everything in parts of the picture's width. */

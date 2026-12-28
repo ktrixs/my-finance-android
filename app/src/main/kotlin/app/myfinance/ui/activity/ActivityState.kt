@@ -36,6 +36,9 @@ enum class FlowFilter(val label: String) {
     MOVES("Between accounts"),
 }
 
+/** What a day adds up to in RWF: what went out, or what came in or moved where only that is listed. */
+data class DaySum(val date: LocalDate, val minor: Long)
+
 data class ActivityUiState(
     val loading: Boolean = true,
     val walletFilters: List<WalletFilter> = listOf(WalletFilter.ALL),
@@ -47,10 +50,14 @@ data class ActivityUiState(
     /** Totals of what is listed, in RWF, shown while searching or filtering. */
     val outMinor: Long = 0,
     val inMinor: Long = 0,
+    /** Of what is listed, the last days until today. */
+    val lastDays: List<DaySum> = emptyList(),
     val binanceShown: Boolean = false,
 )
 
 object ActivityStateBuilder {
+    const val LAST_DAYS = 14
+
     fun build(
         ledger: Ledger,
         wallets: List<WalletEntity>,
@@ -76,8 +83,25 @@ object ActivityStateBuilder {
             count = rows.size,
             outMinor = rows.sumOf { it.spendingMinor() }.coerceAtLeast(0),
             inMinor = rows.sumOf { it.incomeMinor() }.coerceAtLeast(0),
+            lastDays = lastDays(rows, flow, today),
             binanceShown = Wallet.BINANCE in shownTypes,
         )
+    }
+
+    private fun lastDays(rows: List<LedgerRow>, flow: FlowFilter, today: LocalDate): List<DaySum> {
+        val first = today.minusDays(LAST_DAYS - 1L)
+        val byDay = rows.filter { it.categorized.txn.date >= first }.groupBy { it.categorized.txn.date }
+        return List(LAST_DAYS) { i ->
+            val day = first.plusDays(i.toLong())
+            DaySum(day, dayTotal(byDay[day].orEmpty(), flow).coerceAtLeast(0))
+        }
+    }
+
+    private fun dayTotal(rows: List<LedgerRow>, flow: FlowFilter): Long = when (flow) {
+        FlowFilter.IN -> rows.sumOf { it.incomeMinor() }
+        // Both accounts list what went from one to the other, unless only one of them sent an alert.
+        FlowFilter.MOVES -> rows.map { it.inRwf.txn }.filter { it.currency == LedgerRow.RWF }.groupBy { it.direction }.values.maxOfOrNull { side -> side.sumOf { it.amountMinor } } ?: 0
+        else -> rows.sumOf { it.spendingMinor() }
     }
 
     private fun fits(row: LedgerRow, flow: FlowFilter): Boolean {

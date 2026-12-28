@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import app.myfinance.ui.land.Ridge
 import app.myfinance.ui.motion.Motion
 import app.myfinance.ui.motion.Moving
 import app.myfinance.ui.motion.rememberPoints
@@ -212,6 +213,12 @@ internal class DrawnLine(val curve: Curve, bottom: Float) {
 @Stable
 internal class MovingLine(private val xs: Moving, private val ys: Moving) {
     fun on(plot: Plot) = Curve(FloatArray(xs.size) { plot.right * xs[it] }, FloatArray(ys.size) { plot.y(ys[it]) })
+
+    /** The same as the edge of a hill, straight from day to day and after the last one level until [end]. */
+    fun ridge(plot: Plot, end: Float): Ridge {
+        val last = xs.size - 1
+        return Ridge(FloatArray(xs.size + 1) { if (it > last) end else plot.right * xs[it] }, FloatArray(xs.size + 1) { plot.y(ys[minOf(it, last)]) })
+    }
 }
 
 /** [heights] and [positions] are parts of the plot's height and width, from 0 to 1. */

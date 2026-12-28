@@ -22,42 +22,42 @@ import androidx.compose.ui.util.lerp
 import kotlinx.coroutines.flow.first
 
 /**
- * [target], reached from nothing the first time this is on screen and from the last value after that. Read it
- * while drawing. Still in previews and screenshots.
+ * [target], reached from nothing the first time this is on screen and from the last value after that. It is simply
+ * there when [atOnce] says so. Read it while drawing. Still in previews and screenshots.
  */
 @Composable
-fun grownTo(target: Float): State<Float> {
+fun grownTo(target: Float, atOnce: () -> Boolean = { false }): State<Float> {
     if (LocalInspectionMode.current) return rememberUpdatedState(target)
     val onScreen = LocalOnScreen.current
     val seen = rememberSeen()
     val value = remember { Animatable(if (seen.yet) target else 0f) }
     LaunchedEffect(target) {
-        snapshotFlow { onScreen.value }.first { it }
+        if (!atOnce()) snapshotFlow { onScreen.value }.first { it }
         seen.yet = true
-        value.animateTo(target, Motion.draw())
+        if (atOnce()) value.snapTo(target) else value.animateTo(target, Motion.draw())
     }
     return value.asState()
 }
 
 /** The heights of columns: they rise one after another the first time, and move to new heights after that. */
 @Composable
-fun rememberColumns(heights: List<Float>, millis: Int = 1_000): Moving = rememberMoving(heights, line = false, millis)
+fun rememberColumns(heights: List<Float>, millis: Int = 1_000, atOnce: () -> Boolean = { false }): Moving = rememberMoving(heights, line = false, millis, atOnce)
 
 /** The points of a line, which move to where new figures put them. A line with more or fewer points stretches or shrinks. */
 @Composable
 fun rememberPoints(points: List<Float>, millis: Int = 700): Moving = rememberMoving(points, line = true, millis)
 
 @Composable
-private fun rememberMoving(values: List<Float>, line: Boolean, millis: Int): Moving {
+private fun rememberMoving(values: List<Float>, line: Boolean, millis: Int, atOnce: () -> Boolean = { false }): Moving {
     if (LocalInspectionMode.current) return remember(values) { Moving(values.toFloatArray(), line, there = true) }
     val onScreen = LocalOnScreen.current
     val seen = rememberSeen()
     val moving = remember { Moving(values.toFloatArray(), line, there = line || seen.yet) }
     val time = remember(moving, values) { moving.moveTo(values.toFloatArray()) }
     LaunchedEffect(time) {
-        snapshotFlow { onScreen.value }.first { it }
+        if (!atOnce()) snapshotFlow { onScreen.value }.first { it }
         seen.yet = true
-        time.animateTo(1f, tween(millis, easing = LinearEasing))
+        if (atOnce()) time.snapTo(1f) else time.animateTo(1f, tween(millis, easing = LinearEasing))
     }
     return moving
 }

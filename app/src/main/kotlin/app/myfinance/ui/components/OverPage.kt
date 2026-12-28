@@ -21,15 +21,23 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.myfinance.ui.motion.LocalOnScreen
 import app.myfinance.ui.theme.AppTheme
 
-/** For what comes over the page. In the dark that is a shade lighter than the page, and so is what is soft on it. */
+/**
+ * For what comes over the page. In the dark that is a shade lighter than the page, and so is what is soft on it. It is a
+ * window of its own, which would lie over the PIN page too: while the app is locked it isn't there.
+ */
 @Composable
-private fun OverPage(content: @Composable () -> Unit) = CompositionLocalProvider(LocalOnBox provides AppTheme.colors.dark, content)
+private fun OverPage(content: @Composable () -> Unit) {
+    val onScreen by LocalOnScreen.current
+    if (onScreen) CompositionLocalProvider(LocalOnBox provides AppTheme.colors.dark, content)
+}
 
 /** A sheet that comes up from the bottom, to choose or to fill in something for the page behind it. */
 @OptIn(ExperimentalMaterial3Api::class)

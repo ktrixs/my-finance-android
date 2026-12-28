@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -390,9 +391,55 @@ fun MonthBars(values: List<Pair<YearMonth, Long>>, currency: String, modifier: M
     )
 }
 
+/** How a figure went, as a line from its lowest value at the bottom to its highest at the top, and where a finger is on it. */
+@Stable
+internal class Trend(
+    /** Where each value is from left to right, from 0 to 1. Gaps have no place. */
+    private val across: List<Float>,
+    val line: MovingLine,
+    val reading: Reading,
+) {
+    val size: Int get() = across.size
+
+    /** How far from the left the value at [place] is, which may be between two. */
+    fun at(place: Float): Float {
+        val left = place.toInt().coerceIn(0, across.lastIndex)
+        return lerp(across[left], across[minOf(left + 1, across.lastIndex)], place - left)
+    }
+
+    /** Lets a finger read the line, whose end is [aside] from the right. */
+    fun Modifier.reads(aside: Dp): Modifier = reads(reading) { x ->
+        val right = size.width - aside.toPx()
+        across.indices.minByOrNull { abs(across[it] * right - x) }
+    }
+}
+
+/** [onRead] hears which of the [values] a finger is on, and null once it is lifted. Gaps (null) are skipped. */
+@Composable
+internal fun rememberTrend(values: List<Long?>, onRead: (Int?) -> Unit = {}): Trend {
+    val points = remember(values) { values.withIndex().mapNotNull { (i, v) -> v?.let { i to it } } }
+    val across = remember(values) { points.map { (i, _) -> i / max(1f, values.size - 1f) } }
+    val heights = remember(values) {
+        val low = points.minOfOrNull { it.second } ?: 0
+        val span = ((points.maxOfOrNull { it.second } ?: 0) - low).coerceAtLeast(1).toDouble()
+        points.map { (_, v) -> ((v - low) / span).toFloat() }
+    }
+    return rememberTrend(values, across, heights) { place -> onRead(place?.let { points.getOrNull(it)?.first }) }
+}
+
+/** The same for [heights] that are already parts of a scale, from 0 to 1. Reading them starts afresh when the [key] changes. */
+@Composable
+internal fun rememberTrend(key: Any?, across: List<Float>, heights: List<Float>, onRead: (Int?) -> Unit): Trend {
+    val line = rememberLine(across, heights)
+    val reading = rememberReading(key)
+    val hears by rememberUpdatedState(onRead)
+    LaunchedEffect(reading) { snapshotFlow { reading.place }.collect { hears(it) } }
+    return remember(across, line, reading) { Trend(across, line, reading) }
+}
+
 /**
  * A trend by itself, without axes, from one side to the other of where it stands. A finger drawn along it reads it:
- * [onRead] hears which of the [values] it is on, and null once it is lifted. Gaps (null) are skipped.
+ * [onRead] hears which of the [values] it is on, and null once it is lifted.
  */
 @Composable
 fun TrendLine(
@@ -404,41 +451,23 @@ fun TrendLine(
     description: String? = null,
     onRead: ((Int?) -> Unit)? = null,
 ) {
-    val points = remember(values) { values.withIndex().mapNotNull { (i, v) -> v?.let { i to it } } }
-    val across = remember(values) { points.map { (i, _) -> i / max(1f, values.size - 1f) } }
-    val heights = remember(values) {
-        val low = points.minOfOrNull { it.second } ?: 0
-        val span = ((points.maxOfOrNull { it.second } ?: 0) - low).coerceAtLeast(1).toDouble()
-        points.map { (_, v) -> ((v - low) / span).toFloat() }
-    }
-    val line = rememberLine(across, heights)
+    val trend = rememberTrend(values, onRead ?: {})
     val drawn by grownTo(1f)
-    val reading = rememberReading(values)
-    val hears by rememberUpdatedState(onRead)
-    LaunchedEffect(reading) { snapshotFlow { reading.place }.collect { place -> hears?.invoke(place?.let { points.getOrNull(it)?.first }) } }
     Spacer(
         modifier.fillMaxWidth().height(height)
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier)
-            .then(
-                if (onRead != null) {
-                    Modifier.reads(reading) { x -> across.indices.minByOrNull { abs(across[it] * size.width - x) } }
-                } else {
-                    Modifier
-                },
-            )
+            .then(if (onRead != null) with(trend) { Modifier.reads(aside = 20.dp) } else Modifier)
             .drawWithCache {
                 // The end keeps clear of the side, so that its dot is whole.
                 val plot = Plot(right = size.width - 20.dp.toPx(), top = 10.dp.toPx(), bottom = size.height - 14.dp.toPx())
-                val now = DrawnLine(line.on(plot), size.height)
+                val now = DrawnLine(trend.line.on(plot), size.height)
                 val stroke = lineStroke()
                 val tint = fadingTint(color, size.height)
                 onDrawBehind {
                     if (now.curve.size < 2) return@onDrawBehind
-                    val place = reading.place
                     with(now) { draw(drawn, color, ground, stroke, fades = tint) }
-                    if (place != null) {
-                        val left = reading.at.toInt().coerceIn(0, across.lastIndex)
-                        val x = plot.right * lerp(across[left], across[minOf(left + 1, across.lastIndex)], reading.at - left)
+                    if (trend.reading.place != null) {
+                        val x = plot.right * trend.at(trend.reading.at)
                         marker(x, 0f, size.height, color.copy(alpha = 0.4f))
                         dot(Offset(x, now.curve.at(x)), color, ground)
                     }

@@ -1,17 +1,22 @@
 package app.myfinance.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,17 +24,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.myfinance.insights.Hue
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.motion.Sinks
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.theme.AppColors
+import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.NoteColors
+import app.myfinance.ui.theme.OnNote
 
 /** The note of an account's own colour. */
 fun AppColors.note(account: Wallet): NoteColors = when (account) {
@@ -39,8 +46,8 @@ fun AppColors.note(account: Wallet): NoteColors = when (account) {
     Wallet.BINANCE -> binance
 }
 
-/** What says less on a note is in its ink too, a little thinner. */
-fun NoteColors.quietInk(): Color = ink.copy(alpha = 0.78f)
+/** A note of one of the colours, for a category and what is filed under it. */
+fun AppColors.note(hue: Hue): NoteColors = hue(hue).let { NoteColors(it.field, it.printed, it.ink) }
 
 /** How round a note's corners are. */
 val NOTE_CORNER = 26.dp
@@ -71,6 +78,39 @@ fun PrintedNote(
             .padding(contentPadding),
         content = content,
     )
+}
+
+/**
+ * What a page about one thing opens with, one payment or one category: a note of its colour with its [icon], what it is, its
+ * [figure] as large as there is room for, and what to know [about] that.
+ */
+@Composable
+fun PageLead(
+    icon: ImageVector,
+    hue: Hue,
+    title: String,
+    figure: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    about: @Composable ColumnScope.() -> Unit = {},
+) {
+    val note = AppTheme.colors.note(hue)
+    PrintedNote(note, Pattern.of(hue), modifier.padding(horizontal = ScreenPadding).padding(bottom = 10.dp)) {
+        OnNote(note) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp).clip(TileShape).background(note.ink), contentAlignment = Alignment.Center) {
+                        Icon(icon, contentDescription = null, tint = note.paper, modifier = Modifier.size(23.dp))
+                    }
+                    Spacer(Modifier.width(13.dp))
+                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                }
+                Spacer(Modifier.height(12.dp))
+                figure()
+                Spacer(Modifier.height(4.dp))
+                about()
+            }
+        }
+    }
 }
 
 /** A button on a [note]: in its ink, with words in the colour of its paper. */

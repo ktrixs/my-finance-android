@@ -14,14 +14,21 @@ import androidx.core.graphics.drawable.toDrawable
 import app.myfinance.data.settings.Appearance
 
 /**
- * Gives what Android draws around the app the app's colours: the clock and the buttons on its edges, and what shows
- * behind it for the moment in which the window changes its size.
+ * Gives the clock at the top of the screen and the buttons at the bottom the app's colours. Behind those buttons there
+ * is a bar, for what is scrolled under them. While the app [opens] there is none: the land goes down to the end.
  */
-fun ComponentActivity.paintAround(dark: Boolean, background: Color) {
-    enableEdgeToEdge(
-        statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT) { dark },
-        navigationBarStyle = SystemBarStyle.auto(LIGHT_BAR, DARK_BAR) { dark },
-    )
+fun ComponentActivity.paintBars(dark: Boolean, opens: Boolean) = enableEdgeToEdge(
+    statusBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT) { dark },
+    navigationBarStyle = when {
+        !opens -> SystemBarStyle.auto(LIGHT_BAR, DARK_BAR) { dark }
+        dark -> SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        else -> SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+    },
+)
+
+/** [paintBars], and the same for what shows behind the app for the moment in which the window changes its size. */
+fun ComponentActivity.paintAround(dark: Boolean, background: Color, opens: Boolean = false) {
+    paintBars(dark, opens)
     window.setBackgroundDrawable(background.toArgb().toDrawable())
 }
 

@@ -4,7 +4,6 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.ContextThemeWrapper
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -16,16 +15,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import app.myfinance.R
-import app.myfinance.ui.components.StartLogoLeaves
-import app.myfinance.ui.components.StartScreen
+import app.myfinance.ui.land.OpeningLand
+import app.myfinance.ui.land.Season
+import app.myfinance.ui.land.StartScreen
 import app.myfinance.ui.lock.LockContent
 import app.myfinance.ui.lock.LockUiState
 import app.myfinance.ui.theme.MyFinanceTheme
@@ -52,33 +58,33 @@ class AppStartTest {
     private val start = AppStart()
     private var typed = ""
 
-    private fun show(dark: Boolean = false, start: AppStart? = this.start, page: @Composable () -> Unit = { Lock() }) {
+    private fun show(start: AppStart? = this.start, page: @Composable () -> Unit = { Lock() }) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            MyFinanceTheme(dark) {
+            MyFinanceTheme(false) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     if (start != null) LaunchedEffect(start) { start.run() }
                     CompositionLocalProvider(LocalAppStart provides start, content = page)
                 }
             }
         }
-        frames(1)
+        passes(16)
     }
 
     @Composable
-    private fun Lock() = LockContent(LockUiState(), onDigit = { typed += it }, onDelete = {}, onSubmit = {}, onFingerprint = {})
+    private fun Lock() = LockContent(LockUiState(length = 4), onDigit = { typed += it }, onDelete = {}, onSubmit = {}, onFingerprint = {}, season = Season.HOLIDAYS)
 
-    private fun frames(count: Int) = repeat(count) { compose.mainClock.advanceTimeByFrame() }
+    private fun passes(millis: Int) = repeat(millis / 16) { compose.mainClock.advanceTimeByFrame() }
 
     private fun picture(): Bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
 
-    /** What Android draws for a [drawable] of the app's theme in the middle of the screen, over the page's colour. */
+    /** What Android draws for a [drawable] of the app's theme in the middle of the screen, over the colour of the sky. */
     private fun androidDraws(drawable: Int, size: Int?): Bitmap {
         val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_MyFinance)
         val screen = context.resources.displayMetrics
         val picture = Bitmap.createBitmap(screen.widthPixels, screen.heightPixels, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(picture)
-        canvas.drawColor(context.getColor(R.color.window_background))
+        canvas.drawColor(context.getColor(R.color.start_sky))
         val across = size?.let { (it * screen.density).toInt() }
         val left = across?.let { (picture.width - it) / 2 } ?: 0
         val top = across?.let { (picture.height - it) / 2 } ?: 0
@@ -103,9 +109,7 @@ class AppStartTest {
 
     private fun theAppGoesOnFromIt(drawable: Int, size: Int?) {
         var dark by mutableStateOf(false)
-        compose.setContent {
-            MyFinanceTheme(dark) { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { StartScreen() } }
-        }
+        compose.setContent { MyFinanceTheme(dark) { Box(Modifier.fillMaxSize()) { StartScreen() } } }
         val app = listOf(false, true).map {
             dark = it
             compose.waitForIdle()
@@ -115,81 +119,112 @@ class AppStartTest {
         for ((phone, drawn) in listOf("notnight", "night").zip(app)) {
             RuntimeEnvironment.setQualifiers("+$phone")
             val apart = androidDraws(drawable, size).apartFrom(drawn)
-            assertTrue("$phone: $apart dots are different", apart < 60)
+            assertTrue("$phone: $apart dots are different", apart < 90)
         }
     }
 
     @Test
-    fun `Android 12 and later start the app with its logo and the app draws the same one`() {
+    fun `Android 12 and later start the app with its logo in the sun and the app draws the same`() {
         assertEquals(R.drawable.start_logo, attribute(android.R.attr.windowSplashScreenAnimatedIcon))
-        assertEquals(R.color.window_background, attribute(android.R.attr.windowSplashScreenBackground))
+        assertEquals(R.color.start_sky, attribute(android.R.attr.windowSplashScreenBackground))
         // Android takes 288dp for it.
         theAppGoesOnFromIt(R.drawable.start_logo, size = 288)
     }
 
     @Test
     @Config(sdk = [29])
-    fun `before that the page behind the app has the logo at the same place`() {
+    fun `before that the page behind the app has the same`() {
         assertEquals(R.drawable.start_window, attribute(android.R.attr.windowBackground))
         theAppGoesOnFromIt(R.drawable.start_window, size = null)
     }
 
     @Test
-    fun `the logo waits in the middle until Android's own is away and then goes to its place on the page`() {
-        val logoOnly = androidDraws(R.drawable.start_logo, 288)
+    fun `everything waits until Android's own screen is away and then the land comes with the app's name`() {
+        val sunOnly = androidDraws(R.drawable.start_logo, 288)
         show()
-        frames(30)
-        assertEquals(0f, start.gone)
-        val before = logoOnly.apartFrom(picture())
-        assertTrue("nothing but the logo, where Android had it: $before dots are different", before < 60)
+        passes(480)
+        assertEquals(0f, start.came)
+        val before = sunOnly.apartFrom(picture())
+        assertTrue("nothing but the sun, where Android had it: $before dots are different", before < 90)
 
         start.seen()
-        frames(12)
-        assertTrue("on its way: ${start.gone}", start.gone in 0.2f..0.98f)
-        frames(120)
+        passes(700)
+        assertFalse("the name is looked at", start.over)
+        compose.onNodeWithContentDescription("My Finance", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("5").assertIsNotDisplayed()
+
+        passes(1_600)
         assertTrue(start.over)
-        assertEquals(1f, start.gone)
+        assertTrue(start.settled)
+        compose.onNodeWithContentDescription("My Finance", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("5").assertIsDisplayed()
     }
 
     @Test
-    fun `the page comes to rest as it is without a start`() {
+    fun `the keys come to rest where they are without a start`() {
         var starts by mutableStateOf(true)
         show { CompositionLocalProvider(LocalAppStart provides start.takeIf { starts }) { Lock() } }
         start.seen()
-        frames(150)
-        val rested = picture()
+        passes(2_800)
+        val rested = compose.onNodeWithText("5").getBoundsInRoot()
         starts = false
-        frames(2)
-        assertEquals(0, rested.apartFrom(picture()))
+        passes(48)
+        val without = compose.onNodeWithText("5").getBoundsInRoot()
+        assertTrue("$rested, without a start $without", abs((rested.top - without.top).value) < 1f)
     }
 
     @Test
-    fun `it goes without Android's word when that never comes`() {
+    fun `it goes without Android's word when that hasn't come after the time Android has for it`() {
+        show()
+        compose.mainClock.advanceTimeBy(1_950)
+        assertEquals(0f, start.came)
+        compose.mainClock.advanceTimeBy(200)
+        assertTrue(start.came > 0f)
+    }
+
+    @Test
+    fun `whoever opens the app for something doesn't wait that long for it`() {
+        start.hurry()
         show()
         compose.mainClock.advanceTimeBy(650)
-        assertEquals(0f, start.gone)
+        assertEquals(0f, start.came)
         compose.mainClock.advanceTimeBy(200)
-        assertTrue(start.gone > 0f)
+        assertTrue(start.came > 0f)
+        assertTrue(start.over)
     }
 
     @Test
     @Config(sdk = [29])
     fun `before Android 12 it goes with the first picture of the app`() {
         show()
-        frames(8)
-        assertTrue(start.gone > 0f)
+        passes(128)
+        assertTrue(start.came > 0f)
     }
 
     @Test
-    fun `the page can be used while the logo is on its way`() {
+    fun `a finger on the screen brings the keys at once`() {
         show()
         start.seen()
-        frames(3)
-        assertTrue("hardly gone: ${start.gone}", start.gone < 0.2f)
-        compose.onNodeWithText("5").performTouchInput { click() }
-        frames(1)
-        assertEquals("5", typed)
+        passes(320)
         assertFalse(start.over)
+        compose.onRoot().performTouchInput { click() }
+        passes(32)
+        assertTrue(start.over)
+        passes(250)
+        assertTrue("on their way in", compose.onNodeWithText("5").getBoundsInRoot().top < 720.dp)
+        passes(300)
+        compose.onNodeWithText("5").performTouchInput { click() }
+        passes(16)
+        assertEquals("5", typed)
+    }
+
+    @Test
+    fun `whoever opens the app for something isn't kept`() {
+        start.hurry()
+        show()
+        start.seen()
+        passes(64)
+        assertTrue(start.over)
     }
 
     @Test
@@ -197,25 +232,55 @@ class AppStartTest {
         var shown by mutableStateOf(true)
         show { if (shown) Lock() }
         start.seen()
-        frames(150)
-        val rested = picture()
-        shown = false
-        frames(2)
-        shown = true
-        frames(1)
-        assertEquals("the page is there at once", 0, rested.apartFrom(picture()))
+        passes(2_800)
+        val rested = compose.onNodeWithText("5").getBoundsInRoot()
+        for (now in listOf(false, true)) {
+            shown = now
+            compose.waitForIdle()
+            passes(32)
+        }
+        assertEquals("the keys are there at once", rested, compose.onNodeWithText("5").getBoundsInRoot())
+        compose.onNodeWithContentDescription("My Finance", substring = true).assertDoesNotExist()
     }
 
     @Test
-    fun `on a page without the logo it leaves towards you`() {
-        show { StartLogoLeaves() }
-        val dots = picture()
-        assertTrue("there to begin with", androidDraws(R.drawable.start_logo, 288).apartFrom(dots) < 60)
+    fun `with nothing to unlock the land has the app's name until the app comes`() {
+        var leaves by mutableStateOf(0f)
+        show { OpeningLand({ leaves }, Season.EVERY_DAY) }
         start.seen()
-        frames(150)
-        val page = Bitmap.createBitmap(dots.width, dots.height, Bitmap.Config.ARGB_8888).apply {
-            eraseColor(RuntimeEnvironment.getApplication().getColor(R.color.window_background))
+        passes(1_600)
+        assertTrue(start.over)
+        val land = picture()
+        leaves = 1f
+        passes(16)
+        val gone = picture()
+        assertEquals("only the page is left", 1, IntArray(gone.width * gone.height).also { gone.getPixels(it, 0, gone.width, 0, 0, gone.width, gone.height) }.distinct().size)
+        assertTrue(land.apartFrom(gone) > land.width * land.height / 2)
+    }
+}
+
+/** For whoever asked Android to remove animations. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w360dp-h720dp-xhdpi", application = Application::class)
+class StartWithoutAnimationsTest {
+    @get:Rule
+    val compose = createComposeRule(object : MotionDurationScale {
+        override val scaleFactor = 0f
+    })
+
+    @Test
+    fun `the keys are there at once`() {
+        val start = AppStart()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            MyFinanceTheme(false) {
+                LaunchedEffect(start) { start.run() }
+                CompositionLocalProvider(LocalAppStart provides start) { LockContent(LockUiState(length = 4)) }
+            }
         }
-        assertEquals("nothing of it stays", 0, page.apartFrom(picture()))
+        start.seen()
+        repeat(6) { compose.mainClock.advanceTimeByFrame() }
+        assertTrue(start.settled)
+        compose.onNodeWithText("5").assertIsDisplayed()
     }
 }

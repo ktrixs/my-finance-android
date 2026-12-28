@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
@@ -247,7 +248,13 @@ fun AnimatedContentScope.OpeningScreen(id: String, openings: Openings, content: 
                 if (moving && colors.dark) edge(origin, open)
             },
     ) {
-        Box(Modifier.fillMaxSize().graphicsLayer { if (openings.top == id) alpha = Opening.wordsAt(open) }) { content() }
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                if (openings.top != id) return@graphicsLayer
+                alpha = Opening.wordsAt(open)
+                asPicture(open != 1f)
+            },
+        ) { content() }
     }
 }
 
@@ -267,6 +274,12 @@ private fun GraphicsLayerScope.stepBack(covered: Float) {
     val scale = 1f - STEP_BACK * covered.coerceIn(0f, 1f)
     scaleX = scale
     scaleY = scale
+    asPicture(covered > 0f)
+}
+
+/** While a page [moves] it is a picture of itself that gets larger or smaller. Otherwise all its words are drawn anew in every size on the way. */
+private fun GraphicsLayerScope.asPicture(moves: Boolean) {
+    if (moves) compositingStrategy = CompositingStrategy.Offscreen
 }
 
 /** A thin light rim around an opening screen. In the dark, dimming what is behind it isn't enough to set it apart. */

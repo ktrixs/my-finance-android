@@ -14,14 +14,13 @@ import app.myfinance.ingest.binance.BinanceConnection
 import app.myfinance.ingest.imap.GmailConnection
 import app.myfinance.ingest.imap.GmailState
 import app.myfinance.lock.AppLock
-import app.myfinance.lock.PinHasher
+import app.myfinance.lock.AppPin
 import app.myfinance.parser.Wallet
 import app.myfinance.sms.SmsFeature
 import app.myfinance.ui.components.GmailStatus
 import app.myfinance.ui.components.SmsImportStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,14 +29,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** What is being typed on the Settings screen, before it is saved. */
 data class SettingsForm(
     val gmailEmail: String? = null,
     val gmail: GmailStatus = GmailStatus.Idle,
     val smsImport: SmsImportStatus = SmsImportStatus.Idle,
-    val pinMessage: String? = null,
 )
 
 @HiltViewModel
@@ -51,6 +48,7 @@ class SettingsViewModel @Inject constructor(
     transactions: TransactionDao,
     analytics: AnalyticsRepository,
     val sms: SmsFeature,
+    val appPin: AppPin,
 ) : ViewModel() {
     val settings: StateFlow<AppSettings?> =
         settingsRepository.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -154,31 +152,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.setAppearance(appearance) }
     }
 
+    fun setOpeningScene(on: Boolean) {
+        viewModelScope.launch { settingsRepository.setOpeningScene(on) }
+    }
+
     fun setBiometric(on: Boolean) {
         viewModelScope.launch { settingsRepository.setBiometricEnabled(on) }
     }
-
-    /** Changes the PIN after checking the current one. */
-    fun changePin(current: String, new: String, confirm: String, onDone: () -> Unit) {
-        viewModelScope.launch {
-            val stored = settingsRepository.current().pinHash
-            val message = when {
-                stored == null || !withContext(Dispatchers.Default) { PinHasher.verify(current, stored) } -> "The current PIN is wrong."
-                !PinHasher.isValid(new) -> "Use 4 to 8 digits."
-                new != confirm -> "The two new PINs are different."
-                else -> null
-            }
-            if (message != null) {
-                _form.update { it.copy(pinMessage = message) }
-                return@launch
-            }
-            settingsRepository.setPinHash(withContext(Dispatchers.Default) { PinHasher.hash(new) })
-            _form.update { it.copy(pinMessage = null) }
-            onDone()
-        }
-    }
-
-    fun clearPinMessage() = _form.update { it.copy(pinMessage = null) }
 
     fun lockNow() = appLock.lock()
 }

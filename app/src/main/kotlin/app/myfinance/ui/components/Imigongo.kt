@@ -11,8 +11,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import app.myfinance.insights.Hue
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.theme.NoteColors
 import kotlin.math.ceil
@@ -37,6 +37,9 @@ enum class Pattern {
             Wallet.MOKASH -> SPIRAL
             Wallet.BINANCE -> CHEVRONS
         }
+
+        /** And so has each colour. */
+        fun of(hue: Hue): Pattern = entries[hue.ordinal % entries.size]
     }
 }
 
@@ -52,18 +55,6 @@ fun Modifier.printed(note: NoteColors, pattern: Pattern, whole: Boolean = false)
         drawRect(note.paper)
         drawPath(bands, ink)
     }
-    onDrawBehind { drawLayer(print) }
-}
-
-/** Large diamonds on a page, that go out from its logo ([middle]) and fade into the page all around it. */
-fun Modifier.diamondsAround(middle: () -> Offset, color: Color): Modifier = drawWithCache {
-    val from = middle()
-    val reach = 330.dp.toPx()
-    val bands = diamonds(from, step = 22.dp.toPx(), rings = 16, flat = 1.35f)
-    val ink = Brush.radialGradient(0f to color, 0.35f to color, 1f to color.copy(alpha = 0f), center = from, radius = reach)
-    val print = obtainGraphicsLayer().apply { compositingStrategy = CompositingStrategy.Offscreen }
-    // The picture is only as high as they show, not as high as the page: it is the first thing the app draws.
-    print.record(size = IntSize(ceil(size.width).toInt(), ceil(minOf(from.y + reach, size.height)).toInt())) { drawPath(bands, ink) }
     onDrawBehind { drawLayer(print) }
 }
 

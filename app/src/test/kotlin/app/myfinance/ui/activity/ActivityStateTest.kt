@@ -4,8 +4,12 @@ import app.myfinance.insights.UsdtRates
 import app.myfinance.parser.Wallet
 import app.myfinance.screenshots.SampleData
 import app.myfinance.ui.components.TxItem
+import app.myfinance.ui.components.incomeMinor
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** What Activity lists and adds up when some of it was paid from Binance, on the made-up half year the screenshots use. */
@@ -77,5 +81,34 @@ class ActivityStateTest {
         val state = ActivityStateBuilder.build(ledger.copy(rows = rows), data.wallets, "", WalletFilter.BINANCE, FlowFilter.OUT, data.today)
         assertEquals(0L, state.outMinor)
         assertNull(state.item("Kamaliza Trading").rwfMinor)
+    }
+
+    @Test
+    fun `the last two weeks say for each day what the list does`() {
+        for (wallet in listOf(WalletFilter.ALL, WalletFilter.MOMO, WalletFilter.BINANCE)) {
+            val state = state(wallet)
+            assertEquals((13L downTo 0).map(data.today::minusDays), state.lastDays.map { it.date })
+            for (day in state.lastDays) assertEquals("$wallet on ${day.date}", state.days.firstOrNull { it.date == day.date }?.spentMinor ?: 0, day.minor)
+        }
+        assertTrue(state(WalletFilter.ALL).lastDays.any { it.minor > 0 })
+    }
+
+    @Test
+    fun `where only money in is listed, the last two weeks are of that`() {
+        val first = data.today.minusDays(13)
+        val came = ledger.rows.filter { it.categorized.txn.date in first..data.today }.sumOf { it.incomeMinor() }
+        assertTrue(came > 0)
+        assertEquals(came, state(WalletFilter.ALL, FlowFilter.IN).lastDays.sumOf { it.minor })
+    }
+
+    @Test
+    fun `money moved between two accounts that both list it counts once`() {
+        fun moves(today: LocalDate) = ActivityStateBuilder.build(ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.MOVES, today)
+        val both = moves(data.today).days.firstOrNull { day ->
+            val rwf = day.items.filter { it.currency == "RWF" }
+            rwf.size == 2 && rwf.sumOf { it.signedMinor } == 0L
+        }
+        assertNotNull("a day with nothing but one of them", both)
+        assertEquals(both!!.items.maxOf { it.signedMinor }, moves(today = both.date).lastDays.last().minor)
     }
 }

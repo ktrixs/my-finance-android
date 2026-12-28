@@ -1,10 +1,7 @@
 package app.myfinance.ui.settings
 
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,9 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -26,11 +23,14 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -42,26 +42,34 @@ import app.myfinance.data.settings.AppSettings
 import app.myfinance.data.settings.Appearance
 import app.myfinance.insights.Names
 import app.myfinance.parser.Wallet
-import app.myfinance.reminders.Reminders
 import app.myfinance.ui.components.AccountLinkRow
 import app.myfinance.ui.components.AppDialog
 import app.myfinance.ui.components.AppLogo
+import app.myfinance.ui.components.AppSheet
 import app.myfinance.ui.components.AppTextField
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingColumn
 import app.myfinance.ui.components.LINE_WORDS
 import app.myfinance.ui.components.LinkRow
+import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.PagePart
-import app.myfinance.ui.components.PinField
+import app.myfinance.ui.components.PinPad
+import app.myfinance.ui.components.SheetTitle
 import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.SwitchRow
 import app.myfinance.ui.components.ThousandsSeparators
+import app.myfinance.ui.components.keysWithin
 import app.myfinance.ui.components.rememberMomoAccess
 import app.myfinance.ui.icons.AppIcons
+import app.myfinance.ui.lock.PinAsk
+import app.myfinance.ui.lock.PinAsked
+import app.myfinance.ui.lock.PinChoice
 import app.myfinance.ui.system.SystemSettings
+import app.myfinance.ui.system.rememberNotifyAccess
 import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.unbroken
+import kotlinx.coroutines.launch
 
 /** Where the lines of Settings lead. */
 data class SettingsActions(
@@ -77,6 +85,7 @@ data class SettingsActions(
 /** What can be changed on the page itself. */
 data class SettingsChanges(
     val onAppearance: (Appearance) -> Unit = {},
+    val onOpeningScene: (Boolean) -> Unit = {},
     val onName: (String) -> Unit = {},
     val onFareGuess: (Boolean) -> Unit = {},
     val onFareRange: (Long, Long) -> Unit = { _, _ -> },
@@ -98,10 +107,12 @@ data class SettingsFacts(
     val canNotify: Boolean = true,
     /** Whether this phone knows a fingerprint. */
     val fingerprint: Boolean = false,
+    /** Whether it was just now that the PIN was changed. */
+    val pinChanged: Boolean = false,
 )
 
 @Composable
-fun SettingsScreen(actions: SettingsActions, viewModel: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(actions: SettingsActions, viewModel: SettingsViewModel = hiltViewModel(), data: @Composable () -> Unit = { YourDataSection() }) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val wallets by viewModel.wallets.collectAsStateWithLifecycle()
     val reviewCount by viewModel.reviewCount.collectAsStateWithLifecycle()
@@ -110,17 +121,15 @@ fun SettingsScreen(actions: SettingsActions, viewModel: SettingsViewModel = hilt
     val form by viewModel.form.collectAsStateWithLifecycle()
     val momo = rememberMomoAccess(viewModel.sms)
     val context = LocalContext.current
-    // Which switch asked Android for permission to notify: it turns on only if you allow it.
+    // Which switch wants Android to let the app notify: it turns on only if you allow it.
     var askingFor by rememberSaveable { mutableStateOf<Notify?>(null) }
-    var canNotify by remember { mutableStateOf(Reminders.canNotify(context)) }
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        canNotify = granted
-        askingFor?.let { viewModel.setNotify(it, granted) }
+    val notify = rememberNotifyAccess { allowed ->
+        askingFor?.let { viewModel.setNotify(it, allowed) }
         askingFor = null
     }
-    // Only Android 13 and later ask; before that the app may always notify.
-    val askToNotify = { if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
     var changingPin by remember { mutableStateOf(false) }
+    var pinChanged by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val current = settings ?: return
 
     SettingsContent(
@@ -131,39 +140,47 @@ fun SettingsScreen(actions: SettingsActions, viewModel: SettingsViewModel = hilt
             },
             rules = ruleCount,
             toReview = reviewCount,
-            canNotify = canNotify,
+            canNotify = notify.can,
             fingerprint = SystemSettings.biometricAvailable(context),
+            pinChanged = pinChanged,
         ),
         actions,
         SettingsChanges(
             onAppearance = viewModel::setAppearance,
+            onOpeningScene = viewModel::setOpeningScene,
             onName = viewModel::saveName,
             onFareGuess = viewModel::setFareGuess,
             onFareRange = viewModel::setFareRange,
             onNotify = { kind, on ->
-                if (on && !Reminders.canNotify(context)) {
+                if (on && !notify.can) {
                     askingFor = kind
-                    askToNotify()
+                    notify.ask()
                 } else {
                     viewModel.setNotify(kind, on)
                 }
             },
-            onAllowNotifications = { askToNotify() },
+            onAllowNotifications = { notify.ask() },
             onHideAmounts = viewModel::setHideAmounts,
             onFingerprint = viewModel::setBiometric,
             onChangePin = { changingPin = true },
             onLockNow = viewModel::lockNow,
         ),
-    ) { YourDataSection() }
+        data,
+    )
 
     if (changingPin) {
-        ChangePinDialog(
-            message = form.pinMessage,
-            onDismiss = {
-                changingPin = false
-                viewModel.clearPinMessage()
+        ChangePinSheet(
+            current.pinLength,
+            isPin = viewModel.appPin::isRight,
+            onChosen = {
+                pinChanged = false
+                scope.launch {
+                    viewModel.appPin.change(it)
+                    changingPin = false
+                    pinChanged = true
+                }
             },
-            onSave = { old, new, confirm -> viewModel.changePin(old, new, confirm) { changingPin = false } },
+            onDismiss = { changingPin = false },
         )
     }
 }
@@ -189,6 +206,14 @@ fun SettingsContent(
     ) { padding ->
         ArrivingColumn(Modifier.fillMaxSize().padding(padding).verticalScroll(scroll), gap = 0.dp) {
             AppearancePart(settings.appearance, changes.onAppearance)
+            Spacer(Modifier.height(8.dp))
+            SwitchRow(
+                "Opening scene",
+                "The land and the app's name when the app starts. A tap skips it.",
+                settings.openingScene,
+                changes.onOpeningScene,
+                icon = AppIcons.SunHorizon,
+            )
 
             PagePart("Accounts") {
                 facts.accounts.forEach { (type, status) ->
@@ -265,7 +290,7 @@ fun SettingsContent(
                 if (facts.fingerprint) {
                     SwitchRow("Unlock with fingerprint", null, settings.biometricEnabled, changes.onFingerprint, icon = AppIcons.Fingerprint)
                 }
-                LinkRow("Change PIN", null, AppIcons.Lock, changes.onChangePin)
+                LinkRow("Change PIN", if (facts.pinChanged) "Changed. The app asks for the new one from now on." else null, AppIcons.Lock, changes.onChangePin)
                 SmallButton("Lock now", changes.onLockNow, UnderWords)
             }
 
@@ -366,26 +391,61 @@ private fun NameDialog(name: String, learned: Set<String>, onDismiss: () -> Unit
     )
 }
 
+/** A new PIN, for whoever knows the one there is. After the last digit of the new one the sheet stays until that opens the app. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChangePinDialog(message: String?, onDismiss: () -> Unit, onSave: (String, String, String) -> Unit) {
-    val old = rememberTextFieldState()
-    val new = rememberTextFieldState()
-    val confirm = rememberTextFieldState()
-    AppDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Change PIN") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PinField(old, "Current PIN")
-                PinField(new, "New PIN")
-                PinField(confirm, "New PIN again", error = message)
+private fun ChangePinSheet(length: Int?, isPin: suspend (String) -> Boolean, onChosen: (String) -> Unit, onDismiss: () -> Unit) {
+    val pin = remember { PinChoice(PinAsk.NOW, length) }
+    var checking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val whole = {
+        when (pin.asks) {
+            PinAsk.NOW -> {
+                checking = true
+                scope.launch {
+                    if (isPin(pin.typed)) pin.wasRight() else pin.refuse("Wrong PIN")
+                    checking = false
+                }
+                Unit
             }
-        },
-        confirmButton = {
-            SmallButton("Save", onClick = { onSave(old.text.toString(), new.text.toString(), confirm.text.toString()) }, strong = true)
-        },
-        dismissButton = { SmallButton("Cancel", onDismiss) },
-    )
+            PinAsk.NEW -> pin.choose()
+            PinAsk.AGAIN -> if (pin.isSame()) {
+                checking = true
+                onChosen(pin.typed)
+            }
+        }
+    }
+    AppSheet(onDismiss) { ChangePinContent(pin, checking, whole) }
+}
+
+@Composable
+internal fun ChangePinContent(pin: PinChoice, checking: Boolean = false, onWhole: () -> Unit = {}) = BoxWithConstraints {
+    val height = keysWithin(maxHeight - 276.dp).coerceIn(42.dp, 60.dp)
+    val known = pin.length != null
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        PinAsked(pin, checking) { asks ->
+            when (asks) {
+                PinAsk.NOW -> SheetTitle("Your PIN now", subtitle = "Then you choose a new one.")
+                PinAsk.NEW -> SheetTitle("A new PIN", subtitle = "Choose 4 to 8 digits.")
+                PinAsk.AGAIN -> SheetTitle("The new PIN again", subtitle = "So that a slip of the finger doesn't lock you out.")
+            }
+        }
+        PinPad(
+            onDigit = { if (pin.type(it)) onWhole() },
+            onDelete = pin::delete,
+            modifier = Modifier.widthIn(max = 360.dp).padding(horizontal = 24.dp),
+            enabled = !checking,
+            keyHeight = height,
+        )
+        Spacer(Modifier.height(12.dp))
+        // Where it isn't known which digit is the last, a tap says so. The room for it is always there.
+        MainButton(
+            "Next",
+            onWhole,
+            Modifier.padding(horizontal = PageEdge).then(if (known) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier),
+            enabled = !known && pin.isWhole && !checking,
+        )
+    }
 }
 
 /** The smallest and largest payment the fare guess covers, in RWF. */

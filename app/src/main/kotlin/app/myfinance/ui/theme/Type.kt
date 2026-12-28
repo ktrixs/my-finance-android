@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.sp
 import app.myfinance.R
 
 // Google Sans Flex (SIL Open Font License, see assets/licenses) can be drawn at any weight and width. These are the
-// eight cuts of it the app uses, with the letters it needs: how they were made is in the README, "The typeface".
+// nine cuts of it the app uses, with the letters it needs: how they were made is in the README, "The typeface".
 
 /** What is read: names, sentences, buttons. */
 val Sans = FontFamily(
@@ -32,6 +32,9 @@ private val SansFigures = FontFamily(
 
 /** Amounts in a list. */
 private val SansAmounts = FontFamily(Font(R.font.sans_amounts, FontWeight.SemiBold))
+
+/** The app's name, as large as it is written when the app opens. It has no other letters. */
+val SansName = FontFamily(Font(R.font.sans_name, FontWeight.Black))
 
 /** Digits of equal width, for amounts that line up in lists and on chart axes, and that turn in place. */
 private const val EVEN_DIGITS = "tnum"

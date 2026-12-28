@@ -76,7 +76,6 @@ import app.myfinance.ui.components.WordsAndEnd
 import app.myfinance.ui.components.linesOf
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.nameLines
-import app.myfinance.ui.components.quietInk
 import app.myfinance.ui.components.rememberFitting
 import app.myfinance.ui.components.roomBeside
 import app.myfinance.ui.components.toItem

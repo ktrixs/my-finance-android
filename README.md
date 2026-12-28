@@ -69,23 +69,36 @@ for it.
 
 ## How it looks and moves
 
-Money is drawn as printed notes. Light is the day print and dark is the same notes at night. Each was chosen for itself
-(`ui/theme/Theme.kt`): neither is the other one turned around.
+The app is a land of straight lines, and money in it is drawn as printed notes. The land has the colours of the app's logo: a
+blue sky with wide rays, a yellow sun with 24 points, pink hills far away, yellow ones closer by, and the closest hill is the
+page itself. Light is the day and dark is the night over the same land. Each was chosen for itself (`ui/theme/Theme.kt`):
+neither is the other one turned around.
 
-A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/motion`):
+A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/land`, `ui/motion`):
 
 - **The page is plain, and one thing leads it.** It is white, or near-black in the dark, without boxes around its parts.
   One figure or one note is much larger than all the rest (`PageLead`, `RollingAmount`). What only has to be read stands
   straight on the page, its rows from one side to the other (`PagePart`). A soft box is for what is pressed or filled in
   (`AppCard`).
+- **A tab begins with its land, and the hills are your figures** (`LandPart`, `Scenery`). On Home the page itself rises and
+  falls with the balance of the last 30 days, Activity has a peak for each of the last 14 days, in Insights this month's
+  spending is the yellow hill in front of last month's pink one, and in Budgets what is left goes downhill to the end of the
+  month. The sun always stands over today. A finger along the hills takes it to another day, and the figure above goes with
+  it (`SunLine`). Pages that open over the tabs have no land: they are about one thing, which is on a note at the top.
 - **Every colour has one job.** Words are ink, and so is what can be pressed and what is chosen. Green is money that came
   in, red is trouble. An account has the colour of its note, a category that of its tile. Everything reads at 4.5:1 or more
-  on what it is printed on, and no colour says something alone: there is a sign, an icon or a word with it.
-- **A note stands for money** (`PrintedNote`): the accounts on Home, a payment that went through, an electricity token. Its
-  print is after [imigongo](https://en.wikipedia.org/wiki/Imigongo), Rwanda's art of zigzags, diamonds and spirals in
-  raised bands, a different one for each account (`Pattern`). The app's own icon is an M of the same bands.
+  on what it is printed on (`ContrastTest`), and no colour says something alone: there is a sign, an icon or a word with it.
+- **A note stands for money** (`PrintedNote`): the accounts on Home, a payment that went through, an electricity token, and
+  what the page of a payment, a category or your loans begins with, in the colour of its category (`PageLead`). Its print is
+  after [imigongo](https://en.wikipedia.org/wiki/Imigongo), Rwanda's art of zigzags, diamonds and spirals in raised bands, a
+  different one for each account (`Pattern`). The app's own icon is an M of the same bands. What stands on a note or on the
+  sky takes the colours that read there (`OnNote`, `OnSky`).
 - **What you tap becomes the next page.** A page grows out of the note, row or button that was touched, and folds back into
   it (`Opening`). `Modifier.opensNext` marks the part it grows out of.
+- **One land turns into the next.** From one tab to another, and from the PIN to the tab behind it, the sun goes over to where
+  the next one has it and the closest hill becomes the next figures, with the page coming through it (`TabMoves`, `LandAhead`,
+  `Turning`). For that a land can say how it stands once nothing moves any more (`Scenery.standing`). A tab that is scrolled
+  away from its beginning has none to turn, and then the next tab comes in over it from its own side.
 - **Things change where you can see it.** While a page lies over Home, Home keeps what it showed (`collectWhenSeen`). So a
   payment comes off the balance and lands in the list once you are back.
 - **One large button says what comes next** (`MainButton`): grey while something is missing, in words that name it. Beside
@@ -98,10 +111,24 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/mo
   (`ColourChange`) and isn't put together again for it, so nothing may keep a colour it was first drawn in: `ScreenshotTest`
   changes every page over and compares. Android 12 and later are told too (`tellAndroid`), so that the screen Android shows
   while the app starts has the same colours. The widget goes by the phone, like the rest of the home screen.
-- **The app starts with its logo** (`AppStart`). Android shows it in the middle of the screen from the tap on
-  (`start_logo.xml` since Android 12, `start_window.xml` before that). The app's first picture has it at the same place, and
-  from there it goes to where the first page has it: over the PIN, or into the wallet of the setup. The page comes in around
-  it and can be used at once. `AppStartTest` compares both with `AppLogo` dot by dot, so change the three together.
+- **The app opens on its land** (`AppStart`, `LandScape`). Android shows the sun with the logo in it from the tap on
+  (`start_logo.xml` since Android 12, `start_window.xml` before that). The app's first picture has both at the same place, and
+  from there the hills come up with the app's name while the figures are read. Then the closest hill rises and brings the PIN's
+  keys, or the first page of the setup. It takes a second and a quarter. A tap ends it, a reminder, the widget and a shortcut
+  leave it out, and so does a switch in Settings. `AppStartTest` compares the three pictures dot by dot, so change them together.
+  Nothing moves before Android has handed its screen over: it gives an app two seconds for that, and helps itself after them.
+- **The land is dressed for the time of year** (`Season`): clouds and a paper plane, or stars at night; from 10 to 30 December
+  strings of pennants or lights, and a bauble, a coin and a lidded basket that swing with the phone and with a finger
+  (`Hanging`, `Tilt`); fireworks from 31 December to 3 January. None of it comes down over what a page says, and no hill
+  comes up behind it, however low the phone is (`LockScreenTest`).
+- **Drawn for slow phones too.** What moves is made of small shapes with few corners, each made once for the size of the screen
+  (`Shapes.kt`), and only values that are read while drawing change from one picture to the next. Hills have more corners than
+  Android leaves to the graphics chip, and it paints them on the processor. It keeps what it painted while they are only moved
+  by whole dots, so that is how they go (`Hills`, `HillsTest`). A tab's land is a layer of its own, which is just moved along
+  as the page is scrolled (`LandPart`).
+- **Nothing lies over the lock.** The setup, the PIN page and what the app opens with cover the app (`Lockable`), and sheets
+  and dialogs, which are windows of their own, are only there while it is open (`OverPage.kt`). A PIN is typed on the same
+  keys wherever it is asked for (`PinPad`), and the last digit is all it takes where the app knows how many there are.
 - **Nothing important is cut.** With large text or on a narrow phone a figure goes under its name (`WordsAndEnd`), names get
   a second line (`RowName`), a line that has to stay one gets smaller (`Shrinking`), and so do words side by side, all by
   the same amount (`rememberFitting`). In a sentence no line ends between an amount and its currency (`moneyText`).
@@ -111,10 +138,11 @@ All of it stands still where Android's animations are off, and a screen reader h
 ### The typeface
 
 Words and figures are set in [Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex) (SIL Open Font License).
-It is one font that can be drawn at any weight, width and size. The app holds eight still cuts of it (`res/font/sans_*.ttf`,
-`ui/theme/Type.kt`) with only the letters it writes: four for reading, a heavier one for titles, and three narrow ones for
-figures, so that seven digits stay large on a phone. Its digits have equal widths, which lines amounts up in a list and
-keeps them in place while they turn. `tools/cut_typeface.py` makes the cuts again and says how to get the font.
+It is one font that can be drawn at any weight, width and size. The app holds nine still cuts of it (`res/font/sans_*.ttf`,
+`ui/theme/Type.kt`) with only the letters it writes: four for reading, a heavier one for titles, three narrow ones for
+figures, so that seven digits stay large on a phone, and the heaviest and widest of all for the app's name as it opens. Its
+digits have equal widths, which lines amounts up in a list and keeps them in place while they turn. `tools/cut_typeface.py`
+makes the cuts again and says how to get the font.
 
 The icons are from [Phosphor](https://phosphoricons.com) (MIT licence), as paths in `ui/icons/AppIcons.kt`: filled where one
 stands for a thing, in thick lines where it is something to press. Both licences are in `src/main/assets/licenses`.
@@ -239,9 +267,11 @@ no harm, so it only needs recording again after bigger changes:
 
 - Database key: 32 random bytes, encrypted by an AES key in the Android Keystore, kept in no-backup storage.
 - The Gmail app password and the Binance key are stored the same way.
-- PIN: PBKDF2-HMAC-SHA256, 120,000 iterations, random salt. That is slow on purpose, so it starts with the fourth digit
-  and is mostly over by the time you tap Unlock. Nothing is told, or counted as a try, before that. The app locks after a
-  minute in the background.
+- PIN: PBKDF2-HMAC-SHA256, 120,000 iterations, random salt. That is slow on purpose. The app keeps how many digits the PIN
+  has, so the last one opens it. With a PIN from before it did, the check starts with the fourth digit and is mostly over
+  by the time you tap Unlock. Nothing is told, or counted as a try, before that. A new PIN is kept by the app and not by the
+  page it is chosen on (`AppPin`), and nothing says that it is changed before it is. The app locks after a minute in the
+  background.
 - Backups and device-to-device transfer are off (`allowBackup=false`, `data_extraction_rules.xml`).
 - The app never asks for the MoMo PIN. It uses no accessibility service and doesn't read MTN's window.
 - A payment only starts with a tap on Pay. What other apps can send (the shortcuts' intents) opens the empty screen.

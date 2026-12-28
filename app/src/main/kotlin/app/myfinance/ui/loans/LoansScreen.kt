@@ -63,6 +63,7 @@ import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.EmptyState
 import app.myfinance.ui.components.Initials
 import app.myfinance.ui.components.PageEdge
+import app.myfinance.ui.components.PageLead
 import app.myfinance.ui.components.PagePart
 import app.myfinance.ui.components.PartTitle
 import app.myfinance.ui.components.RollingAmount
@@ -70,6 +71,7 @@ import app.myfinance.ui.components.RowName
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.WordsAndEnd
+import app.myfinance.ui.components.categoryIcon
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
@@ -330,24 +332,24 @@ fun LoansContent(
 /** What is still to come back to you, or to go back, with the larger thing to know in large. */
 @Composable
 private fun OwedPart(state: LoansUiState) {
-    val muted = AppTheme.colors.muted
     val onlyYouOwe = state.owedToYouMinor == 0L && state.youOweMinor > 0
-    Column(Modifier.fillMaxWidth().arrives().padding(horizontal = PageEdge)) {
-        Text(if (onlyYouOwe) "You owe" else "Owed to you", style = MaterialTheme.typography.titleMedium)
-        RollingAmount(if (onlyYouOwe) state.youOweMinor else state.owedToYouMinor, state.currency, style = MaterialTheme.typography.displayLarge)
-        Spacer(Modifier.height(4.dp))
-        if (!onlyYouOwe) {
-            Text(
-                if (state.youOweMinor > 0) "You owe ${moneyText(state.youOweMinor, state.currency)}" else "You owe nothing",
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Spacer(Modifier.height(8.dp))
+    Column {
+        PageLead(
+            categoryIcon(Categories.LOANS),
+            Categories.LOANS.hue,
+            title = if (onlyYouOwe) "You owe" else "Owed to you",
+            figure = { RollingAmount(if (onlyYouOwe) state.youOweMinor else state.owedToYouMinor, state.currency, style = MaterialTheme.typography.displayLarge) },
+        ) {
+            if (!onlyYouOwe) {
+                Text(if (state.youOweMinor > 0) "You owe ${moneyText(state.youOweMinor, state.currency)}" else "You owe nothing", style = MaterialTheme.typography.bodyLarge)
+            }
         }
         Text(
             "Loans count as neither spending nor income. When an alert says that someone paid you back, the app matches it " +
                 "to what they owe.",
+            Modifier.padding(horizontal = PageEdge),
             style = MaterialTheme.typography.bodyMedium,
-            color = muted,
+            color = AppTheme.colors.muted,
         )
     }
 }

@@ -53,8 +53,6 @@ import app.myfinance.ui.components.AppTextField
 import app.myfinance.ui.components.AppTopBar
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.CategoryAvatar
-import app.myfinance.ui.components.HueAvatar
-import app.myfinance.ui.components.LeadMark
 import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.PageLead
@@ -371,12 +369,13 @@ private fun TypedBuy(state: BuyUiState, onUsdt: (String) -> Unit, onAlways: (Boo
 /** The USDT Binance told the app about, and the button that saves the payment you pick for it. */
 @Composable
 private fun SyncedBuy(state: BuyUiState, target: LinkTarget, onAlways: (Boolean) -> Unit, onSave: () -> Unit) {
-    val muted = AppTheme.colors.muted
     PageLead(
-        mark = { HueAvatar(AppIcons.DollarCircle, Hue.AQUA, size = LeadMark) },
+        AppIcons.DollarCircle,
+        Hue.AQUA,
         title = if (target.p2p) "Bought on P2P" else "Came to Binance",
         figure = { AmountText(target.usdtMinor, BinanceBook.CURRENCY, style = MaterialTheme.typography.displayLarge, currencyScale = 0.38f) },
     ) {
+        val muted = AppTheme.colors.muted
         Text(moneyWords(target.subtitle), style = MaterialTheme.typography.bodyLarge, color = muted)
         target.details?.let { Text(moneyWords(it), style = MaterialTheme.typography.bodyLarge, color = muted) }
     }

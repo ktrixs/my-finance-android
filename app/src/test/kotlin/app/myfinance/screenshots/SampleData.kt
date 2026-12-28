@@ -27,6 +27,8 @@ import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.SavedPayee
+import app.myfinance.ui.home.BankLink
+import app.myfinance.ui.home.HomeStateBuilder
 import app.myfinance.ui.home.PlanSettings
 import app.myfinance.ui.pay.PayData
 import java.math.BigDecimal
@@ -661,5 +663,13 @@ object SampleData {
                 overdraftAt = latestOverdraft?.occurredAt,
             )
         }
+    }
+
+    /** Someone who has just set the app up with nothing but MoMo, before its first message comes in. */
+    object Newcomer {
+        val wallets = SampleData.wallets.filter { it.type == Wallet.MOMO || it.type == Wallet.MOMO_ADVANCE }
+        val ledger = AnalyticsRepository.build(emptyList(), wallets, emptyList(), today = today)
+        val summaries = wallets.map { WalletSummary(it, balanceMinor = null, balanceAt = null, null, null, null) }
+        val home get() = HomeStateBuilder.build(summaries, ledger, emptyList(), 0, today, zone = offset, bank = BankLink.NONE)
     }
 }
