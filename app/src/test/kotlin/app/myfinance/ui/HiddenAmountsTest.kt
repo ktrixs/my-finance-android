@@ -50,6 +50,7 @@ import app.myfinance.ui.home.HomeActions
 import app.myfinance.ui.home.HomeContent
 import app.myfinance.ui.home.HomeStateBuilder
 import app.myfinance.ui.home.PlanSettings
+import app.myfinance.ui.home.TodayContent
 import app.myfinance.ui.independence.IndependenceContent
 import app.myfinance.ui.independence.IndependenceStateBuilder
 import app.myfinance.ui.insights.InsightsContent
@@ -148,6 +149,9 @@ class HiddenAmountsTest {
     fun home() = check { HomeContent(homeState, momoAlertsOff = false, actions = HomeActions()) }
 
     @Test
+    fun today() = check { TodayContent(homeState) }
+
+    @Test
     fun account() = check { AccountContent(homeState, Wallet.MOMO) }
 
     @Test
@@ -161,7 +165,10 @@ class HiddenAmountsTest {
     }
 
     @Test
-    fun budgets() = check { BudgetsContent(BudgetsStateBuilder.build(data.ledger, data.budgets, true, data.today).copy(salaryMinor = 865_000, savePercent = 20)) }
+    fun budgets() = check {
+        val plan = PlanSettings(salaryMinor = 865_000, savePercent = 20)
+        BudgetsContent(BudgetsStateBuilder.build(data.ledger, data.budgets, true, data.today, plan, data.summaries, data.binanceState))
+    }
 
     @Test
     fun category() = check { CategoryContent(CategoryStateBuilder.build(data.ledger, data.budgets, Categories.GROCERIES.key, december, "RWF", data.today)) }

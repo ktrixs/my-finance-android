@@ -79,6 +79,22 @@ object Analytics {
     /** What [c] adds to spending, its fee included; below 0 when money came back. */
     fun spent(c: Categorized): Long = effect(c).let { it.spent + it.fee }
 
+    /**
+     * What [c] adds to what a list says went out: the amount for spending (less for a refund) and any fee. What betting
+     * gave back counts as money in there, so that the sums over a list agree with its rows; only a month's figures take
+     * it off what was put in.
+     */
+    fun wentOut(c: Categorized): Long {
+        val t = c.txn
+        val base = when {
+            c.category.type != CategoryType.SPENDING -> 0L
+            t.direction == Direction.DEBIT -> t.amountMinor
+            c.category == Categories.BETTING -> 0L
+            else -> -t.amountMinor
+        }
+        return base + t.feeMinor
+    }
+
     /** What [c] adds to income. */
     fun earned(c: Categorized): Long = effect(c).income
 

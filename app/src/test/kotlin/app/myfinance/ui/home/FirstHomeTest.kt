@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.WalletSummary
+import app.myfinance.insights.LeftToday
+import app.myfinance.insights.PlannedPayments
 import app.myfinance.insights.SafeToSpend
 import app.myfinance.insights.SetAside
 import app.myfinance.parser.Wallet
@@ -86,14 +88,15 @@ class FirstHomeTest {
         assertEquals(listOf("MoMo"), state(Wallet.MOMO, Wallet.MOMO_ADVANCE).spendsFrom)
         assertEquals(listOf("I&M"), state(Wallet.IM_BANK).spendsFrom)
         assertEquals(listOf("MoMo", "I&M"), state(Wallet.IM_BANK, Wallet.MOMO, Wallet.BINANCE).spendsFrom)
-        assertEquals("Needs a MoMo balance", WidgetContent.from(state(Wallet.MOMO), hideAmounts = false, data.today.atTime(9, 0)).safeNote)
+        assertEquals("Needs a MoMo balance", WidgetContent.from(state(Wallet.MOMO), hideAmounts = false, data.today.atTime(9, 0)).todaySays)
 
         val short = SafeToSpend(
             availableMinor = 20_000, payday = data.today.plusDays(9), paydayFromSalary = false, daysLeft = 9,
             payments = emptyList(), bills = listOf(SetAside("Rent", 50_000, data.today.plusDays(3))), savingMinor = 0,
         )
-        home(state(Wallet.MOMO).copy(safe = short))
-        compose.onNodeWithText("What must come out before payday is more than MoMo holds", substring = true).assertExists()
+        val left = LeftToday.of(emptyList(), PlannedPayments.match(emptyList(), emptyList()), emptyList(), short, budget = null, data.today, "RWF")
+        compose.setContent { MyFinanceTheme { TodayContent(state(Wallet.MOMO).copy(left = left)) } }
+        compose.onNodeWithText("What must come out before then is more than MoMo holds.").assertIsDisplayed()
     }
 
     @Test

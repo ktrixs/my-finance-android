@@ -1,6 +1,8 @@
 package app.myfinance.ui.budgets
 
+import app.myfinance.data.BinanceState
 import app.myfinance.data.Ledger
+import app.myfinance.data.WalletSummary
 import app.myfinance.insights.Analytics
 import app.myfinance.insights.Budget
 import app.myfinance.insights.BudgetMath
@@ -8,10 +10,13 @@ import app.myfinance.insights.BudgetStatus
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Category
 import app.myfinance.insights.CategoryType
+import app.myfinance.insights.LeftToday
 import app.myfinance.insights.MonthSummary
 import app.myfinance.insights.PlannedStatus
 import app.myfinance.insights.SalaryPlanner
 import app.myfinance.parser.Wallet
+import app.myfinance.ui.home.LeftNow
+import app.myfinance.ui.home.PlanSettings
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -23,6 +28,8 @@ data class BudgetsUiState(
     val today: LocalDate = LocalDate.now(),
     val summary: MonthSummary? = null,
     val overall: BudgetStatus? = null,
+    /** What is left to spend today: the same figure as on Home. */
+    val left: LeftToday? = null,
     val overallAverageMinor: Long? = null,
     val overallSuggestedMinor: Long? = null,
     val categories: List<BudgetStatus> = emptyList(),
@@ -47,14 +54,17 @@ object BudgetsStateBuilder {
         budgets: List<Budget>,
         alertsOn: Boolean,
         today: LocalDate,
-        salaryMinor: Long? = null,
-        savePercent: Int = SalaryPlanner.DEFAULT_SAVE_PERCENT,
+        plan: PlanSettings = PlanSettings(),
+        /** With [binance], what the money until payday goes by. */
+        summaries: List<WalletSummary> = emptyList(),
+        binance: BinanceState? = null,
     ): BudgetsUiState {
         // Payments to make are set aside by the plan, so budgets leave them out.
         val all = ledger.budgetable
         val month = YearMonth.from(today)
         val summary = Analytics.month(all, month, CURRENCY, today)
         val statuses = budgets.filter { it.currency == CURRENCY }.map { BudgetMath.status(it, summary) }
+        val overall = statuses.firstOrNull { it.budget.categoryKey == null }
         val withBudget = statuses.mapNotNull { it.budget.categoryKey }.toSet()
         val spentBy = summary.categories.associate { it.category.key to it.amountMinor }
         val candidates = Categories.of(CategoryType.SPENDING)
@@ -69,15 +79,16 @@ object BudgetsStateBuilder {
             loading = false,
             today = today,
             summary = summary,
-            overall = statuses.firstOrNull { it.budget.categoryKey == null },
+            overall = overall,
+            left = LeftNow.of(summaries, ledger, overall, plan, today, binance),
             overallAverageMinor = overallAverage,
             overallSuggestedMinor = BudgetMath.suggest(overallAverage),
             // Closest to running out first.
             categories = statuses.filter { it.budget.categoryKey != null }.sortedByDescending { it.used },
             candidates = candidates,
             alertsOn = alertsOn,
-            salaryMinor = salaryMinor,
-            savePercent = savePercent,
+            salaryMinor = plan.salaryMinor,
+            savePercent = plan.savePercent,
             payments = ledger.planned.forMonth(month),
             savedMinor = Analytics.savedIn(ledger.inRwf, month, CURRENCY),
             spentFromBinance = ledger.inRwf.any { it.txn.wallet == Wallet.BINANCE && it.category.type == CategoryType.SPENDING && it.txn.isIn(month) },

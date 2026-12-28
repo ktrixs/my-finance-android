@@ -2,6 +2,7 @@ package app.myfinance.screenshots
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.view.LayoutInflater
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -53,6 +55,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import app.myfinance.R
 import app.myfinance.data.BinanceState
 import app.myfinance.data.BinanceStateBuilder
 import app.myfinance.data.CardEmailsState
@@ -122,7 +125,9 @@ import app.myfinance.ui.home.BankLink
 import app.myfinance.ui.home.HomeActions
 import app.myfinance.ui.home.HomeContent
 import app.myfinance.ui.home.HomeStateBuilder
+import app.myfinance.ui.home.HomeUiState
 import app.myfinance.ui.home.PlanSettings
+import app.myfinance.ui.home.TodayContent
 import app.myfinance.ui.independence.IndependenceActions
 import app.myfinance.ui.independence.IndependenceContent
 import app.myfinance.ui.independence.IndependenceStateBuilder
@@ -280,6 +285,57 @@ class ScreenshotTest {
     @Test fun homeDark() = shoot("01-home-dark", dark = true) {
         HomeContent(homeState(), momoAlertsOff = false, actions = HomeActions())
     }
+
+    @Test @Config(qualifiers = YOURS)
+    fun today() = shoot("01-today") { TodayContent(homeState()) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun todayDark() = shoot("01-today-dark", dark = true) { TodayContent(homeState()) }
+
+    @Test @Config(qualifiers = TALL)
+    fun todayFull() = shoot("01-today-full") { TodayContent(homeState()) }
+
+    @Test @Config(qualifiers = TALL)
+    fun todayFullDark() = shoot("01-today-full-dark", dark = true) { TodayContent(homeState()) }
+
+    /** Without a budget, and with something bought today that costs more than the day has. */
+    private fun todayOver(): HomeUiState {
+        val cafe = data.ledger.rows.first { it.entity.counterparty == "Blue Lake Cafe" }.entity
+        val ledger = data.ledgerWithToday(cafe.copy(id = 999_001, amountMinor = 74_000, dedupKey = "sample:over", occurredAt = data.payAt))
+        return HomeStateBuilder.build(data.summaries, ledger, emptyList(), 0, data.today, zone = data.offset, bank = bankConnected, binance = data.binanceState)
+    }
+
+    @Test @Config(qualifiers = YOURS)
+    fun homeOverToday() = shoot("01-home-over-today") { HomeContent(todayOver(), momoAlertsOff = false, actions = HomeActions()) }
+
+    @Test @Config(qualifiers = TALL)
+    fun todayOverFull() = shoot("01-today-over-dark", dark = true) { TodayContent(todayOver()) }
+
+    /** More must come out before payday than there is. */
+    private fun homeShort() = homeState(data.summaries.map { if (it.wallet.type == Wallet.IM_BANK) it.copy(balanceMinor = 90_000) else it })
+
+    @Test @Config(qualifiers = YOURS)
+    fun homeShortOfMoney() = shoot("01-home-short-dark", dark = true) { HomeContent(homeShort(), momoAlertsOff = false, actions = HomeActions()) }
+
+    @Test @Config(qualifiers = TALL)
+    fun todayShort() = shoot("01-today-short") { TodayContent(homeShort()) }
+
+    @Composable
+    private fun Today(textSize: Float = 1f) = CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) {
+        TodayContent(homeState())
+    }
+
+    @Test @Config(qualifiers = "w360dp-h592dp-xhdpi")
+    fun todaySmall() = still("01-today-small") { Today() }
+
+    @Test @Config(qualifiers = "w846dp-h387dp-420dpi")
+    fun todayLow() = still("01-today-low-dark", dark = true) { Today() }
+
+    @Test @Config(qualifiers = YOURS)
+    fun todayLargerText() = still("01-today-text-1.3-dark", dark = true) { Today(textSize = 1.3f) }
+
+    @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi")
+    fun todayLargestText() = still("01-today-text-2.0") { Today(textSize = 2f) }
 
     private fun account(type: Wallet, name: String, dark: Boolean = false, gmail: GmailState = GmailState.WATCHING, summaries: List<WalletSummary> = data.summaries) =
         shoot(name, dark) { AccountContent(homeState(summaries, gmail), type) }
@@ -477,19 +533,21 @@ class ScreenshotTest {
     @Test @Config(qualifiers = YOURS)
     fun newPlan() = shoot("25-new-7-plan") { PlanContent(PlanStateBuilder.build(PlanBasis.from(newcomer.ledger, data.today), "", 20, hasBudgets = false)) }
 
-    private fun budgetsState() = BudgetsStateBuilder.build(data.ledger, data.budgets, true, data.today)
+    /** The same money as on Home, so that both say the same is left today. */
+    private fun budgetsState(plan: PlanSettings = PlanSettings(salaryMinor = 865_000, savePercent = 20)) =
+        BudgetsStateBuilder.build(data.binanceLedger, data.budgets, true, data.today, plan, data.summaries, data.binanceState)
 
-    @Test fun budgets() = shoot("04-budgets") { BudgetsContent(budgetsState()) }
+    @Test fun budgets() = shoot("04-budgets") { BudgetsContent(budgetsState(PlanSettings())) }
 
     @Test @Config(qualifiers = TALL)
     fun budgetsFullDark() = shoot("04-budgets-full-dark", dark = true) { BudgetsContent(budgetsState()) }
 
     @Test fun budgetsEmpty() = shoot("04-budgets-empty") {
-        BudgetsContent(BudgetsStateBuilder.build(data.ledger, emptyList(), true, data.today))
+        BudgetsContent(BudgetsStateBuilder.build(data.ledger, emptyList(), true, data.today, summaries = data.summaries))
     }
 
     @Test fun budgetsWithPlan() = shoot("04-budgets-with-plan") {
-        BudgetsContent(budgetsState().copy(salaryMinor = 865_000, savePercent = 20))
+        BudgetsContent(budgetsState())
     }
 
     /** The plan from the salary the sample alerts show, 20% saved. */
@@ -625,7 +683,8 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = TALL)
     fun budgetsWithPayments() = shoot("04-budgets-with-payments") {
-        BudgetsContent(BudgetsStateBuilder.build(data.plannedLedger, data.budgets, true, data.today, salaryMinor = 1_500_000, savePercent = 10))
+        val plan = PlanSettings(salaryMinor = 1_500_000, savePercent = 10)
+        BudgetsContent(BudgetsStateBuilder.build(data.plannedLedger, data.budgets, true, data.today, plan, data.summaries))
     }
 
     /** The school fees, linked to the plan by their amount. */
@@ -1601,31 +1660,30 @@ class ScreenshotTest {
                 Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B3A55), Color(0xFF16202F)))).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                AndroidView(
-                    factory = { ctx -> WidgetViews.full(ctx, shown).apply(ctx, FrameLayout(ctx)) },
-                    modifier = Modifier.fillMaxWidth().height(200.dp),
-                )
+                Widget(shown, WidgetViews.Layout.FULL, Modifier.fillMaxWidth().height(200.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    AndroidView(
-                        factory = { ctx -> WidgetViews.small(ctx, shown).apply(ctx, FrameLayout(ctx)) },
-                        modifier = Modifier.weight(1f).height(84.dp),
-                    )
-                    AndroidView(
-                        factory = { ctx -> WidgetViews.small(ctx, hidden).apply(ctx, FrameLayout(ctx)) },
-                        modifier = Modifier.weight(1f).height(84.dp),
-                    )
+                    Widget(shown, WidgetViews.Layout.SQUARE, Modifier.weight(1f).height(176.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Widget(shown, WidgetViews.Layout.WORDS, Modifier.fillMaxWidth().height(80.dp))
+                        Widget(hidden, WidgetViews.Layout.WORDS, Modifier.fillMaxWidth().height(80.dp))
+                    }
                 }
+                Widget(shown, WidgetViews.Layout.WIDE, Modifier.fillMaxWidth().height(92.dp))
+                Widget(hidden, WidgetViews.Layout.MEDIUM, Modifier.fillMaxWidth().height(150.dp))
                 AndroidView(
-                    factory = { ctx -> WidgetViews.medium(ctx, shown).apply(ctx, FrameLayout(ctx)) },
-                    modifier = Modifier.fillMaxWidth().height(132.dp),
-                )
-                AndroidView(
-                    factory = { ctx -> WidgetViews.full(ctx, hidden).apply(ctx, FrameLayout(ctx)) },
-                    modifier = Modifier.fillMaxWidth().height(160.dp),
+                    factory = { ctx -> FrameLayout(ctx).apply { addView(LayoutInflater.from(ctx).inflate(R.layout.widget_money_preview, this, false)) } },
+                    modifier = Modifier.width(300.dp).height(170.dp),
                 )
             }
         }
     }
+
+    /** One widget as a launcher shows it: nothing of it goes past its sides. */
+    @Composable
+    private fun Widget(content: WidgetContent, layout: WidgetViews.Layout, modifier: Modifier) = AndroidView(
+        factory = { ctx -> FrameLayout(ctx).apply { addView(WidgetViews.views(ctx, content, layout).apply(ctx, this)) } },
+        modifier = modifier,
+    )
 }
 
 /** With -Pphone and -Ptext, every page as it is on another phone or with other text, whatever its test asks for. */

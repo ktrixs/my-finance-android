@@ -268,14 +268,14 @@ fun FlowsCard(
 
 /** A label and an amount on one line, for a card that adds something up. */
 @Composable
-fun AmountLine(label: String, minor: Long, currency: String, modifier: Modifier = Modifier, strong: Boolean = false) {
+fun AmountLine(label: String, minor: Long, currency: String, modifier: Modifier = Modifier, strong: Boolean = false, showCurrency: Boolean = true) {
     Row(modifier.fillMaxWidth().padding(horizontal = PageEdge, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             label,
             style = if (strong) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
             modifier = Modifier.weight(1f),
         )
-        CostText(minor, currency, style = Figures.row)
+        CostText(minor, currency, style = Figures.row, showCurrency = showCurrency)
     }
 }
 

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The widget's sun with its points, and the drawing of its rays, of which three times as much is seen. -->
+    <dimen name="widget_sun">64dp</dimen>
+    <dimen name="widget_rays">220dp</dimen>
+</resources>

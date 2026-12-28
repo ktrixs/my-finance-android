@@ -38,6 +38,8 @@ import app.myfinance.ui.home.AccountScreen
 import app.myfinance.ui.home.HomeActions
 import app.myfinance.ui.home.HomeScreen
 import app.myfinance.ui.home.HomeViewModel
+import app.myfinance.ui.home.TodayActions
+import app.myfinance.ui.home.TodayScreen
 import app.myfinance.ui.independence.IndependenceScreen
 import app.myfinance.ui.insights.InsightsScreen
 import app.myfinance.ui.loans.LoansScreen
@@ -82,6 +84,7 @@ object Routes {
     const val INDEPENDENCE = "independence?share={share}"
     const val PAY = "pay/{kind}?tx={tx}&loan={loan}&to={to}"
     const val TOKENS = "tokens"
+    const val TODAY = "today"
     const val ACCOUNT = "account/{wallet}"
 
     /** One account's own page. Binance has a page of its own kind. */
@@ -168,17 +171,15 @@ fun MainNavigation(
                         onOpenReview = { screens.open(Routes.REVIEW) },
                         onOpenSettings = { screens.open(Routes.SETTINGS) },
                         onConnectBank = { screens.open(Routes.accountSettings(Wallet.IM_BANK)) },
+                        onOpenToday = { screens.open(Routes.TODAY) },
                         onOpenTransaction = { screens.open(Routes.transaction(it)) },
-                        onOpenCategory = { screens.open(Routes.category(it)) },
                         onOpenInsights = { chosen = Tab.INSIGHTS },
                         onOpenActivity = {
                             activity.showAllOf(null)
                             chosen = Tab.ACTIVITY
                         },
                         onOpenAccount = { screens.open(Routes.account(it)) },
-                        onOpenBudgets = { chosen = Tab.BUDGETS },
                         onMakePlan = { screens.open(Routes.PLAN) },
-                        onOpenSort = { screens.open(Routes.SORT) },
                         onOpenLoans = { screens.open(Routes.LOANS) },
                         onOpenBinance = { screens.open(Routes.BINANCE) },
                     ),
@@ -204,11 +205,19 @@ fun MainNavigation(
                 Tab.BUDGETS -> BudgetsScreen(onOpenPlan = { screens.open(Routes.PLAN) })
             }
         }) {
-            mainScreens(screens, home, onOpenActivity = { account ->
-                activity.showAllOf(account)
-                chosen = Tab.ACTIVITY
-                screens.closeAll()
-            })
+            mainScreens(
+                screens,
+                home,
+                onOpenActivity = { account ->
+                    activity.showAllOf(account)
+                    chosen = Tab.ACTIVITY
+                    screens.closeAll()
+                },
+                onOpenBudgets = {
+                    chosen = Tab.BUDGETS
+                    screens.closeAll()
+                },
+            )
         }
     }
 }
@@ -235,8 +244,11 @@ private fun madeTabs(tabs: List<Tab>, current: Tab, touched: LastTouched, home: 
     return made
 }
 
-/** Every screen that opens over the tabs. [onOpenActivity] shows everything on one account, in its tab. */
-private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenActivity: (Wallet) -> Unit) {
+/** Every screen that opens over the tabs. [onOpenActivity] shows everything on one account, in its tab, and [onOpenBudgets] that tab. */
+private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenActivity: (Wallet) -> Unit, onOpenBudgets: () -> Unit) {
+    screen(Routes.TODAY) { onBack ->
+        TodayScreen(TodayActions(onBack, onOpenTransaction = { screens.open(Routes.transaction(it)) }, onOpenBudgets), home)
+    }
     screen(Routes.ACCOUNT, listOf(WALLET)) { onBack ->
         // What the page shows is part of what Home knows.
         val wallet = wallet()

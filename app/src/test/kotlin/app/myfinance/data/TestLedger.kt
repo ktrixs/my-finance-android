@@ -1,6 +1,7 @@
 package app.myfinance.data
 
 import android.app.Application
+import android.os.Looper
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
 import app.myfinance.budget.BudgetWatcher
@@ -16,15 +17,14 @@ import app.myfinance.parser.ParserEngine
 import app.myfinance.pay.PaymentsRepository
 import app.myfinance.ui.pay.PayBook
 import app.myfinance.widget.WidgetUpdater
+import java.io.Closeable
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
-import kotlinx.coroutines.runBlocking
 import org.robolectric.RuntimeEnvironment
-import java.io.Closeable
-import java.io.File
+import org.robolectric.Shadows.shadowOf
 
 /**
  * The app's own ledger with nothing in it yet: the database in memory, settings in [folder], and what reads and saves
@@ -57,9 +57,17 @@ class TestLedger(folder: File, context: Application = RuntimeEnvironment.getAppl
     /** Reads I&M's alerts in [mailbox]. */
     fun alerts(mailbox: FakeMailbox) = GmailSync(settings, ImapAlertClient(mailbox.server), ingestor)
 
-    /** What still reads or saves something ends first: nothing may ask for more once the database is closed. */
+    /**
+     * What still reads or saves something ends first: nothing may ask for more once the database is closed. Some of it takes
+     * the main thread to end, which is this one, so that goes on meanwhile.
+     */
     override fun close() {
-        runBlocking { scope.coroutineContext.job.cancelAndJoin() }
+        val job = scope.coroutineContext.job
+        job.cancel()
+        while (!job.isCompleted) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(1)
+        }
         db.close()
     }
 }

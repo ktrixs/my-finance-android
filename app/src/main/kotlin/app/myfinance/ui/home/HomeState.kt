@@ -12,25 +12,19 @@ import app.myfinance.insights.Analytics
 import app.myfinance.insights.BalanceHistory
 import app.myfinance.insights.BinanceBook
 import app.myfinance.insights.Budget
-import app.myfinance.insights.BudgetMath
-import app.myfinance.insights.BudgetStatus
-import app.myfinance.insights.CategoryTotal
-import app.myfinance.insights.Comparison
 import app.myfinance.insights.FoundSalary
-import app.myfinance.insights.Insight
-import app.myfinance.insights.InsightWriter
+import app.myfinance.insights.LeftToday
 import app.myfinance.insights.MonthSummary
 import app.myfinance.insights.OverdraftState
 import app.myfinance.insights.RecurringDetector
 import app.myfinance.insights.RecurringPayment
-import app.myfinance.insights.SafeToSpend
-import app.myfinance.insights.SetAside
 import app.myfinance.insights.wholePercents
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.KnownPayee
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.Company
 import app.myfinance.ui.components.TxItem
+import app.myfinance.ui.components.spendingMinor
 import app.myfinance.ui.components.toItem
 import app.myfinance.ui.pay.PayTab
 import app.myfinance.ui.plan.MaybePaid
@@ -39,8 +33,6 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
-import java.time.format.TextStyle
-import java.util.Locale
 
 /** What tapping an account on Home opens: its own page, or what it needs first, or the page Binance has. */
 enum class CardAction { OPEN_ACCOUNT, CONNECT_BANK, OPEN_BINANCE }
@@ -118,46 +110,8 @@ data class PlanSettings(
     }
 }
 
-/** The words of the safe-to-spend card. */
-object SafeText {
-    /** "until payday on 25 Dec (4 days)", or "until the end of December (11 days)" without a salary. */
-    fun until(safe: SafeToSpend, today: LocalDate): String {
-        val days = if (safe.daysLeft == 1) "1 day" else "${safe.daysLeft} days"
-        return if (safe.paydayFromSalary) {
-            "until payday on ${Format.dayMonth(safe.payday)} ($days)"
-        } else {
-            "until the end of ${safe.payday.minusDays(1).month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)} ($days)"
-        }
-    }
-
-    /** "Set aside first: 380,000 RWF of payments to make (Bank loan, Phone repair), 17,000 RWF of bills due and 40,000 RWF still to save." */
-    fun setAside(safe: SafeToSpend, hideAmounts: Boolean): String? {
-        val money = { minor: Long -> if (hideAmounts) "•••" else Money.format(minor, "RWF") }
-        val parts = listOfNotNull(
-            safe.paymentsMinor.takeIf { it > 0 }?.let { "${money(it)} of payments to make (${safe.payments.joinToString(", ", transform = ::named)})" },
-            safe.billsMinor.takeIf { it > 0 }?.let { "${money(it)} of bills due" },
-            safe.savingMinor.takeIf { it > 0 }?.let { "${money(it)} still to save" },
-        )
-        if (parts.isEmpty()) return null
-        return "Set aside first: ${joined(parts)}."
-    }
-
-    /** "Not set aside: 450,000 RWF for Tuition about 3 Jan. You last paid it from Binance, and that much is there." Null without any. */
-    fun fromBinance(safe: SafeToSpend, hideAmounts: Boolean): String? {
-        if (safe.fromBinance.isEmpty()) return null
-        val each = safe.fromBinance.map { (if (hideAmounts) "•••" else Money.format(it.amountMinor, "RWF")) + " for " + named(it) }
-        return "Not set aside: ${joined(each)}. You last paid ${if (each.size == 1) "it" else "them"} from Binance, and that much is there."
-    }
-
-    /** "Bank loan", or "Tuition about 3 Jan" once the app knows when it comes again. */
-    private fun named(payment: SetAside): String = payment.name + (payment.about?.let { " about ${Format.dayMonth(it)}" } ?: "")
-
-    private fun joined(parts: List<String>): String =
-        if (parts.size == 1) parts[0] else parts.dropLast(1).joinToString(", ") + " and " + parts.last()
-}
-
-/** The loans card: what friends owe you and what you owe. */
-data class LoansCardUi(val owedToYouMinor: Long, val youOweMinor: Long, val people: Int)
+/** What friends owe you and what you owe, from the loans you marked. */
+data class PeopleUi(val owedToYouMinor: Long, val youOweMinor: Long)
 
 data class HomeUiState(
     val loading: Boolean = true,
@@ -175,7 +129,7 @@ data class HomeUiState(
     /** The accounts that have a note of their own, from the top of the stack down. */
     val accounts: List<AccountUi> = emptyList(),
     val bankNotice: BankNotice? = null,
-    val loans: LoansCardUi? = null,
+    val people: PeopleUi? = null,
     val reviewCount: Int = 0,
     val momoShown: Boolean = false,
     /** Whose logo stands for your own bank where you pay; null when the app has none for it. */
@@ -187,17 +141,13 @@ data class HomeUiState(
     val hasPlan: Boolean = false,
     /** This month in RWF. */
     val summary: MonthSummary? = null,
-    val comparison: Comparison? = null,
-    val overallBudget: BudgetStatus? = null,
-    /** Spending this month that went to payments to make: in the total, left out of the budget. */
-    val paymentsSpentMinor: Long = 0,
-    val insights: List<Insight> = emptyList(),
-    val topCategories: List<CategoryTotal> = emptyList(),
     val upcoming: List<RecurringPayment> = emptyList(),
     val recurringMonthlyMinor: Long = 0,
     val recent: List<TxItem> = emptyList(),
-    /** What can be spent a day until payday; null until MoMo or I&M states a balance. */
-    val safe: SafeToSpend? = null,
+    /** What is left to spend today; null until MoMo or I&M states a balance or there is a budget. */
+    val left: LeftToday? = null,
+    /** What today cost, payment by payment. */
+    val spentToday: List<TxItem> = emptyList(),
     /** A payment from Binance that looks like one of this month's payments to make, for you to say. */
     val maybePaid: MaybePaid? = null,
 ) {
@@ -252,8 +202,7 @@ object HomeStateBuilder {
         val overdraft = ledger.overdraft
         val loans = ledger.loans
         val imAlerts = ledger.rows.count { it.wallet.type == Wallet.IM_BANK }
-        val loansCard = LoansCardUi(loans.owedToYou(CURRENCY), loans.youOwe(CURRENCY), loans.open.count { it.currency == CURRENCY })
-            .takeIf { it.people > 0 }
+        val people = PeopleUi(loans.owedToYou(CURRENCY), loans.youOwe(CURRENCY)).takeIf { it.owedToYouMinor > 0 || it.youOweMinor > 0 }
 
         val binanceShown = binance != null && summaries.any { it.wallet.type == Wallet.BINANCE }
         val total = MoneyTotal.of(summaries, overdraft, binance)
@@ -284,12 +233,7 @@ object HomeStateBuilder {
             else -> null
         }
 
-        val summary = Analytics.month(ledger.inRwf, YearMonth.from(today), CURRENCY, today)
-        val budgetSummary = ledger.budgetMonth(YearMonth.from(today), CURRENCY, today, summary)
-        val statuses = budgets.filter { it.currency == CURRENCY }.map { BudgetMath.status(it, budgetSummary) }
-        val writer = InsightWriter(::money)
         val recurring = RecurringDetector.detect(ledger.inRwf, today, CURRENCY)
-        val safe = SafeNow.of(summaries, ledger, plan, today, binance)
 
         return HomeUiState(
             loading = false,
@@ -300,7 +244,7 @@ object HomeStateBuilder {
             wallets = wallets,
             accounts = accounts(wallets, ledger, binance, today),
             bankNotice = bankNotice,
-            loans = loansCard,
+            people = people,
             reviewCount = reviewCount,
             momoShown = summaries.any { it.wallet.type == Wallet.MOMO },
             payBank = PayTab.bank(payAccounts, summaries),
@@ -308,16 +252,12 @@ object HomeStateBuilder {
             hasTransactions = ledger.rows.isNotEmpty(),
             waitsFor = waitsFor,
             hasPlan = plan.salaryMinor != null,
-            summary = summary,
-            comparison = writer.comparison(summary),
-            overallBudget = statuses.firstOrNull { it.budget.categoryKey == null },
-            paymentsSpentMinor = (summary.spentMinor - budgetSummary.spentMinor).coerceAtLeast(0),
-            insights = writer.write(summary, statuses),
-            topCategories = summary.categories.take(4),
+            summary = Analytics.month(ledger.inRwf, YearMonth.from(today), CURRENCY, today),
             upcoming = recurring.filter { !it.nextDate.isAfter(today.plusDays(31)) }.sortedBy { it.nextDate }.take(3),
             recurringMonthlyMinor = recurring.sumOf { it.monthlyMinor },
             recent = ledger.rows.take(RECENT).map { it.toItem(today) },
-            safe = safe,
+            left = LeftNow.of(summaries, ledger, LeftNow.monthly(budgets, ledger, today), plan, today, binance, recurring),
+            spentToday = ledger.rows.filter { it.categorized.txn.date == today && it.spendingMinor() != 0L }.map { it.toItem() },
             maybePaid = MaybePaid.of(ledger, today).firstOrNull(),
         )
     }

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The rays of the widget's sun, which fade out. The layouts show them three times as large, so that they take little memory. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="@dimen/widget_rays"
+    android:height="@dimen/widget_rays"
+    android:viewportWidth="2"
+    android:viewportHeight="2">
+    <path
+        android:pathData="M1,1L2.0069,1.0792L1.9821,1.2358Z
+            M1,1L1.9331,1.3865L1.8612,1.5277Z
+            M1,1L1.7680,1.6559L1.6559,1.7680Z
+            M1,1L1.5277,1.8612L1.3865,1.9331Z
+            M1,1L1.2358,1.9821L1.0792,2.0069Z
+            M1,1L0.9208,2.0069L0.7642,1.9821Z
+            M1,1L0.6135,1.9331L0.4723,1.8612Z
+            M1,1L0.3441,1.7680L0.2320,1.6559Z
+            M1,1L0.1388,1.5277L0.0669,1.3865Z
+            M1,1L0.0179,1.2358L-0.0069,1.0792Z
+            M1,1L-0.0069,0.9208L0.0179,0.7642Z
+            M1,1L0.0669,0.6135L0.1388,0.4723Z
+            M1,1L0.2320,0.3441L0.3441,0.2320Z
+            M1,1L0.4723,0.1388L0.6135,0.0669Z
+            M1,1L0.7642,0.0179L0.9208,-0.0069Z
+            M1,1L1.0792,-0.0069L1.2358,0.0179Z
+            M1,1L1.3865,0.0669L1.5277,0.1388Z
+            M1,1L1.6559,0.2320L1.7680,0.3441Z
+            M1,1L1.8612,0.4723L1.9331,0.6135Z
+            M1,1L1.9821,0.7642L2.0069,0.9208Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="1"
+                android:centerY="1"
+                android:gradientRadius="1"
+                android:type="radial">
+                <item android:color="@color/widget_ray" android:offset="0" />
+                <item android:color="@color/widget_ray" android:offset="0.55" />
+                <item android:color="@color/widget_ray_gone" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

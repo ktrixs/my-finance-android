@@ -32,7 +32,11 @@ data class RecurringPayment(
     val timesSeen: Int,
     /** What it costs in a month at this rhythm. */
     val monthlyMinor: Long,
-)
+) {
+    /** How many times it comes again from [from] on and before [until]. */
+    fun timesDue(from: LocalDate, until: LocalDate): Int =
+        generateSequence(nextDate) { it.plusDays(cadence.days.toLong()) }.takeWhile { it.isBefore(until) }.count { !it.isBefore(from) }
+}
 
 /**
  * Finds payments made to the same payee at a steady rhythm and for a similar amount: bills,

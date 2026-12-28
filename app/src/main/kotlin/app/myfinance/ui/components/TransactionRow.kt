@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.myfinance.data.LedgerRow
+import app.myfinance.insights.Analytics
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Category
 import app.myfinance.insights.CategoryType
@@ -54,22 +55,8 @@ data class TxItem(
 @Immutable
 data class DayGroup(val date: LocalDate, val title: String, val spentMinor: Long, val items: List<TxItem>)
 
-/**
- * What a row adds to what a list says went out, in RWF: the amount for spending (less for a refund) and any fee. What
- * betting gave back counts as money in here, so that the sums over a list agree with its rows; only a month's figures
- * take it off what was put in.
- */
-fun LedgerRow.spendingMinor(): Long {
-    val t = inRwf.txn
-    if (t.currency != LedgerRow.RWF) return 0
-    val base = when {
-        categorized.category.type != CategoryType.SPENDING -> 0L
-        t.direction == Direction.DEBIT -> t.amountMinor
-        categorized.category == Categories.BETTING -> 0L
-        else -> -t.amountMinor
-    }
-    return base + t.feeMinor
-}
+/** What a row adds to what a list says went out, in RWF; see [Analytics.wentOut]. */
+fun LedgerRow.spendingMinor(): Long = if (inRwf.txn.currency == LedgerRow.RWF) Analytics.wentOut(inRwf) else 0
 
 /** What a row adds to what a list says came in, in RWF. */
 fun LedgerRow.incomeMinor(): Long {

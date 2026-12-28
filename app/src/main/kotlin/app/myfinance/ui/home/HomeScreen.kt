@@ -9,13 +9,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -42,50 +40,40 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.myfinance.insights.Hue
-import app.myfinance.insights.Insight
-import app.myfinance.insights.InsightKind
-import app.myfinance.insights.MonthSummary
-import app.myfinance.insights.SafeToSpend
+import app.myfinance.insights.LeftToday
 import app.myfinance.parser.Wallet
+import app.myfinance.ui.Format
 import app.myfinance.ui.LocalBarRoom
 import app.myfinance.ui.Tab
-import app.myfinance.ui.components.AmountText
+import app.myfinance.ui.components.AmountLine
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.ArrivingList
-import app.myfinance.ui.components.CategoryRankRow
-import app.myfinance.ui.components.ChangeLine
 import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.EmptyState
-import app.myfinance.ui.components.FromBinanceNote
-import app.myfinance.ui.components.HueAvatar
-import app.myfinance.ui.components.InsightCard
-import app.myfinance.ui.components.Key
-import app.myfinance.ui.components.LegendRow
 import app.myfinance.ui.components.LocalHideAmounts
 import app.myfinance.ui.components.NoticeCard
-import app.myfinance.ui.components.PaceChart
 import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.PagePart
 import app.myfinance.ui.components.PartTitle
 import app.myfinance.ui.components.RecurringRow
 import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.ScreenPadding
-import app.myfinance.ui.components.ShareBar
 import app.myfinance.ui.components.Shrinking
 import app.myfinance.ui.components.SlidesOn
-import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.TabTopBar
 import app.myfinance.ui.components.TransactionRow
 import app.myfinance.ui.components.TxItem
-import app.myfinance.ui.components.WordsAndEnd
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.components.rememberBarOver
+import app.myfinance.ui.components.rememberLabels
 import app.myfinance.ui.components.rememberMomoAccess
 import app.myfinance.ui.components.rememberTrend
 import app.myfinance.ui.components.roughMoneyText
+import app.myfinance.ui.components.tightRows
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.land.LandPart
+import app.myfinance.ui.land.SunGauge
 import app.myfinance.ui.land.rememberSunLine
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.motion.collectWhenSeen
@@ -99,7 +87,6 @@ import app.myfinance.ui.theme.Figures
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /** Where Home leads. Every action defaults to doing nothing, for previews and screenshots. */
 data class HomeActions(
@@ -109,21 +96,18 @@ data class HomeActions(
     val onOpenSettings: () -> Unit = {},
     /** To where Gmail is connected for I&M's alerts. */
     val onConnectBank: () -> Unit = {},
+    /** To what today's figure is made of. */
+    val onOpenToday: () -> Unit = {},
     val onOpenTransaction: (Long) -> Unit = {},
-    val onOpenCategory: (String) -> Unit = {},
     val onOpenInsights: () -> Unit = {},
     /** Every transaction. */
     val onOpenActivity: () -> Unit = {},
     /** An account's own page. */
     val onOpenAccount: (Wallet) -> Unit = {},
-    val onOpenBudgets: () -> Unit = {},
     /** To the plan that is made from what you earn. */
     val onMakePlan: () -> Unit = {},
-    val onOpenSort: () -> Unit = {},
     val onOpenLoans: () -> Unit = {},
     val onOpenBinance: () -> Unit = {},
-    /** The day the next salary comes; null goes back to the app's guess. */
-    val onSetPayday: (LocalDate?) -> Unit = {},
     /** Whether a payment from Binance was the payment to make it looks like. */
     val onMaybePaid: (MaybePaid, yes: Boolean) -> Unit = { _, _ -> },
 )
@@ -139,7 +123,6 @@ fun HomeScreen(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel())
         momoAlertsOff = state.momoShown && !momo.sms && !momo.notifications,
         actions = actions.copy(
             onTurnOnMomo = { SystemSettings.openNotificationAccess(context) },
-            onSetPayday = viewModel::setPayday,
             onMaybePaid = viewModel::answer,
         ),
         toTop = toTop,
@@ -150,8 +133,8 @@ fun HomeScreen(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel())
 internal val LONG_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
 
 /**
- * Everything you have, first as one figure with the month that led to it, then account by account as a stack of notes.
- * Under them is what wants an answer, what came last, what can still be spent, and where this month's money went.
+ * Everything you have, first as one figure with the month that led to it, and what of it is left for today. Then account by
+ * account as a stack of notes, and under them what wants an answer, what came last, and what is still to come.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -166,7 +149,6 @@ fun HomeContent(
     val list = rememberTabListState(Tab.HOME)
     val scroll = rememberBarOver(list)
     val totalGone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
-    var pickingPayday by remember { mutableStateOf(false) }
     val hidden = LocalHideAmounts.current
     if (toTop && !state.loading) {
         LaunchedEffect(Unit) {
@@ -209,7 +191,7 @@ fun HomeContent(
             ),
             gap = 0.dp,
         ) {
-            item("total") { TotalPart(state, padding.calculateTopPadding(), actions.onOpenInsights) }
+            item("total") { TotalPart(state, padding.calculateTopPadding(), actions) }
             if (state.accounts.isNotEmpty()) {
                 item("accounts") {
                     // The stack has the words with least in them: an account's own page has the rest.
@@ -222,12 +204,11 @@ fun HomeContent(
                                 CardAction.OPEN_BINANCE -> actions.onOpenBinance()
                             }
                         },
-                        Modifier.padding(horizontal = ScreenPadding).padding(top = 16.dp),
+                        Modifier.padding(horizontal = ScreenPadding).padding(top = 8.dp),
                     )
                 }
             }
             notices(state, momoAlertsOff, actions)
-            state.safe?.let { safe -> item("safe") { SafeToSpendPart(safe, state.spendsFrom, state.today, actions.onOpenBudgets, onPayday = { pickingPayday = true }, Modifier.animateItem()) } }
             if (!state.loading && !state.hasTransactions) {
                 item("empty") {
                     EmptyState(
@@ -244,22 +225,9 @@ fun HomeContent(
                     )
                 }
             }
-            val summary = state.summary
-            if (state.hasTransactions && summary != null) {
+            if (state.hasTransactions) {
                 latest("Latest", state.recent, fresh, onAll = actions.onOpenActivity, actions.onOpenTransaction)
-                state.loans?.let { loans -> box("loans") { LoansCard(loans, actions.onOpenLoans) } }
-                item("month") { MonthPart(state, summary, actions.onOpenInsights, Modifier.animateItem()) }
-                worthKnowing(state.insights, actions)
-                if (state.topCategories.isNotEmpty()) {
-                    item("where") {
-                        PagePart("Where it went", Modifier.animateItem(), action = "See all", onAction = actions.onOpenInsights) {
-                            val max = state.topCategories.maxOf { it.amountMinor }
-                            state.topCategories.forEach { total ->
-                                CategoryRankRow(total, max, summary.currency, onClick = { actions.onOpenCategory(total.category.key) })
-                            }
-                        }
-                    }
-                }
+                state.people?.let { people -> item("people") { PeoplePart(people, actions.onOpenLoans, Modifier.animateItem()) } }
                 if (state.upcoming.isNotEmpty()) {
                     item("upcoming") {
                         PagePart("Coming up", Modifier.animateItem(), subtitle = "Regular payments, about ${roughMoneyText(state.recurringMonthlyMinor, "RWF")} a month") {
@@ -270,14 +238,6 @@ fun HomeContent(
             }
         }
     }
-    val safe = state.safe
-    if (pickingPayday && safe != null) {
-        val set = { date: LocalDate? ->
-            actions.onSetPayday(date)
-            pickingPayday = false
-        }
-        PaydayPicker(safe, state.today, onPick = set, onForget = { set(null) }, onDismiss = { pickingPayday = false })
-    }
 }
 
 /** A box of its own in the list. */
@@ -285,20 +245,22 @@ private fun LazyListScope.box(key: String, content: @Composable () -> Unit) =
     item(key) { Box(Modifier.animateItem().padding(horizontal = ScreenPadding).padding(top = 16.dp)) { content() } }
 
 /**
- * Everything you have, as large as the screen allows, and what came in and went out this month, on the sky over the hill that
- * the last 30 days make. The sun stands over today. A finger drawn along the hill takes it back, and with it the figure to
- * what it was on each of those days.
+ * Everything you have, as large as the screen allows, and what is left of it for today, on the sky over the hill that the
+ * last 30 days make. The sun stands over today. A finger drawn along the hill takes it back, and with it the figure to what
+ * it was on each of those days.
  */
 @Composable
-private fun TotalPart(state: HomeUiState, above: Dp, onOpenInsights: () -> Unit) {
+private fun TotalPart(state: HomeUiState, above: Dp, actions: HomeActions) {
     val trend = if (state.loading) emptyList() else state.trend
     var read by remember(trend) { mutableStateOf<Int?>(null) }
     val days = rememberSunLine(rememberTrend(trend) { read = it })
     val colors = AppTheme.colors
+    val labels = rememberLabels()
+    val first = Format.dayMonth(state.today.minusDays(trend.lastIndex.coerceAtLeast(0).toLong()))
     LandPart(
         above,
         BalanceHills.HIGH,
-        scenery = { density, size, top -> BalanceHills(density, size, top, days, colors) },
+        scenery = { density, size, top -> BalanceHills(density, size, top, days, first, colors, labels) },
         hills = if (days.known) with(days) { Modifier.readsDays("Your total on each of the last ${trend.size} days") } else Modifier,
     ) {
         Column(Modifier.padding(horizontal = PageEdge)) {
@@ -306,15 +268,47 @@ private fun TotalPart(state: HomeUiState, above: Dp, onOpenInsights: () -> Unit)
             ReadFigure(state.totalMinor, state.trend, read, "RWF", Figures.total, waiting = state.loading)
             state.totalNote?.let { Text(moneyWords(it), style = MaterialTheme.typography.bodyMedium, color = AppTheme.colors.muted) }
         }
-        Flows(state, onOpenInsights)
+        if (state.loading || state.left != null) {
+            TodayCard(state.left, state.today, actions.onOpenToday, Modifier.padding(horizontal = ScreenPadding).padding(top = 6.dp))
+        } else {
+            Flows(state, actions.onOpenInsights)
+        }
     }
 }
 
-/** What came in and what went out this month, in one line that leads to Insights. */
+/**
+ * What is left to spend today. As much of it as there still is, so many points of the sun are lit. A tap opens what it is
+ * made of. With large text, the words have a line of their own under the sun.
+ */
+@Composable
+private fun TodayCard(left: LeftToday?, today: LocalDate, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val tight = tightRows()
+    val says = left?.let(LeftText::says).orEmpty()
+    val under = left?.let { moneyWords(LeftText.under(it, today, LocalHideAmounts.current)) }.orEmpty()
+    AppCard(modifier.fillMaxWidth(), onClick = onOpen, contentPadding = PaddingValues(start = 13.dp, end = 14.dp, top = 11.dp, bottom = 11.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SunGauge(left?.part, 62.dp)
+            Spacer(Modifier.width(13.dp))
+            Column(Modifier.weight(1f)) {
+                RollingAmount(
+                    left?.let(LeftText::figure),
+                    "RWF",
+                    style = MaterialTheme.typography.displaySmall,
+                    currencyScale = 0.47f,
+                    per = if (tight) "" else " $says",
+                )
+                Text(if (tight) says else under, style = if (tight) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium)
+            }
+            Icon(AppIcons.CaretRight, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+        if (tight) Text(under, Modifier.padding(start = 5.dp, top = 6.dp), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** What came in and what went out this month, while there is nothing yet to say about today. A tap leads to Insights. */
 @Composable
 private fun Flows(state: HomeUiState, onOpen: () -> Unit) {
     val colors = AppTheme.colors
-    val nothing = if (state.loading) null else 0L
     FlowRow(
         Modifier
             .padding(horizontal = PageEdge - 8.dp)
@@ -327,14 +321,14 @@ private fun Flows(state: HomeUiState, onOpen: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Flow(state.summary?.incomeMinor ?: nothing, "in", AppIcons.ArrowIn, colors.moneyIn)
-        Flow(state.summary?.spentMinor ?: nothing, "out", AppIcons.ArrowOut, colors.ink)
+        Flow(state.summary?.incomeMinor ?: 0, "in", AppIcons.ArrowIn, colors.moneyIn)
+        Flow(state.summary?.spentMinor ?: 0, "out", AppIcons.ArrowOut, colors.ink)
         Text("this month", style = MaterialTheme.typography.bodyMedium, color = colors.muted)
     }
 }
 
 @Composable
-private fun Flow(minor: Long?, way: String, icon: ImageVector, ink: Color) {
+private fun Flow(minor: Long, way: String, icon: ImageVector, ink: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(4.dp))
@@ -423,152 +417,11 @@ internal fun rememberNewcomers(rows: List<TxItem>): Set<Long> {
     }
 }
 
-private fun LazyListScope.worthKnowing(insights: List<Insight>, actions: HomeActions) {
-    if (insights.isEmpty()) return
-    item("insights-title") { PartTitle("Worth knowing", Modifier.animateItem().arrives().padding(bottom = 10.dp)) }
-    item("insights") {
-        LazyRow(
-            Modifier.animateItem(),
-            contentPadding = PaddingValues(horizontal = ScreenPadding),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            items(insights, key = { it.kind.name + it.title }) { insight ->
-                InsightCard(insight, onClick = {
-                    val key = insight.categoryKey
-                    when {
-                        insight.kind == InsightKind.UNSORTED -> actions.onOpenSort()
-                        insight.kind == InsightKind.BUDGET && key == null -> actions.onOpenBudgets()
-                        key != null -> actions.onOpenCategory(key)
-                        else -> actions.onOpenInsights()
-                    }
-                })
-            }
-        }
-    }
-}
-
 /** What friends owe you and what you owe them, from the loans you marked. */
 @Composable
-private fun LoansCard(card: LoansCardUi, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    AppCard(modifier.fillMaxWidth(), onClick = onClick, contentPadding = PaddingValues(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HueAvatar(AppIcons.Handshake, Hue.GREEN)
-            Spacer(Modifier.width(14.dp))
-            WordsAndEnd(
-                end = {
-                    if (card.owedToYouMinor > 0) Owed("Owed to you", card.owedToYouMinor, AppTheme.colors.moneyIn)
-                    if (card.youOweMinor > 0) Owed("You owe", card.youOweMinor, AppTheme.colors.ink)
-                },
-            ) {
-                Text("Loans", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    (if (card.people == 1) "1 person" else "${card.people} people") + ", not in your spending",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AppTheme.colors.muted,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun Owed(label: String, minor: Long, ink: Color) {
-    AmountText(minor, "RWF", style = Figures.row, color = ink)
-    Text(label, style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.muted)
-}
-
-/**
- * What can be spent a day until payday, once the payments to make, the bills due before it and the rest of
- * the month's saving are set aside; or how far short the money is.
- */
-@Composable
-private fun SafeToSpendPart(
-    safe: SafeToSpend,
-    from: List<String>,
-    today: LocalDate,
-    onOpen: () -> Unit,
-    onPayday: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val short = safe.shortMinor > 0
-    val until = SafeText.until(safe, today)
-    PagePart(if (short) "Short before payday" else "Safe to spend", modifier, action = "Budgets", onAction = onOpen) {
-        Column(Modifier.padding(horizontal = PageEdge)) {
-            val figure = MaterialTheme.typography.displayMedium
-            if (short) {
-                AmountText(safe.shortMinor, "RWF", style = figure, color = AppTheme.colors.bad, currencyScale = 0.42f)
-            } else {
-                RollingAmount(safe.perDayMinor, "RWF", style = figure, currencyScale = 0.42f, per = " a day")
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                if (short) {
-                    "What must come out before payday is more than ${from.joinToString(" and ")} ${if (from.size == 1) "holds" else "hold"}, $until."
-                } else {
-                    "${moneyText(safe.safeMinor, "RWF")} to last $until."
-                },
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            if (!short && safe.setAsideMinor > 0 && safe.availableMinor > 0) {
-                Spacer(Modifier.height(14.dp))
-                SafeBar(safe, from)
-            }
-            val hidden = LocalHideAmounts.current
-            listOfNotNull(SafeText.setAside(safe, hidden), SafeText.fromBinance(safe, hidden)).forEach {
-                Spacer(Modifier.height(8.dp))
-                Text(moneyWords(it), style = MaterialTheme.typography.bodyMedium, color = AppTheme.colors.muted)
-            }
-            Spacer(Modifier.height(6.dp))
-            SmallButton(paydayAction(safe), onPayday, icon = AppIcons.CalendarCheck)
-        }
-    }
-}
-
-/** The money on the accounts you spend [from]: the part safe to spend, and the part set aside. */
-@Composable
-private fun SafeBar(safe: SafeToSpend, from: List<String>) {
-    val total = safe.availableMinor.coerceAtLeast(1)
-    val aside = safe.setAsideMinor.coerceIn(0, total)
-    val colors = AppTheme.colors
-    ShareBar(
-        listOf(colors.ink to total - aside, colors.chartMuted to aside).filter { it.second > 0 },
-        "${(aside * 100.0 / total).roundToInt()}% of the money on ${from.joinToString(" and ")} is set aside",
-    )
-    Spacer(Modifier.height(8.dp))
-    LegendRow(listOf(Key(colors.ink, "Safe to spend"), Key(colors.chartMuted, "Set aside")), line = false)
-}
-
-/** This month's spending so far, against last month at the same day, with the pace chart. */
-@Composable
-private fun MonthPart(state: HomeUiState, summary: MonthSummary, onOpenInsights: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = AppTheme.colors
-    PagePart("Spent in ${summary.month.month.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)}", modifier, action = "Insights", onAction = onOpenInsights) {
-        Column(Modifier.padding(horizontal = PageEdge)) {
-            RollingAmount(summary.spentMinor, summary.currency, style = MaterialTheme.typography.displayMedium, currencyScale = 0.42f)
-            state.comparison?.let { ChangeLine(it.percent, it.change, it.against, upIsGood = false) }
-            FromBinanceNote(summary)
-            val payments = state.paymentsSpentMinor
-            if (payments > 0) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Includes ${moneyText(payments, summary.currency)} of payments to make, which your budget leaves out.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.muted,
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-            PaceChart(
-                daily = summary.dailySpent,
-                previousDaily = summary.previousDailySpent,
-                daysElapsed = summary.daysElapsed,
-                currency = summary.currency,
-                // The line counts payments to make already paid, so it compares like with like; it is
-                // named on the chart, so the legend leaves it out then.
-                budgetMinor = state.overallBudget?.limitMinor?.plus(payments),
-                budgetLabel = if (payments > 0) "Budget + payments" else "Budget",
-            )
-            Spacer(Modifier.height(10.dp))
-            LegendRow(listOf(Key(colors.ink, "This month"), Key(colors.faint, "Last month", dots = true)))
-        }
+private fun PeoplePart(people: PeopleUi, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    PagePart("People", modifier, action = "Loans", onAction = onOpen) {
+        if (people.owedToYouMinor > 0) AmountLine("Owed to you", people.owedToYouMinor, "RWF", showCurrency = false)
+        if (people.youOweMinor > 0) AmountLine("You owe", people.youOweMinor, "RWF", showCurrency = false)
     }
 }

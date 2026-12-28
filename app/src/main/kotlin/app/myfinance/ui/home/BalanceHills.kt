@@ -6,6 +6,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import app.myfinance.ui.components.Labels
+import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.Plot
 import app.myfinance.ui.components.lineStroke
 import app.myfinance.ui.land.DAY_SUN
@@ -21,11 +23,19 @@ import app.myfinance.ui.land.zigzags
 import app.myfinance.ui.theme.AppColors
 
 /**
- * Your balance over the last days as the hill that Home stands on, in the colour of the page, from [top] down. Until it is
- * known there are plain hills like those that the app opens on, which then turn into it.
+ * Your balance over the last days as the hill that Home stands on, in the colour of the page, from [top] down. The [first] of
+ * the days and today are written under it. Until it is known there are plain hills like those that the app opens on, which
+ * then turn into it.
  */
-internal class BalanceHills(density: Density, private val size: Size, top: Float, private val days: SunLine, private val colors: AppColors) :
-    Scenery, Density by density {
+internal class BalanceHills(
+    density: Density,
+    private val size: Size,
+    top: Float,
+    private val days: SunLine,
+    private val first: String,
+    private val colors: AppColors,
+    private val labels: Labels,
+) : Scenery, Density by density {
     private val plot = Plot(right = size.width - TODAY_ASIDE.toPx(), top = top + UNDER_WORDS.toPx(), bottom = size.height - 46.dp.toPx())
     private val plain = zigzags(size.width, wave = 210.dp.toPx(), rise = 42.dp.toPx(), shift = 100.dp.toPx(), top = plot.top + 4.dp.toPx())
     private val far = zigzags(size.width, wave = 170.dp.toPx(), rise = 60.dp.toPx(), shift = 32.dp.toPx(), top = plot.top + 6.dp.toPx())
@@ -63,10 +73,15 @@ internal class BalanceHills(density: Density, private val size: Size, top: Float
         if (!days.known) return
         drawPath(now.line, colors.ink, alpha = days.come, style = stroke)
         drawDay(sunOn(now.edge), colors.ink)
+        with(labels) {
+            val under = size.height - 21.dp.toPx() * grown
+            write(first, PageEdge.toPx(), under)
+            write("Today", plot.right, under, strongest, Labels.Align.CENTER)
+        }
     }
 
     companion object {
-        val HIGH = 164.dp
+        val HIGH = 124.dp
         private val BAND = 10.dp
         private const val BANDS = 3
         private const val FAR_BANDS = 3

@@ -5,11 +5,13 @@
     <!-- Behind the app's mark on a notification. -->
     <color name="notification">#121514</color>
 
-    <!-- The home screen widget: the app's page, its boxes and its inks. It goes by the phone. -->
-    <color name="widget_paper">#FFFFFF</color>
-    <color name="widget_box">#F3F4F1</color>
+    <!-- The home screen widget, on the app's sky: its rays, sun, boxes and inks. It goes by the phone. -->
+    <color name="widget_ray">#8AC6FF</color>
+    <color name="widget_ray_gone">#008AC6FF</color>
+    <color name="widget_sun">#FFD233</color>
+    <color name="widget_box">#B4DAFF</color>
     <color name="widget_ink">#0F1211</color>
-    <color name="widget_muted">#5D6461</color>
+    <color name="widget_muted">#12304F</color>
 
     <!-- The shortcuts on the app's icon, in the colours of the same tiles on the Pay tab. -->
     <color name="shortcut_mtn_background">#FFD84D</color>
