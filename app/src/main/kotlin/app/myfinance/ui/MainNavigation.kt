@@ -177,6 +177,7 @@ fun MainNavigation(
                         },
                         onOpenAccount = { screens.open(Routes.account(it)) },
                         onOpenBudgets = { chosen = Tab.BUDGETS },
+                        onMakePlan = { screens.open(Routes.PLAN) },
                         onOpenSort = { screens.open(Routes.SORT) },
                         onOpenLoans = { screens.open(Routes.LOANS) },
                         onOpenBinance = { screens.open(Routes.BINANCE) },

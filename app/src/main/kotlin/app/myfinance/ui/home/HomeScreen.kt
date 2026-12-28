@@ -114,6 +114,8 @@ data class HomeActions(
     /** An account's own page. */
     val onOpenAccount: (Wallet) -> Unit = {},
     val onOpenBudgets: () -> Unit = {},
+    /** To the plan that is made from what you earn. */
+    val onMakePlan: () -> Unit = {},
     val onOpenSort: () -> Unit = {},
     val onOpenLoans: () -> Unit = {},
     val onOpenBinance: () -> Unit = {},
@@ -227,8 +229,14 @@ fun HomeContent(
                     EmptyState(
                         AppIcons.Receipt,
                         "Nothing here yet",
-                        if (state.momoShown) "Your next MoMo SMS or bank alert shows up here within seconds." else "Your transactions will show up here.",
+                        when {
+                            momoAlertsOff -> "Once MoMo alerts are on, your payments show up here."
+                            state.waitsFor != null -> "Your next ${state.waitsFor} shows up here by itself."
+                            else -> "Your transactions will show up here."
+                        } + if (state.hasPlan) "" else " Until then, you can plan your month.",
                         Modifier.animateItem(),
+                        action = "Make a plan".takeIf { !state.hasPlan },
+                        onAction = actions.onMakePlan,
                     )
                 }
             }
@@ -286,8 +294,8 @@ private fun TotalPart(state: HomeUiState, onOpenInsights: () -> Unit) {
             state.totalNote?.let { Text(moneyWords(it), style = MaterialTheme.typography.bodyMedium, color = AppTheme.colors.muted) }
         }
         Flows(state, onOpenInsights)
-        // While the figures are being read the line already has its place, so nothing below it jumps.
-        TrendLine(
+        // While the figures are being read the line already has its place, so nothing below it jumps. Someone new has none.
+        if (state.loading || state.trend.count { it != null } > 1) TrendLine(
             if (state.loading) emptyList() else state.trend,
             AppTheme.colors.ink,
             AppTheme.colors.page,

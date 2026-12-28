@@ -182,6 +182,9 @@ data class HomeUiState(
     val payBank: Company? = null,
     val binanceShown: Boolean = false,
     val hasTransactions: Boolean = false,
+    /** What brings the first figures in, for someone who has none yet: "MoMo SMS or bank alert". */
+    val waitsFor: String? = null,
+    val hasPlan: Boolean = false,
     /** This month in RWF. */
     val summary: MonthSummary? = null,
     val comparison: Comparison? = null,
@@ -253,8 +256,12 @@ object HomeStateBuilder {
         val bankMissing = summaries.any { it.wallet.type == Wallet.IM_BANK && it.balanceMinor == null }
         val binanceNeedsRate = binanceShown && binance.rate == null && binance.balance.usdtMinor != 0L
         val missing = listOfNotNull("I&M not in yet".takeIf { bankMissing }, "Binance needs a rate".takeIf { binanceNeedsRate })
+        val waitsFor = listOfNotNull(
+            "MoMo SMS".takeIf { summaries.any { it.wallet.type == Wallet.MOMO } },
+            "bank alert".takeIf { summaries.any { it.wallet.type == Wallet.IM_BANK } },
+        ).joinToString(" or ").ifEmpty { null }
         val totalNote = when {
-            shares.isEmpty() -> "Shows once a MoMo SMS or bank alert states a balance"
+            shares.isEmpty() -> waitsFor?.let { "Shows once a $it states a balance" }
             else -> (listOfNotNull("Less ${money(owed)} of overdraft".takeIf { owed > 0 }) + missing).joinToString(" · ").ifEmpty { null }
         }
         val percents = shares.map { it.type }.zip(wholePercents(shares.map { it.rwfMinor })).toMap()
@@ -293,6 +300,8 @@ object HomeStateBuilder {
             payBank = PayTab.bank(payAccounts, summaries),
             binanceShown = summaries.any { it.wallet.type == Wallet.BINANCE },
             hasTransactions = ledger.rows.isNotEmpty(),
+            waitsFor = waitsFor,
+            hasPlan = plan.salaryMinor != null,
             summary = summary,
             comparison = writer.comparison(summary),
             overallBudget = statuses.firstOrNull { it.budget.categoryKey == null },
