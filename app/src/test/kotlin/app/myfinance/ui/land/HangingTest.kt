@@ -43,6 +43,19 @@ class HangingTest {
         }
     }
 
+    @Test
+    fun `it is pulled up where the words of a page begin high, and has its whole thread where there is room`() {
+        Hung.entries.forEach { one ->
+            val room = one.thread(there = 1f, down = Float.MAX_VALUE)
+            assertEquals("$one", room, one.thread(there = 1f, down = 300f))
+            for (down in listOf(170f, 130f, 100f)) {
+                val long = one.thread(there = 1f, down)
+                assertTrue("$one hangs down to ${long + 2 * one.size}, and words begin at $down", long + 2 * one.size <= down)
+            }
+            assertEquals("under the app's name nothing is in its way", one.thread(there = 0f, down = 0f), one.thread(there = 0f, down = 300f))
+        }
+    }
+
     private fun held(x: Float, y: Float, turned: Int) = Tilt().apply { repeat(60) { feels(x, y, turned) } }.down
 
     @Test

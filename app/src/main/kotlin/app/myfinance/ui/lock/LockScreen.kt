@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.util.lerp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -211,8 +212,9 @@ internal fun LockContent(
     leaves: () -> Float = { 0f },
 ) {
     val coming = rememberComing()
-    // Where the page has its sun, and where its keys begin.
+    // Where the page has its sun, where the dots under it end, and where its keys begin.
     var sun by remember { mutableStateOf(Rect.Zero) }
+    var dotsTo by remember { mutableFloatStateOf(0f) }
     var keysFrom by remember { mutableFloatStateOf(0f) }
     val hop = remember { Animatable(0f) }
     LaunchedEffect(state.pin.length) {
@@ -226,7 +228,7 @@ internal fun LockContent(
             Spacer(Modifier.size(large * SUN_REACH).onPlaced { sun = Rect(it.positionInRoot(), it.size.toSize()) })
             Column(
                 // Once the sun has gone past.
-                Modifier.graphicsLayer {
+                Modifier.onPlaced { dotsTo = it.positionInRoot().y + it.size.height }.graphicsLayer {
                     alpha = (coming.there() * 6f - 5f).coerceIn(0f, 1f) * (1f - 3f * leaves()).coerceAtLeast(0f)
                     translationY = (1f - coming.there()).coerceAtLeast(0f) * 90.dp.toPx()
                 },
@@ -251,15 +253,18 @@ internal fun LockContent(
         }
     }
     val button = if (state.length == null) 70.dp else 0.dp
+    val aboveWords = with(LocalDensity.current) { 6.dp.toPx() }
     BoxWithConstraints(Modifier.fillMaxSize().hurries(LocalAppStart.current)) {
         val high = maxHeight
         val onItsSide = maxWidth > maxHeight && maxHeight < ON_ITS_SIDE
         val stands: Density.(Size) -> Stand = { size ->
             val radius = sun.width / 2 / SUN_REACH
-            val steep = if (onItsSide) 0.4f else 0.72f
+            // On a low phone the hills are lower and closer to each other, or the dots would stand on them.
+            val room = ((keysFrom - dotsTo).toDp() / HILLS_UNDER_WORDS - 1f).coerceIn(0f, 0.45f) / 0.45f
+            val steep = if (onItsSide) 0.4f else lerp(0.46f, 0.72f, room)
             // On its side the hills go down behind the keys, which have a hill of their own.
             val hills = if (onItsSide) size.height - 26.dp.toPx() else keysFrom - 26.dp.toPx() - 70.dp.toPx() * steep
-            val here = Stand(sun.center, radius, radius * 1.14f, hills, apart = (if (onItsSide) 14 else 38).dp.toPx(), steep = steep)
+            val here = Stand(sun.center, radius, radius * 1.14f, hills, apart = (if (onItsSide) 14f else lerp(21f, 38f, room)).dp.toPx(), steep = steep)
             lerp(standsWithName(size, season), here, coming.there())
         }
         LandScape(
@@ -267,6 +272,7 @@ internal fun LockContent(
             came = coming::came,
             stands = stands,
             there = coming::there,
+            down = { sun.bottom + aboveWords },
             leaves = leaves,
             returns = !coming.opens,
             top = topOfSky(),

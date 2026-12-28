@@ -48,56 +48,62 @@ internal class Pendulum(var turn: Float = 0f, private var speed: Float = 0f) {
         speed = (speed + by).coerceIn(-FASTEST, FASTEST)
     }
 
-    private companion object {
-        /** In dp a second, each second: a thread as long as a hand takes two seconds there and back. */
-        const val PULL = 2_200f
-        const val DRAG = 0.55f
-        const val STEP = 0.008f
-        const val LONGEST = 0.064f
+    companion object {
         const val SHORTEST = 40f
-        const val FASTEST = 6f
-        const val AT_THE_TOP = 1.5f
+
+        /** In dp a second, each second: a thread as long as a hand takes two seconds there and back. */
+        private const val PULL = 2_200f
+        private const val DRAG = 0.55f
+        private const val STEP = 0.008f
+        private const val LONGEST = 0.064f
+        private const val FASTEST = 6f
+        private const val AT_THE_TOP = 1.5f
     }
 }
 
-/** What hangs on a thread, [across] the screen: how long its thread is under the app's name, and on the page after it. */
-internal enum class Hung(val across: Float, val length: Float, val lengthLater: Float, val size: Float, val turn: Float) {
-    BAUBLE(across = 0.155f, length = 204f, lengthLater = 142f, size = 34f, turn = 0.42f),
-    BASKET(across = 0.775f, length = 132f, lengthLater = 58f, size = 31f, turn = -0.36f),
-    COIN(across = 0.905f, length = 290f, lengthLater = 178f, size = 29f, turn = 0.3f),
+/**
+ * What hangs on a thread, [across] the screen: how long its thread is under the app's name, and on the page after it. It
+ * goes down [high] times its size from there.
+ */
+internal enum class Hung(val across: Float, private val length: Float, private val lengthLater: Float, val size: Float, private val high: Float, val turn: Float) {
+    BAUBLE(across = 0.155f, length = 204f, lengthLater = 142f, size = 34f, high = 2.06f, turn = 0.42f),
+    BASKET(across = 0.775f, length = 132f, lengthLater = 58f, size = 31f, high = 2.5f, turn = -0.36f),
+    COIN(across = 0.905f, length = 290f, lengthLater = 178f, size = 29f, high = 2f, turn = 0.3f),
+    ;
+
+    /** How long its thread is once a page is [there], whose words begin so many dp [down]: it hangs above them. */
+    fun thread(there: Float, down: Float): Float = lerp(length, minOf(lengthLater, down - high * size), there.coerceIn(0f, 1f))
 }
 
-/** The three on their threads, for as long as the land is there. */
+/** The three on their threads, for as long as the land is there. How long those are is asked for each time, in dp. */
 internal class Hanging {
     private val pendulums = Hung.entries.map { Pendulum(it.turn) }
 
-    fun swing(seconds: Float, now: Float, down: Float, there: Float) = pendulums.forEachIndexed { i, one ->
+    fun swing(seconds: Float, now: Float, down: Float, long: (Hung) -> Float) = pendulums.forEachIndexed { i, one ->
         // There is always a little wind.
-        one.swing(seconds, length(Hung.entries[i], there), down + 0.035f * sin(now * 0.9f + i * 2f))
+        one.swing(seconds, long(Hung.entries[i]), down + 0.035f * sin(now * 0.9f + i * 2f))
     }
 
     /** A finger that moved [by] dp a second at [at] takes along what it touches. Whether there was something. */
-    fun Density.push(at: Offset, by: Float, width: Float, there: Float): Boolean {
+    fun Density.push(at: Offset, by: Float, width: Float, long: (Hung) -> Float): Boolean {
         val touched = Hung.entries.indices.filter { i ->
             val one = Hung.entries[i]
-            val length = length(one, there)
+            val length = long(one)
             val middle = Offset(one.across * width - sin(pendulums[i].turn) * length.dp.toPx(), cos(pendulums[i].turn) * (length + one.size).dp.toPx())
             (at - middle).getDistance() < (one.size + 22).dp.toPx()
         }
-        touched.forEach { pendulums[it].push(-by / length(Hung.entries[it], there)) }
+        touched.forEach { pendulums[it].push(-by / long(Hung.entries[it]).coerceAtLeast(Pendulum.SHORTEST)) }
         return touched.isNotEmpty()
     }
 
     fun turn(one: Hung): Float = pendulums[one.ordinal].turn
 
-    private fun length(one: Hung, there: Float) = lerp(one.length, one.lengthLater, there.coerceIn(0f, 1f))
-
     /** Draws them [let down] by so much each: 0 is still above the screen. */
-    fun DrawScope.draw(faces: Map<Hung, Face>, thread: Color, there: Float, letDown: (Int) -> Float) = Hung.entries.forEach { one ->
+    fun DrawScope.draw(faces: Map<Hung, Face>, thread: Color, long: (Hung) -> Float, letDown: (Int) -> Float) = Hung.entries.forEach { one ->
         val down = letDown(one.ordinal)
         if (down <= 0f) return@forEach
         // What hangs is higher than its thread is long: all of it starts above the screen.
-        val length = (length(one, there) + ABOVE + 3 * one.size).dp.toPx() * down - (ABOVE + 3 * one.size).dp.toPx()
+        val length = (long(one) + ABOVE + 3 * one.size).dp.toPx() * down - (ABOVE + 3 * one.size).dp.toPx()
         withTransform({
             translate(one.across * size.width, 0f)
             rotate(turn(one) * 180 / PI.toFloat(), Offset.Zero)

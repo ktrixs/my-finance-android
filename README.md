@@ -116,9 +116,11 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
   from there the hills come up with the app's name while the figures are read. Then the closest hill rises and brings the PIN's
   keys, or the first page of the setup. It takes a second and a quarter. A tap ends it, a reminder, the widget and a shortcut
   leave it out, and so does a switch in Settings. `AppStartTest` compares the three pictures dot by dot, so change them together.
+  Nothing moves before Android has handed its screen over: it gives an app two seconds for that, and helps itself after them.
 - **The land is dressed for the time of year** (`Season`): clouds and a paper plane, or stars at night; from 10 to 30 December
   strings of pennants or lights, and a bauble, a coin and a lidded basket that swing with the phone and with a finger
-  (`Hanging`, `Tilt`); fireworks from 31 December to 3 January.
+  (`Hanging`, `Tilt`); fireworks from 31 December to 3 January. None of it comes down over what a page says, and no hill
+  comes up behind it, however low the phone is (`LockScreenTest`).
 - **Drawn for slow phones too.** What moves is made of small shapes with few corners, each made once for the size of the screen
   (`Shapes.kt`), and only values that are read while drawing change from one picture to the next.
 - **Nothing lies over the lock.** The setup, the PIN page and what the app opens with cover the app (`Lockable`), and sheets

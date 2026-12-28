@@ -128,6 +128,7 @@ import app.myfinance.ui.independence.IndependenceContent
 import app.myfinance.ui.independence.IndependenceStateBuilder
 import app.myfinance.ui.insights.InsightsContent
 import app.myfinance.ui.insights.InsightsStateBuilder
+import app.myfinance.ui.land.Season
 import app.myfinance.ui.loans.LoansContent
 import app.myfinance.ui.loans.LoansStateBuilder
 import app.myfinance.ui.loans.LoansUiState
@@ -1306,6 +1307,13 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "w360dp-h592dp-xhdpi")
     fun lockSmall() = still("23-lock-small") { LockContent(typing.copy(pin = "", error = "Wrong PIN")) }
+
+    /** With the three buttons at the bottom of the screen, on a phone that isn't as high as today's. */
+    @Test @Config(qualifiers = "w360dp-h688dp-xhdpi")
+    fun lockWithButtons() = still("23-lock-360x688") { LockContent(typing.copy(pin = ""), season = Season.HOLIDAYS) }
+
+    @Test @Config(qualifiers = "w360dp-h688dp-xhdpi")
+    fun lockWithButtonsDark() = still("23-lock-360x688-dark", dark = true) { LockContent(typing.copy(length = 4), onFingerprint = {}, season = Season.HOLIDAYS) }
 
     @Test @Config(qualifiers = "w846dp-h387dp-420dpi")
     fun lockLow() = still("23-lock-low-dark", dark = true) { LockContent(typing, onFingerprint = {}) }

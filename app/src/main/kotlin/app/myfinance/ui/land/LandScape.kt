@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Density
@@ -96,8 +97,11 @@ internal class LandLife(private val tilt: Tilt, still: Boolean = false) {
     /** To the side the phone is held to: -1 to 1. */
     val aslant: Float get() = sin(tilt.down)
 
-    /** Goes on until this is cancelled, but not for long without anybody there: a phone left on a table has nothing to draw. */
-    suspend fun goesOn(there: () -> Float) {
+    /**
+     * Goes on until this is cancelled, but not for long without anybody there: a phone left on a table has nothing to draw.
+     * [long] is how long the threads of what hangs in the sky are.
+     */
+    suspend fun goesOn(long: (Hung) -> Float) {
         if (withoutAnimations()) {
             seconds = STILL
             return
@@ -111,7 +115,7 @@ internal class LandLife(private val tilt: Tilt, still: Boolean = false) {
             withFrameNanos { now ->
                 val passed = (now - last) / 1e9f
                 last = now
-                hanging.swing(passed, seconds, tilt.down, there())
+                hanging.swing(passed, seconds, tilt.down, long)
                 seconds += passed
             }
         }
@@ -130,13 +134,21 @@ internal class LandLife(private val tilt: Tilt, still: Boolean = false) {
 /** Whether Android was asked to remove animations. */
 internal suspend fun withoutAnimations(): Boolean = currentCoroutineContext()[MotionDurationScale]?.scaleFactor == 0f
 
+/**
+ * What time does to the land once it has [begun]. Until then Android hands its own start screen over to the app, for which
+ * the app is to have its hands free: a phone that takes more than two seconds for that gets it wrong.
+ */
 @Composable
-internal fun rememberLandLife(there: () -> Float): LandLife {
+private fun rememberLandLife(begun: () -> Boolean, long: (Hung) -> Float): LandLife {
     val still = LocalInspectionMode.current
     val tilt = rememberTilt(follows = !still)
     val life = remember(tilt) { LandLife(tilt, still) }
-    val goes by rememberUpdatedState(there)
-    if (!still) LaunchedEffect(life) { life.goesOn { goes() } }
+    val threads by rememberUpdatedState(long)
+    val began by rememberUpdatedState(begun)
+    if (!still) LaunchedEffect(life) {
+        snapshotFlow { began() }.first { it }
+        life.goesOn { threads(it) }
+    }
     return life
 }
 
@@ -144,8 +156,8 @@ internal fun rememberLandLife(there: () -> Float): LandLife {
  * The land over the whole screen: the sky with the sun, what hangs or flies in it, and the hills. It begins where Android's
  * start screen leaves off, [came] milliseconds ago, and stands as [stands] says. Where it doesn't begin with the app
  * ([returns]) only the sun has yet to rise. What hangs in the sky does so for the app's name, and higher once a page is
- * [there]; the sky is [bare] when there is no room for any of it. As the page [leaves], all of it turns into the land
- * [ahead]; without one the closest hill comes up over everything.
+ * [there], whose words begin so far [down]; the sky is [bare] when there is no room for any of it. As the page [leaves], all
+ * of it turns into the land [ahead]; without one the closest hill comes up over everything.
  */
 @Composable
 internal fun LandScape(
@@ -154,16 +166,19 @@ internal fun LandScape(
     stands: Density.(Size) -> Stand,
     modifier: Modifier = Modifier,
     there: () -> Float = { 0f },
+    down: () -> Float = { Float.MAX_VALUE },
     bare: () -> Float = { 0f },
     leaves: () -> Float = { 0f },
     ahead: LandAhead? = LocalLandAhead.current,
-    life: LandLife = rememberLandLife(there),
     returns: Boolean = false,
     top: Float = 0f,
     hop: () -> Float = { 0f },
 ) {
     val colors = AppTheme.colors
     val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current.density
+    val long: (Hung) -> Float = { it.thread(there(), down() / density) }
+    val life = rememberLandLife(begun = { came() > 0f }, long)
     Spacer(
         modifier
             .fillMaxSize()
@@ -174,14 +189,14 @@ internal fun LandScape(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     life.touched()
                     val width = size.width.toFloat()
-                    if (with(life.hanging) { push(down.position, if (down.position.x > width / 2) -NUDGE else NUDGE, width, there()) }) {
+                    if (with(life.hanging) { push(down.position, if (down.position.x > width / 2) -NUDGE else NUDGE, width, long) }) {
                         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     }
                     do {
                         val event = awaitPointerEvent()
                         event.changes.forEach { finger ->
                             val moved = finger.positionChange().x / density / ((finger.uptimeMillis - finger.previousUptimeMillis).coerceAtLeast(1) / 1000f)
-                            with(life.hanging) { push(finger.position, moved * 0.12f, width, there()) }
+                            with(life.hanging) { push(finger.position, moved * 0.12f, width, long) }
                         }
                     } while (event.changes.any { it.pressed })
                 }
@@ -223,7 +238,7 @@ internal fun LandScape(
                         fair?.run { draw(seconds, way, ::comes) }
                         fireworks?.run { draw(seconds, way) }
                         garlands?.run { draw(seconds, ::comes) }
-                        faces?.let { with(life.hanging) { draw(it, land.thread, way) { i -> comes(i + 1) } } }
+                        faces?.let { with(life.hanging) { draw(it, land.thread, long) { i -> comes(i + 1) } } }
                     }
 
                     val swells = 1f + 0.045f * hop()

@@ -59,6 +59,8 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) requests.ask(opens)
         // Whoever comes for something, or comes back to an app that Android had put away, goes on to it.
         if (opens != null || savedInstanceState != null) start.hurry()
+        // For whoever comes back Android shows the page as it was, and has no start screen to hand over.
+        if (savedInstanceState != null) start.seen()
         // The database is opened and read while the first screen is being put together, not after it.
         lifecycleScope.launch(Dispatchers.Default) { analytics.get().ledger.first { it != null } }
         lifecycleScope.launch(Dispatchers.Default) { root.appearance.filterNotNull().collect { it.tellAndroid(this@MainActivity) } }
@@ -70,8 +72,8 @@ class MainActivity : FragmentActivity() {
             ColourChange(appearance.isDark()) { dark ->
                 MyFinanceTheme(dark) {
                     val background = MaterialTheme.colorScheme.background
-                    LaunchedEffect(dark) {
-                        paint = { paintAround(dark, background) }
+                    LaunchedEffect(dark, start.over) {
+                        paint = { paintAround(dark, background, opens = !start.over) }
                         paint()
                     }
                     CompositionLocalProvider(LocalAppStart provides start) { AppRoot(root) }
@@ -82,7 +84,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        requests.ask(opensFrom(intent))
+        val opens = opensFrom(intent)
+        requests.ask(opens)
+        if (opens != null) start.hurry()
     }
 
     /** Leaves Android's start screen up for the moment it takes to know whether to show setup, the lock or Home. */
