@@ -115,6 +115,8 @@ data class InsightsActions(
     val onOpenBudgets: () -> Unit = {},
     val onOpenLoans: () -> Unit = {},
     val onOpenIndependence: () -> Unit = {},
+    /** To what moved on I&M without an alert. */
+    val onOpenUntold: () -> Unit = {},
 )
 
 @Composable
@@ -125,12 +127,13 @@ fun InsightsScreen(
     onOpenBudgets: () -> Unit,
     onOpenLoans: () -> Unit,
     onOpenIndependence: () -> Unit,
+    onOpenUntold: () -> Unit,
     viewModel: InsightsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectWhenSeen { it.loading }
     InsightsContent(
         state,
-        InsightsActions(viewModel::setMonth, viewModel::setCurrency, onOpenCategory, onOpenPayee, onOpenSort, onOpenBudgets, onOpenLoans, onOpenIndependence),
+        InsightsActions(viewModel::setMonth, viewModel::setCurrency, onOpenCategory, onOpenPayee, onOpenSort, onOpenBudgets, onOpenLoans, onOpenIndependence, onOpenUntold),
     )
 }
 

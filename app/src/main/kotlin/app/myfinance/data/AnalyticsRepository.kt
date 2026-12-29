@@ -44,9 +44,12 @@ import app.myfinance.insights.SalaryPlanner
 import app.myfinance.insights.SamePeople
 import app.myfinance.insights.Txn
 import app.myfinance.insights.UnnamedCharges
+import app.myfinance.insights.Untold
+import app.myfinance.insights.UntoldMoney
 import app.myfinance.insights.UsdtRate
 import app.myfinance.insights.UsdtRates
 import app.myfinance.parser.Direction
+import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.Wallet
 import java.time.Instant
@@ -86,6 +89,9 @@ data class LedgerRow(
     /** The app can't tell what this was for and asks you: a payment to someone it knows nothing about, unless it came back. */
     val unsorted: Boolean get() = categorized.source == CategorySource.UNSORTED && entity.direction == Direction.DEBIT && categorized.countsMinor > 0
 
+    /** You had it counted from I&M's balances, because no alert told of it. */
+    val countedByYou: Boolean get() = entity.source == SourceChannel.MANUAL && wallet.type == Wallet.IM_BANK
+
     /** Its amounts as they add up in [currency]: everything counts in RWF, and Binance on its own in USDT. */
     fun countedIn(currency: String): Categorized = if (currency == RWF) inRwf else categorized
 
@@ -118,6 +124,11 @@ data class Ledger(
 
     /** What the app can't tell the category of, by who got it and newest first; what names no one is under null. */
     val unsorted: Map<String?, List<LedgerRow>> by lazy { rows.filter { it.unsorted }.groupBy { it.categorized.matchKey } }
+
+    private val untold = HashMap<LocalDate, List<Untold>>()
+
+    /** What moved on your I&M account without an alert, as far as that can be said on [today]. None of it is in any figure. */
+    fun untold(today: LocalDate): List<Untold> = synchronized(untold) { untold.getOrPut(today) { if (example != null) emptyList() else UntoldMoney.find(categorized, today) } }
 
     /** What such a payment was most likely for. */
     val likely: Likely by lazy { Likely(inRwf) }
@@ -437,6 +448,9 @@ class AnalyticsRepository @Inject constructor(
             }
             val categorizer = Categorizer(rules.byAge(), settings, shown.map { it.third })
             val first = shown.map { (e, wallet, txn) -> LedgerRow(e, wallet, categorizer.categorize(txn)) }
+            // What you had counted because no alert told of it goes once one does.
+            val twice = if (first.any { it.countedByYou }) UntoldMoney.toldAfterAll(first.map { it.categorized }) else emptySet()
+            if (twice.isNotEmpty()) return build(txs.filter { it.id !in twice }, wallets, rules, settlements, settings, planned, today, usdtRate)
             // Loans may re-file repayments, so they are worked out before anything is added up.
             val loans = Loans.build(first.map { it.categorized }, settlements.map(::toSettlement))
             val withLoans = first.mapIndexed { i, row -> row.copy(categorized = loans.categorized[i]) }

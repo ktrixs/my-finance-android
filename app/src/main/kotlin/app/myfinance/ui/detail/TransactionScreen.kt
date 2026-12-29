@@ -477,7 +477,12 @@ fun TransactionContent(
         AppDialog(
             onDismissRequest = { confirmRemove = false },
             title = { Text("Remove this transaction?") },
-            text = { Text("It disappears from your lists and totals. If the same alert arrives again it stays removed.") },
+            text = {
+                Text(
+                    if (detail?.row?.countedByYou == true) "No figure counts it then, and I&M's page lists it again as money without an alert."
+                    else "It disappears from your lists and totals. If the same alert arrives again it stays removed.",
+                )
+            },
             confirmButton = {
                 SmallButton("Remove", onClick = {
                     confirmRemove = false

@@ -3,7 +3,7 @@ package app.myfinance.insights
 import java.time.format.TextStyle
 import java.util.Locale
 
-enum class InsightKind { BUDGET, UNSORTED, OVERDRAFT }
+enum class InsightKind { BUDGET, UNSORTED, OVERDRAFT, UNTOLD }
 
 /** One short observation about the month, in plain words. */
 data class Insight(

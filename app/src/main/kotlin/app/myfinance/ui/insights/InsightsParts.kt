@@ -97,6 +97,7 @@ internal fun StandsOut(page: MonthPage) = PagePart("What stands out") {
             val key = insight.categoryKey
             when {
                 insight.kind == InsightKind.UNSORTED -> page.actions.onOpenSort()
+                insight.kind == InsightKind.UNTOLD -> page.actions.onOpenUntold()
                 insight.kind == InsightKind.BUDGET && key == null -> page.actions.onOpenBudgets()
                 key != null -> page.actions.onOpenCategory(key, page.summary.month, page.currency)
             }

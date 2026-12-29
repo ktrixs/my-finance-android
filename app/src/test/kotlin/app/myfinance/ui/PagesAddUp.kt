@@ -9,8 +9,8 @@ import app.myfinance.insights.Analytics
 import app.myfinance.insights.Budget
 import app.myfinance.insights.Categories
 import app.myfinance.insights.CategoryType
+import app.myfinance.insights.InsightKind
 import app.myfinance.insights.MonthSummary
-import app.myfinance.parser.Wallet
 import app.myfinance.ui.activity.ActivityStateBuilder
 import app.myfinance.ui.activity.FlowFilter
 import app.myfinance.ui.activity.WalletFilter
@@ -91,6 +91,12 @@ internal class PagesAddUp(
         same("$at, the month before in six months", page.flows[page.flows.size - 2].spentMinor, m.previousSpentMinor)
         page.overallBudget?.let { same("$at, the budget with what was set aside", m.spentMinor, it.spentMinor + page.paymentsSpentMinor) }
         if (budgets.none { it.countsIn(month) }) page.insights.filter { "budget" in it.title }.forEach { wrong += "$at: \"${it.title}\", and there was no budget yet" }
+        page.insights.firstOrNull { it.kind == InsightKind.UNTOLD }?.let { card ->
+            val listed = ledger.untold(today).filter { it.month == month }.map { it.minor }
+            for (sum in listOf(-listed.filter { it < 0 }.sum(), listed.filter { it > 0 }.sum())) {
+                if (sum > 0 && Money.format(sum, currency) !in card.title) wrong += "$at: \"${card.title}\", and I&M's page lists $sum"
+            }
+        }
         m.places.forEach { place ->
             val shop = PayeeStateBuilder.build(ledger, place.matchKey!!, today, asked = month, currency = currency)
             same("$at, ${place.name} on its own page", place.amountMinor, shop.shown.minor)
@@ -235,15 +241,6 @@ internal class PagesAddUp(
             val own = ledger.loans.accounts.first { it.key == person.key && it.currency == person.currency }
             val back = PayeeStateBuilder.build(ledger, person.key, today, currency = person.currency).loan ?: continue
             if (person.balanceMinor != 0L) same("Loans, ${person.name}", own.balanceMinor, (back.lentMinor - back.backMinor).let { if (back.youLent) it else -it })
-        }
-    }
-
-    /** For every account whose messages state a balance: where one balance and the next message don't lead to the next balance. */
-    fun gaps(wallet: Wallet): List<String> {
-        val points = ledger.balances.filter { p -> summaries.any { it.wallet.id == p.walletId && it.wallet.type == wallet } }.sortedWith(compareBy({ it.at }, { it.id }))
-        return points.zipWithNext().mapNotNull { (a, b) ->
-            val expected = a.balanceMinor + b.changeMinor
-            if (expected == b.balanceMinor) null else "${b.at}: ${a.balanceMinor} and ${b.changeMinor} make $expected, the message says ${b.balanceMinor} (${b.balanceMinor - expected})"
         }
     }
 }

@@ -43,6 +43,14 @@ class PagesAddUpTest {
     fun `with money that came back`() = check(data.backLedger)
 
     @Test
+    fun `with money that moved on I&M without an alert, before and after it is counted`() {
+        for (ledger in listOf(data.untoldLedger(), data.untoldLedger(data.countedByYou))) {
+            assertTrue("something no alert told of", ledger.untold(data.today).isNotEmpty())
+            check(ledger, data.summariesOf(ledger.rows.map { it.entity }))
+        }
+    }
+
+    @Test
     fun `with Binance typed in, and connected with its card`() {
         check(data.binanceLedger, plan = plan, binance = data.binanceState)
         check(data.cardLedger(), plan = plan, binance = data.cardState())

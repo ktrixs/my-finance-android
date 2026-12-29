@@ -23,6 +23,7 @@ import app.myfinance.ui.components.walletIcon
 import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.pay.PayButtons
 import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.untold.UntoldBox
 
 /** Where an account's page leads. */
 data class AccountActions(
@@ -32,6 +33,8 @@ data class AccountActions(
     /** Everything on this account, in Activity. */
     val onOpenActivity: () -> Unit = {},
     val onPay: (PayRoute) -> Unit = {},
+    /** To what moved on I&M without an alert. */
+    val onOpenUntold: () -> Unit = {},
 )
 
 @Composable
@@ -74,6 +77,9 @@ fun AccountContent(state: HomeUiState, type: Wallet, actions: AccountActions = A
             }
             state.bankNotice?.takeIf { type == Wallet.IM_BANK }?.let { notice ->
                 item("bank") { BankNoticeCard(notice, actions.onOpenSettings, Modifier.animateItem().padding(horizontal = ScreenPadding).padding(top = 16.dp)) }
+            }
+            if (account.untold.isNotEmpty()) {
+                item("untold") { UntoldBox(account.untold, actions.onOpenUntold, Modifier.animateItem().padding(horizontal = ScreenPadding).padding(top = 16.dp)) }
             }
             if (account.recent.isEmpty()) {
                 item("none") {

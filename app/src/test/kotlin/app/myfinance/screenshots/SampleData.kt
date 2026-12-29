@@ -464,6 +464,43 @@ object SampleData {
         AnalyticsRepository.build(newestFirst(all), wallets, rules, settings = settings, planned = plannedPayments, usdtRate = rate)
     }
 
+    /** Two payments of one day, between which something left that no alert told of. */
+    private val beforeAndAfter: List<TransactionEntity> by lazy {
+        fun paid(id: Long, hour: Int, amount: Long, name: String) = schoolFees.copy(
+            id = id, amountMinor = amount, occurredAt = inDecember(9, hour, 10).toInstant(offset).toEpochMilli(),
+            counterparty = name, description = "MB EKASH TO $name PAY", externalId = "S$id", dedupKey = "sample:$id",
+        )
+        listOf(paid(430_001, 9, 30_000, "SAMUEL GATETE"), paid(430_002, 18, 6_500, "ANGEL RUSARO"))
+    }
+
+    /** What moved on I&M without an alert, to the hour. Only the balances of the alerts around it show it. */
+    private val untold = listOf(
+        LocalDateTime.of(2026, 10, 4, 9, 0) to 240_000L,
+        LocalDateTime.of(2026, 11, 17, 10, 0) to -12_040L,
+        LocalDateTime.of(2026, 12, 9, 14, 0) to -86_040L,
+    )
+
+    /** The half year with money that moved on I&M without an alert, and with the [counted] of it. */
+    fun untoldLedger(vararg counted: TransactionEntity): Ledger {
+        var holds = 1_180_000L
+        val waiting = untold.toMutableList()
+        val payments = (transactions + beforeAndAfter).sortedBy { it.occurredAt }.map { t ->
+            if (t.walletId != 3L) return@map t
+            while (waiting.isNotEmpty() && waiting.first().first.toInstant(offset).toEpochMilli() < t.occurredAt) holds += waiting.removeAt(0).second
+            holds += if (t.direction == Direction.CREDIT) t.amountMinor else -(t.amountMinor + t.feeMinor)
+            t.copy(balanceAfterMinor = holds)
+        }
+        return AnalyticsRepository.build(newestFirst(payments + counted), wallets, rules, settings = settings)
+    }
+
+    /** December's 86,040, as the app saves it once it is to be counted. */
+    val countedByYou: TransactionEntity by lazy {
+        schoolFees.copy(
+            id = 430_003, amountMinor = 86_040, occurredAt = inDecember(9, 18, 10).toInstant(offset).toEpochMilli(),
+            counterparty = null, description = null, source = SourceChannel.MANUAL, template = null, externalId = null, dedupKey = "sample:430003",
+        )
+    }
+
     private fun newestFirst(all: List<TransactionEntity>) = all.sortedWith(compareByDescending<TransactionEntity> { it.occurredAt }.thenByDescending { it.id })
 
     /** December's USDT, typed in on 10 December. */

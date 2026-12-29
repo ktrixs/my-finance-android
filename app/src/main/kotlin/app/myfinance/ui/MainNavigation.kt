@@ -63,6 +63,7 @@ import app.myfinance.ui.settings.SettingsScreen
 import app.myfinance.ui.sort.SortScreen
 import app.myfinance.ui.sort.Sorter
 import app.myfinance.ui.sort.SortsPayments
+import app.myfinance.ui.untold.UntoldScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.YearMonth
 import javax.inject.Inject
@@ -94,6 +95,7 @@ object Routes {
     const val PAY = "pay/{kind}?tx={tx}&loan={loan}&to={to}&contacts={contacts}"
     const val TOKENS = "tokens"
     const val TODAY = "today"
+    const val UNTOLD = "untold"
     const val ACCOUNT = "account/{wallet}"
 
     /** One account's own page. Binance has a page of its own kind. */
@@ -243,6 +245,7 @@ fun MainNavigation(
                     onOpenBudgets = { chosen = Tab.BUDGETS },
                     onOpenLoans = { screens.open(Routes.LOANS) },
                     onOpenIndependence = { screens.open(Routes.independence()) },
+                    onOpenUntold = { screens.open(Routes.UNTOLD) },
                 )
                 Tab.BUDGETS -> BudgetsScreen(onOpenPlan = { screens.open(Routes.PLAN) })
             }
@@ -306,6 +309,7 @@ private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenAc
     screen(Routes.TODAY) { onBack ->
         TodayScreen(TodayActions(onBack, onOpenTransaction = screens::openPayment, onOpenBudgets), home)
     }
+    screen(Routes.UNTOLD) { onBack -> UntoldScreen(onBack, onOpenTransaction = screens::openPayment, home) }
     screen(Routes.ACCOUNT, listOf(WALLET)) { onBack ->
         // What the page shows is part of what Home knows.
         val wallet = wallet()
@@ -317,6 +321,7 @@ private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenAc
                 onOpenTransaction = screens::openPayment,
                 onOpenActivity = { onOpenActivity(wallet) },
                 onPay = { screens.open(Routes.pay(it)) },
+                onOpenUntold = { screens.open(Routes.UNTOLD) },
             ),
             home,
         )

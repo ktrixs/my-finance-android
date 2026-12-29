@@ -146,6 +146,8 @@ object TxText {
     private fun unnamed(tx: TransactionEntity): String {
         val credit = tx.direction == Direction.CREDIT
         return when {
+            // Only Binance is typed in, in USDT.
+            tx.source == SourceChannel.MANUAL && tx.currency == "RWF" -> if (credit) "Came without an alert" else "Left without an alert"
             tx.source == SourceChannel.MANUAL -> when (tx.kind) {
                 TxKind.EXPENSE -> "Spent"
                 TxKind.INCOME -> "Received"
@@ -174,7 +176,7 @@ object TxText {
         SourceChannel.SMS -> if (wallet == Wallet.MOKASH) "MoKash SMS" else "MoMo SMS"
         SourceChannel.NOTIFICATION -> if (wallet == Wallet.MOKASH) "MoKash SMS notification" else "MoMo SMS notification"
         SourceChannel.EMAIL -> if (wallet == Wallet.BINANCE) "Binance card email" else "I&M alert email"
-        SourceChannel.MANUAL -> "Typed in by you"
+        SourceChannel.MANUAL -> if (wallet == Wallet.IM_BANK) "I&M's balances, counted by you" else "Typed in by you"
         SourceChannel.API -> "Binance, synced"
     }
 

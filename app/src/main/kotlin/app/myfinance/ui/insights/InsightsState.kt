@@ -20,6 +20,7 @@ import app.myfinance.insights.RecurringDetector
 import app.myfinance.insights.RecurringPayment
 import app.myfinance.insights.Rhythm
 import app.myfinance.ui.independence.IndependenceText
+import app.myfinance.ui.untold.UntoldText
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
@@ -119,7 +120,9 @@ object InsightsStateBuilder {
             summary = summary,
             comparison = comparison,
             difference = if (comparison == null) null else difference(summary, today),
-            insights = writer.write(summary, statuses),
+            insights = writer.write(summary, statuses) + listOfNotNull(
+                if (chosen == "RWF") UntoldText.insight(ledger.untold(today), shownMonth, summary.spentMinor) else null,
+            ),
             overallBudget = statuses.firstOrNull { it.budget.categoryKey == null },
             paymentsSpentMinor = (summary.spentMinor - budgetSummary.spentMinor).coerceAtLeast(0),
             months = months(all, current, chosen),

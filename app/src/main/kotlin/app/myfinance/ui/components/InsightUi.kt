@@ -47,12 +47,14 @@ fun insightIcon(kind: InsightKind): ImageVector = when (kind) {
     InsightKind.BUDGET -> AppIcons.ChartPie
     InsightKind.UNSORTED -> AppIcons.Shapes
     InsightKind.OVERDRAFT -> AppIcons.CreditCard
+    InsightKind.UNTOLD -> AppIcons.Bank
 }
 
 fun insightHue(kind: InsightKind): Hue = when (kind) {
     InsightKind.BUDGET -> Hue.YELLOW
     InsightKind.UNSORTED -> Hue.VIOLET
     InsightKind.OVERDRAFT -> Hue.ORANGE
+    InsightKind.UNTOLD -> Hue.BLUE
 }
 
 /** How strong words that say less are in the ink of a coloured field. */
