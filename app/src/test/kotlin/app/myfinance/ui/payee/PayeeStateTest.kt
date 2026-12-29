@@ -67,7 +67,7 @@ class PayeeStateTest {
         assertEquals(october, page(market, stopped).month)
         assertTrue("asked for, a month with nothing says so", page(market, stopped, asked = december).shown.nothing)
         val nextYear = PayeeStateBuilder.build(data.ledger, market, LocalDate.of(2027, 4, 10), asked = october)
-        assertEquals("a month from longer ago has the ones before it", (5L downTo 0).map(october::minusMonths) to october, nextYear.months.map { it.first } to nextYear.month)
+        assertEquals("a month from longer ago has the ones before it, since the first there is anything of", (3L downTo 0).map(october::minusMonths) to october, nextYear.months.map { it.first } to nextYear.month)
     }
 
     @Test

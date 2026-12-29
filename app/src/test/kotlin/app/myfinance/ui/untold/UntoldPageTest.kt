@@ -66,8 +66,8 @@ class UntoldPageTest {
         compose.setContent { MyFinanceTheme { UntoldContent(home(ledger), onCount = { counted += it }) } }
         compose.onNodeWithText("December 2026").assertIsDisplayed()
         compose.onNodeWithText("86,040\u00A0RWF left").assertIsDisplayed()
-        compose.onNodeWithText("Left on 9 Dec").assertIsDisplayed()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Came between 1 and 15 Oct"))
+        compose.onNodeWithText("Left on 9\u00A0Dec").assertIsDisplayed()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Came between 1 and 15\u00A0Oct"))
         compose.onAllNodesWithText("Count it").let { buttons -> buttons[buttons.fetchSemanticsNodes().lastIndex].performScrollTo().performClick() }
         assertEquals(listOf(240_000L), counted.map { it.minor })
     }

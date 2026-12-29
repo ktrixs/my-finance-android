@@ -294,14 +294,15 @@ private fun MonthFigure(state: PayeeUiState) {
 
 @Composable
 private fun AboutMonth(state: PayeeUiState, onMonth: (YearMonth) -> Unit) {
+    val bars = state.months.size > 1
     Text(
         monthWords(state),
         style = MaterialTheme.typography.bodyLarge,
         color = AppTheme.colors.muted,
         // There is less to say of the months before this one, but the bars stay where they are.
-        minLines = if (state.months.isNotEmpty() && state.usualMinor != null) 2 else 1,
+        minLines = if (bars && state.usualMinor != null) 2 else 1,
     )
-    if (state.months.isNotEmpty()) {
+    if (bars) {
         Spacer(Modifier.height(18.dp))
         MonthBars(
             state.months,

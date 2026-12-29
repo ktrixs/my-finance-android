@@ -113,7 +113,7 @@ object CategoryStateBuilder {
             backMinor = paid.sumOf { it.backMinor },
             cameInMinor = cameIn,
             onlyCameIn = onlyCameIn,
-            history = if (spending) Analytics.categoryByMonth(all, key, month, 6, currency) else emptyList(),
+            history = if (spending) Analytics.monthsBefore(all, key, month.plusMonths(1), 6, currency) else emptyList(),
             averageOf = full.map { it.first },
             averageMinor = Analytics.average(full),
             canBudget = spending && currency == "RWF",

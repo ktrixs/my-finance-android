@@ -337,25 +337,9 @@ object Analytics {
         return ((if (category.type == CategoryType.SPENDING) spendingByCategory(list) else incomeByCategory(list))[category]?.first) ?: 0L
     }
 
-    /** One category's spending for each of the [count] months ending with [end]. */
-    fun categoryByMonth(
-        all: List<Categorized>,
-        categoryKey: String,
-        end: YearMonth,
-        count: Int,
-        currency: String,
-    ): List<Pair<YearMonth, Long>> {
-        val mine = all.filter { it.txn.currency == currency }
-        return (count - 1 downTo 0).map { back ->
-            val month = end.minusMonths(back.toLong())
-            val list = mine.filter { it.txn.isIn(month) }
-            month to (spendingByCategory(list)[Categories.byKey(categoryKey)]?.first ?: 0L)
-        }
-    }
-
     /**
-     * What each of the [months] full months before [month] cost, the oldest first, for one category or, with a null key,
-     * everything. Months before your first transaction are not among them.
+     * What each of the [months] months before [month] cost, the oldest first, for one category or, with a null key,
+     * everything. Months before your first transaction are not among them: nothing is known about those.
      */
     fun monthsBefore(all: List<Categorized>, categoryKey: String?, month: YearMonth, months: Int, currency: String): List<Pair<YearMonth, Long>> {
         val mine = all.filter { it.txn.currency == currency }
@@ -371,8 +355,4 @@ object Analytics {
 
     /** What the middle one of [months] cost, which one very large payment doesn't change; of an even number the lower of the two. */
     fun usual(months: List<Pair<YearMonth, Long>>): Long? = months.map { it.second }.sorted().let { it.getOrNull((it.size - 1) / 2) }
-
-    /** The [average] of [monthsBefore]. */
-    fun averageMonthly(all: List<Categorized>, categoryKey: String?, month: YearMonth, months: Int, currency: String): Long? =
-        average(monthsBefore(all, categoryKey, month, months, currency))
 }

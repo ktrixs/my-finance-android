@@ -86,10 +86,10 @@ class BettingTest {
     fun `every month is settled on its own`() {
         val all = settled(bet(n(10), 40_000), payout(n(12), 90_000), bet(d(3), 30_000), payout(d(5), 10_000))
         assertEquals(listOf(0L to 50_000L, 20_000L to 0L), Analytics.cashFlow(all, dec, 2, "RWF").map { it.spentMinor to it.incomeMinor })
-        assertEquals(listOf(nov to 0L, dec to 20_000L), Analytics.categoryByMonth(all, Categories.BETTING.key, dec, 2, "RWF"))
+        assertEquals(listOf(nov to 0L, dec to 20_000L), Analytics.monthsBefore(all, Categories.BETTING.key, dec.plusMonths(1), 2, "RWF"))
         assertEquals(50_000L, Analytics.month(all, dec, "RWF", today).previousIncomeMinor)
         // A month ahead counts as nothing spent, not as less spent on everything else.
-        assertEquals(0L, Analytics.averageMonthly(all, Categories.BETTING.key, dec, 3, "RWF"))
+        assertEquals(0L, Analytics.average(Analytics.monthsBefore(all, Categories.BETTING.key, dec, 3, "RWF")))
     }
 
     @Test

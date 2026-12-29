@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -181,12 +182,18 @@ private fun Field(part: MapPart, place: Rect, currency: String, onClick: () -> U
         // What stands for the category: its icon, or how many the others are.
         val mark = @Composable { Mark(category, part.others, paint.icon) }
         val share = @Composable { Text(percent, style = Figures.row, color = paint.ink, maxLines = 1, softWrap = false) }
+        // What the name, the amount and the share take one under the other. Whatever has no room for all of them does without
+        // the amount: nothing in a field is ever cut, as half of a figure is another figure.
+        val type = MaterialTheme.typography
+        fun least(amount: TextStyle) = GAP + FIELD_EDGE * 2 + type.titleSmall.high + amount.high + type.labelMedium.high
+        val figure = if (room.wide >= 150.dp && room.high >= least(type.displaySmall)) type.displaySmall else Figures.note
+        val nameUnderMark = least(figure) + MARK + 7.dp
         when {
-            room.wide >= 124.dp && room.high >= 82.dp -> Column(Modifier.fillMaxSize().padding(FIELD_EDGE)) {
-                if (room.high >= 132.dp && category != null) {
+            room.wide >= 124.dp && room.high >= least(figure) -> Column(Modifier.fillMaxSize().padding(FIELD_EDGE)) {
+                if (room.high >= nameUnderMark && category != null) {
                     mark()
                     Spacer(Modifier.height(7.dp))
-                    Name(name, paint.ink, lines = 2)
+                    Name(name, paint.ink, lines = if (room.high >= nameUnderMark + type.titleSmall.high) 2 else 1)
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (category != null) {
@@ -197,19 +204,18 @@ private fun Field(part: MapPart, place: Rect, currency: String, onClick: () -> U
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                // Half of a figure is another figure, so a long one gets smaller where it would be cut.
-                val style = if (room.wide >= 150.dp) MaterialTheme.typography.displaySmall else Figures.note
+                // A long one gets smaller where it would be cut.
                 val inside = with(LocalDensity.current) { place.width.toDp() } - GAP - FIELD_EDGE * 2
                 AmountText(
                     part.minor,
                     currency,
-                    style = rememberFitting(listOf(Money.number(part.minor, currency)), style, inside),
+                    style = rememberFitting(listOf(Money.number(part.minor, currency)), figure, inside),
                     color = paint.ink,
                     showCurrency = false,
                 )
                 Text(percent, style = MaterialTheme.typography.labelMedium, color = paint.ink.copy(alpha = ON_FIELD))
             }
-            room.wide >= 124.dp && room.high >= 50.dp -> Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 7.dp)) {
+            room.wide >= 124.dp && room.high >= 60.dp -> Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 7.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (category != null) {
                         mark()
@@ -220,7 +226,7 @@ private fun Field(part: MapPart, place: Rect, currency: String, onClick: () -> U
                 Spacer(Modifier.weight(1f))
                 share()
             }
-            room.wide >= 44.dp && room.high >= 60.dp -> Column(Modifier.fillMaxSize().padding(10.dp)) {
+            room.wide >= 44.dp && room.high >= 66.dp -> Column(Modifier.fillMaxSize().padding(10.dp)) {
                 mark()
                 Spacer(Modifier.weight(1f))
                 share()
@@ -238,7 +244,7 @@ private fun Field(part: MapPart, place: Rect, currency: String, onClick: () -> U
 @Composable
 private fun Mark(category: Category?, others: Int, ink: Color) {
     if (category != null) {
-        Icon(categoryIcon(category), contentDescription = null, tint = ink, modifier = Modifier.size(20.dp))
+        Icon(categoryIcon(category), contentDescription = null, tint = ink, modifier = Modifier.size(MARK))
     } else {
         Text("+$others", style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 1, softWrap = false)
     }
@@ -251,6 +257,10 @@ private fun Name(name: String, ink: Color, lines: Int = 1) {
 
 /** How large a field is, measured in what fits in it: with larger letters there is less room in the same field. */
 private class Room(val wide: Dp, val high: Dp)
+
+private val TextStyle.high: Dp get() = lineHeight.value.dp
+
+private val MARK = 20.dp
 
 /** The smallest share with a field of its own, about as large as a finger, and the most fields a map has besides the others'. */
 private const val SMALLEST = 0.034

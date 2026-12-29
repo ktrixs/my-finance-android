@@ -5,6 +5,8 @@ import app.myfinance.insights.Insight
 import app.myfinance.insights.InsightKind
 import app.myfinance.insights.Untold
 import app.myfinance.ui.Format
+import app.myfinance.ui.unbroken
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -28,17 +30,20 @@ object UntoldText {
         val from = u.after.toLocalDate()
         val to = u.before.toLocalDate()
         return when {
-            from == to -> "on ${Format.dayMonth(to)}"
-            YearMonth.from(from) == u.month -> "between ${from.dayOfMonth} and ${Format.dayMonth(to)}"
-            else -> "between ${Format.dayMonth(from)} and ${Format.dayMonth(to)}"
+            from == to -> "on ${day(to)}"
+            YearMonth.from(from) == u.month -> "between ${from.dayOfMonth} and ${day(to)}"
+            else -> "between ${day(from)} and ${day(to)}"
         }
     }
+
+    /** A date that never breaks over two lines. */
+    private fun day(date: LocalDate) = Format.dayMonth(date).unbroken()
 
     /** What shows it: "I&M had 240,300 RWF after the alert of 07:30, and 60,260 RWF before the one of 19:40." */
     fun proof(u: Untold): String {
         fun amount(minor: Long) = Money.format(minor, "RWF")
         val sameDay = u.after.toLocalDate() == u.before.toLocalDate()
-        fun whenItCame(at: LocalDateTime) = (if (sameDay) "" else Format.dayMonth(at.toLocalDate()) + ", ") + at.format(TIME)
+        fun whenItCame(at: LocalDateTime) = (if (sameDay) "" else day(at.toLocalDate()) + ", ") + at.format(TIME)
         val known = u.toMinor - u.fromMinor - u.minor
         val days = ChronoUnit.DAYS.between(u.after.toLocalDate(), u.before.toLocalDate())
         return listOfNotNull(

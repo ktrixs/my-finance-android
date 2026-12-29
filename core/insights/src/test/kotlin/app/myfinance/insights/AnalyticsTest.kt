@@ -132,10 +132,10 @@ class AnalyticsTest {
         assertEquals(50_000L, flow[1].spentMinor)
         assertEquals(450_000L - 78_772L, flow[2].netMinor)
         // Only November counts: there is nothing before it.
-        assertEquals(50_000L, Analytics.averageMonthly(sample, null, dec, 3, "RWF"))
-        assertEquals(10_000L, Analytics.averageMonthly(sample, Categories.GROCERIES.key, dec, 3, "RWF"))
-        val groceries = Analytics.categoryByMonth(sample, Categories.GROCERIES.key, dec, 2, "RWF")
-        assertEquals(listOf(10_000L, 20_000L), groceries.map { it.second })
+        assertEquals(50_000L, Analytics.average(Analytics.monthsBefore(sample, null, dec, 3, "RWF")))
+        assertEquals(10_000L, Analytics.average(Analytics.monthsBefore(sample, Categories.GROCERIES.key, dec, 3, "RWF")))
+        val groceries = Analytics.monthsBefore(sample, Categories.GROCERIES.key, dec.plusMonths(1), 6, "RWF")
+        assertEquals(listOf(YearMonth.of(2026, 11) to 10_000L, dec to 20_000L), groceries, "no month from before the first transaction")
     }
 
     @Test

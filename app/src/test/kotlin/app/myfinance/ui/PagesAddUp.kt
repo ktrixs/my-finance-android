@@ -1,6 +1,8 @@
 package app.myfinance.ui
 
 import app.myfinance.data.BinanceState
+import app.myfinance.data.IndependenceInputs
+import app.myfinance.data.IndependenceSettings
 import app.myfinance.data.Ledger
 import app.myfinance.data.LedgerRow
 import app.myfinance.data.Money
@@ -10,7 +12,10 @@ import app.myfinance.insights.Budget
 import app.myfinance.insights.Categories
 import app.myfinance.insights.CategoryType
 import app.myfinance.insights.InsightKind
+import app.myfinance.insights.LeftToday
 import app.myfinance.insights.MonthSummary
+import app.myfinance.insights.PlanFit
+import app.myfinance.parser.Wallet
 import app.myfinance.ui.activity.ActivityStateBuilder
 import app.myfinance.ui.activity.FlowFilter
 import app.myfinance.ui.activity.WalletFilter
@@ -19,11 +24,14 @@ import app.myfinance.ui.category.CategoryStateBuilder
 import app.myfinance.ui.components.TxItem
 import app.myfinance.ui.home.BankLink
 import app.myfinance.ui.home.HomeStateBuilder
+import app.myfinance.ui.home.HomeUiState
 import app.myfinance.ui.home.LeftText
 import app.myfinance.ui.home.PlanSettings
 import app.myfinance.ui.insights.InsightsStateBuilder
 import app.myfinance.ui.loans.LoansStateBuilder
 import app.myfinance.ui.payee.PayeeStateBuilder
+import app.myfinance.ui.plan.PlanBasis
+import app.myfinance.ui.plan.PlanStateBuilder
 import app.myfinance.widget.WidgetContent
 import java.time.LocalDate
 import java.time.YearMonth
@@ -59,6 +67,8 @@ internal class PagesAddUp(
         activity()
         home()
         loans()
+        plan()
+        independence()
         return wrong
     }
 
@@ -78,6 +88,8 @@ internal class PagesAddUp(
         same("$at, its days", m.spentMinor, m.dailySpent.sum())
         same("$at, its bars less what betting gave back", m.spentMinor, m.dailyOut.sum() - m.betBackMinor)
         same("$at, what came in", m.incomeMinor, m.incomeCategories.sumOf { it.amountMinor })
+        same("$at, left over", m.netMinor, m.incomeMinor - m.spentMinor)
+        same("$at, regular payments", page.recurringMonthlyMinor, page.recurring.sumOf { it.monthlyMinor })
         if (m.categories.any { it.amountMinor > 0 }) same("$at, its shares", 100, m.categories.sumOf { it.percent.toLong() })
         same("$at, its fees", m.categories.firstOrNull { it.category == Categories.FEES }?.amountMinor ?: 0, m.fees.sumOf { it.amountMinor })
         page.difference?.let { d ->
@@ -144,7 +156,7 @@ internal class PagesAddUp(
                 same("$at, ${day.date}", day.spentMinor, day.items.sumOf { (-counted(it, currency)).coerceAtLeast(0) + if (key == Categories.FEES.key) it.fee?.minor ?: 0 else 0 })
             }
             if (betting == null) same("$at, its bar", if (page.onlyCameIn) 0 else page.totalMinor, page.history.last().second)
-            if (betting == null) same("$at, the month before", page.previousMinor, page.history[page.history.size - 2].second)
+            if (betting == null) same("$at, the month before", page.previousMinor, page.history.getOrNull(page.history.size - 2)?.second ?: 0)
             if (betting == null) page.history.filter { it.second < 0 }.forEach { wrong += "$at: ${it.first} is below nothing" }
         }
         if (page.places.isNotEmpty() && betting == null) {
@@ -231,6 +243,49 @@ internal class PagesAddUp(
         home.accounts.forEach { account ->
             same("${account.card.name}, the end of its line", account.trend.lastOrNull { it != null }, account.card.amountMinor)
         }
+        home.left?.let { today(home, it) }
+    }
+
+    /** The page of today's figure: what a day may cost by your money and by your budget, line by line. */
+    private fun today(home: HomeUiState, left: LeftToday) {
+        left.byMoney?.let { money ->
+            val safe = left.safe!!
+            // The overdraft has what it still allows on its card while nothing is owed.
+            val on = home.wallets.filter { it.type == Wallet.MOMO || it.type == Wallet.IM_BANK }.sumOf { it.amountMinor ?: 0 } +
+                home.wallets.filter { it.type == Wallet.MOMO_ADVANCE }.sumOf { (it.amountMinor ?: 0).coerceAtMost(0) }
+            same("Today, what MoMo and I&M hold", safe.availableMinor, on)
+            val spent = money.minor - safe.safeMinor
+            if (home.spentToday.all { it.currency == LedgerRow.RWF }) same("Today, spent from them", spent, left.takenMinor)
+            same("Today, your money", money.minor, safe.availableMinor + spent - safe.payments.sumOf { it.amountMinor } - safe.bills.sumOf { it.amountMinor } - safe.savingMinor)
+        }
+        left.byBudget?.let { same("Today, your budget", it.minor, left.budget!!.leftMinor + left.takenMinor - left.billsInBudgetMinor) }
+    }
+
+    /** A plan's parts make the salary, its lines make what there is to spend, and what a category takes is what its own page says. */
+    private fun plan() {
+        val basis = PlanBasis.from(ledger, today)
+        for (salary in listOf(300_000L, 865_000L, 2_400_000L)) {
+            val p = PlanStateBuilder.build(basis, "$salary", 20, hasBudgets = true).plan!!
+            val at = "The plan for $salary"
+            if (p.fit != PlanFit.SHORT) same("$at, the salary", salary, p.saveMinor + p.paymentsMinor + p.essentialMinor + p.flexibleMinor + p.leftOverMinor)
+            same("$at, the monthly budget", p.budgets().first { it.first == null }.second, p.spendMinor)
+            if (ledger.planned.payments.isEmpty()) p.lines.forEach { line ->
+                val page = CategoryStateBuilder.build(ledger, budgets, line.category.key, thisMonth, LedgerRow.RWF, today)
+                same("$at, ${line.category.name} on average", line.usualMinor, page.averageMinor)
+            }
+        }
+    }
+
+    /** What comes in and goes out in an average month is what Insights says of those months. */
+    private fun independence() {
+        val inputs = IndependenceInputs.from(ledger, summaries, binance, IndependenceSettings(plan.salaryMinor, plan.savePercent), today)
+        val average = inputs.basis.usual ?: return
+        val months = average.months.map { InsightsStateBuilder.build(ledger, budgets, it, LedgerRow.RWF, today).summary!! }
+        if (ledger.planned.payments.isEmpty()) {
+            same("Living off your savings, what comes in", average.incomeMinor, months.sumOf { it.incomeMinor } / months.size)
+            same("Living off your savings, what goes out", average.spentMinor, months.sumOf { it.spentMinor } / months.size)
+        }
+        inputs.start?.let { same("Living off your savings, what is left to live on", it.livingMinor, inputs.basis.incomeMinor - it.savingMinor) }
     }
 
     private fun loans() {

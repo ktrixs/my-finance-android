@@ -841,7 +841,7 @@ class ScreenshotTest {
         var sorted = 0
         compose.setContent { MyFinanceTheme { PlanContent(heavyState(), onOpenCategory = { opened = it }, onOpenSort = { sorted++ }) } }
         compose.onNodeWithText("was never sorted", substring = true).assertExists()
-        compose.onNodeWithText("Essentials keep what they usually take", substring = true).assertExists()
+        compose.onNodeWithText("Essentials keep what they take on average", substring = true).assertExists()
         compose.onNodeWithText("Sort spending").performScrollTo().performClick()
         assertEquals(1, sorted)
         compose.onNodeWithText("Card payments").performScrollTo().performClick()
@@ -2021,7 +2021,7 @@ class ScreenshotTest {
         )
         compose.setContent { MyFinanceTheme { CandidateList(candidates, onPick = {}) } }
         compose.onNodeWithText("81,600\u00A0RWF this month, usually 23,800").assertExists()
-        compose.onNodeWithText("About 64,400\u00A0RWF a month").assertExists()
+        compose.onNodeWithText("Usually about 64,400\u00A0RWF a month").assertExists()
         compose.onNodeWithText("8,000\u00A0RWF this month").assertExists()
         compose.onNodeWithText("Nothing spent recently").assertExists()
     }

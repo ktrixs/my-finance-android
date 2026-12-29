@@ -180,6 +180,7 @@ object PayeeStateBuilder {
         val last = if (asked != null && asked < current.minusMonths(MONTHS - 1L)) asked else current
         val six = (MONTHS - 1L downTo 0).map { last.minusMonths(it) }
         val byMonth = six.associateWith { month -> sums.of { it.txn.isIn(month) } }
+        val begins = ledger.countedIn(currency).filter { it.txn.currency == currency }.minOfOrNull { it.txn.date }?.let(YearMonth::from)
         val month = (picked ?: asked)?.takeIf { it in byMonth } ?: six.lastOrNull { !byMonth.getValue(it).nothing }
         val ever = sums.of { true }
         val lately = sums.shown.sortedByDescending { it.txn.at }
@@ -211,7 +212,8 @@ object PayeeStateBuilder {
             guess = sources.firstOrNull() == CategorySource.GUESS,
             filedBy = if (example) null else asking?.id ?: own.firstOrNull { it.entity.direction == wayOfMost }?.id ?: own.firstOrNull()?.id,
             asks = asking?.toItem(today)?.copy(ask = ledger.ask(asking, today)),
-            months = if (byMonth.values.any { it.times > 0 }) six.map { it to byMonth.getValue(it).minor } else emptyList(),
+            // Nothing is known of the months before the app's first transaction, so those have no bar.
+            months = if (byMonth.values.any { it.times > 0 }) six.filter { begins == null || it >= begins }.map { it to byMonth.getValue(it).minor } else emptyList(),
             month = month,
             shown = month?.let(byMonth::get) ?: ever,
             rhythm = Rhythm.of(lately.map { it.txn.date }, today),

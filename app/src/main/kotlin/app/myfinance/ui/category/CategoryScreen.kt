@@ -208,7 +208,7 @@ private fun MonthPart(category: Category, state: CategoryUiState) {
             },
         )
         if (back.isNotEmpty()) Text(back.joinToString(" "), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = muted)
-        if (state.history.any { it.second > 0 }) {
+        if (state.history.size > 1 && state.history.any { it.second > 0 }) {
             Spacer(Modifier.height(22.dp))
             MonthBars(state.history, state.currency)
         }
