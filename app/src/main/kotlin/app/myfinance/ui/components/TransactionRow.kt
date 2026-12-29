@@ -22,7 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.myfinance.data.LedgerRow
 import app.myfinance.insights.Analytics
-import app.myfinance.insights.Categories
+import app.myfinance.insights.Categorized
 import app.myfinance.insights.Category
 import app.myfinance.insights.CategoryType
 import app.myfinance.parser.Direction
@@ -33,25 +33,34 @@ import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.Figures
+import app.myfinance.ui.unbroken
 import java.time.LocalDate
 
-/** One transaction as a list shows it. [signedMinor] is negative for money out. */
+/** One transaction as a list shows it. What rows show, with their fees, adds up to the sums over a list. */
 @Immutable
 data class TxItem(
     val id: Long,
     val title: String,
     val subtitle: String,
     val category: Category,
+    /** Negative for money out. What it counts for, with what came back taken off, or all of it when it doesn't count. */
     val signedMinor: Long,
     val currency: String,
-    val transfer: Boolean,
     /** Under the amount: the time, or the day for older rows. */
     val time: String,
+    /** The amount is in what a list says went out or came in. What isn't stands in grey; see [Analytics.counts]. */
+    val counts: Boolean = true,
     /** What it counts for in RWF, for spending and income on Binance; null for everything else. */
     val rwfMinor: Long? = null,
+    /** What it cost on top, where the sums over the list have that in them. */
+    val fee: FeeItem? = null,
     /** It has no category yet, and this is where the list asks for one. */
     val ask: Ask? = null,
 )
+
+/** The fee of a payment, or the interest in what the overdraft took back. In RWF as soon as that is known. */
+@Immutable
+data class FeeItem(val minor: Long, val currency: String, val interest: Boolean = false)
 
 /** One day of a transaction list, with what was spent that day in RWF. */
 @Immutable
@@ -60,17 +69,8 @@ data class DayGroup(val date: LocalDate, val title: String, val spentMinor: Long
 /** What a row adds to what a list says went out, in RWF; see [Analytics.wentOut]. */
 fun LedgerRow.spendingMinor(): Long = if (inRwf.txn.currency == LedgerRow.RWF) Analytics.wentOut(inRwf) else 0
 
-/** What a row adds to what a list says came in, in RWF. */
-fun LedgerRow.incomeMinor(): Long {
-    val t = inRwf.txn
-    val credit = t.direction == Direction.CREDIT
-    return when {
-        t.currency != LedgerRow.RWF -> 0
-        categorized.category == Categories.BETTING -> if (credit) t.amountMinor else 0
-        categorized.category.type == CategoryType.INCOME -> if (credit) t.amountMinor else -t.amountMinor
-        else -> 0
-    }
-}
+/** What a row adds to what a list says came in, in RWF; see [Analytics.cameIn]. */
+fun LedgerRow.incomeMinor(): Long = if (inRwf.txn.currency == LedgerRow.RWF) Analytics.cameIn(inRwf) else 0
 
 /**
  * Rows (newest first) grouped by day, each day headed "Today", "Yesterday" or its date. By default a
@@ -86,7 +86,7 @@ fun groupByDay(
         DayGroup(
             date = date,
             title = Format.dayHeader(date, today),
-            spentMinor = dayTotal(dayRows).coerceAtLeast(0),
+            spentMinor = dayTotal(dayRows),
             items = dayRows.map(item),
         )
     }
@@ -97,20 +97,21 @@ fun groupByDay(
  */
 fun LedgerRow.toItem(today: LocalDate? = null, within: Wallet? = null): TxItem {
     val e = entity
-    val moneyIn = e.direction == Direction.CREDIT
+    val counts = Analytics.counts(categorized)
+    fun written(c: Categorized) = if (counts) c.countsMinor else c.txn.amountMinor
     val whenText = if (today != null) Format.rowTime(e.occurredAt, e.utcOffsetSeconds, today) else Format.time(e.occurredAt, e.utcOffsetSeconds)
-    val label = TxText.categoryLabel(this)
-    val subtitle = if (wallet.type == within) label else "$label · ${wallet.displayName}"
+    val fee = (inRwf.takeIf { it.txn.currency == LedgerRow.RWF } ?: categorized).txn
     return TxItem(
         id = e.id,
         title = TxText.title(this),
-        subtitle = subtitle,
+        subtitle = TxText.cameBack(this) ?: if (wallet.type == within) TxText.categoryLabel(this) else TxText.filedAndWhere(this),
         category = categorized.category,
-        signedMinor = if (moneyIn) e.amountMinor else -e.amountMinor,
+        signedMinor = if (e.direction == Direction.CREDIT) written(categorized) else -written(categorized),
         currency = e.currency,
-        transfer = categorized.category.type == CategoryType.TRANSFER,
         time = whenText,
-        rwfMinor = inRwf.txn.takeIf { it.currency != e.currency && categorized.category.type != CategoryType.TRANSFER }?.amountMinor,
+        counts = counts,
+        rwfMinor = inRwf.takeIf { it.txn.currency != e.currency && categorized.category.type != CategoryType.TRANSFER }?.let(::written),
+        fee = if (fee.feeMinor > 0) FeeItem(fee.feeMinor, fee.currency, interest = TxText.isInterest(this)) else null,
     )
 }
 
@@ -154,7 +155,7 @@ private fun Amount(item: TxItem) = AmountText(
     // RWF goes without saying: nearly everything is in it, and the page says so at its top.
     showCurrency = item.currency != LedgerRow.RWF,
     color = when {
-        item.transfer -> MaterialTheme.colorScheme.onSurfaceVariant
+        !item.counts -> MaterialTheme.colorScheme.onSurfaceVariant
         item.signedMinor > 0 -> AppTheme.colors.moneyIn
         else -> MaterialTheme.colorScheme.onSurface
     },
@@ -165,9 +166,15 @@ private fun Amount(item: TxItem) = AmountText(
 private fun Filed(item: TxItem, modifier: Modifier = Modifier) =
     Small(moneyWords(item.subtitle), modifier, maxLines = if (tightRows()) 2 else 1)
 
+/** "20,294 RWF · fee 100 · 14:32". */
 @Composable
-private fun WorthAndTime(item: TxItem) =
-    Small((item.rwfMinor?.let { moneyText(it, LedgerRow.RWF) + " · " } ?: "") + item.time)
+private fun WorthAndTime(item: TxItem) = Small(
+    listOfNotNull(
+        item.rwfMinor?.let { moneyText(it, LedgerRow.RWF) },
+        item.fee?.let { (if (it.interest) "interest " else "fee ") + if (it.currency == LedgerRow.RWF) moneyNumber(it.minor) else moneyText(it.minor, it.currency) }?.unbroken(),
+        item.time,
+    ).joinToString(" · "),
+)
 
 @Composable
 private fun Small(text: String, modifier: Modifier = Modifier, maxLines: Int = 1) = Text(

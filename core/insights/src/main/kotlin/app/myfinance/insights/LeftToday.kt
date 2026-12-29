@@ -91,9 +91,7 @@ data class LeftToday(
                 bills += bill
                 if (c.txn.wallet in PAID_FROM) fromAccounts += cost - bill
             }
-            // A refund can bring back more than the day cost.
-            val total = spent.coerceAtLeast(0)
-            val ofTheDay = (spent - bills).coerceAtLeast(0)
+            val ofTheDay = spent - bills
 
             val nextMonth = today.withDayOfMonth(1).plusMonths(1)
             val plannedKeys = if (planned.links.isEmpty()) emptySet() else all.filter { it.txn.id in planned.links }.mapNotNull { it.matchKey }.toSet()
@@ -103,10 +101,10 @@ data class LeftToday(
                 budget?.let { DaysMoney(it.leftMinor - billsInBudget, it.daysLeft) },
             ).filter { it.days > 0 }
             return LeftToday(
-                byMoney = safe?.let { DaysMoney(it.safeMinor + fromAccounts.coerceAtLeast(0), it.daysLeft) },
+                byMoney = safe?.let { DaysMoney(it.safeMinor + fromAccounts, it.daysLeft) },
                 byBudget = budget?.let { DaysMoney(it.leftMinor + ofTheDay - billsInBudget, it.daysLeft + 1) },
-                spentMinor = total,
-                billsMinor = total - ofTheDay,
+                spentMinor = spent,
+                billsMinor = bills,
                 safe = safe,
                 budget = budget,
                 billsInBudgetMinor = billsInBudget,

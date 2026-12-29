@@ -2,11 +2,15 @@ package app.myfinance.insights
 
 import app.myfinance.insights.TestTxns.categorize
 import app.myfinance.insights.TestTxns.txn
+import app.myfinance.parser.Direction
+import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
+import app.myfinance.parser.TxKind
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -72,6 +76,14 @@ class RecurringTest {
     }
 
     @Test
+    fun `a payment that came back is no habit`() {
+        val sent = (0..2).map { txn(LocalDate.of(2026, 10, 1).plusMonths(it.toLong()), 25_000, counterparty = "HILLTOP HOMES", override = Categories.HOME_RENT.key) }
+        val back = sent.map { it.copy(id = it.id + 1_000, at = it.at.plusHours(1), direction = Direction.CREDIT, kind = TxKind.REFUND) }
+        assertEquals(1, RecurringDetector.detect(categorize(*sent.toTypedArray()), today, "RWF").size)
+        assertTrue(RecurringDetector.detect(categorize(*(sent + back).toTypedArray()), today, "RWF").isEmpty())
+    }
+
+    @Test
     fun `irregular payments, cash-outs and stopped habits are not recurring`() {
         val txns = categorize(
             txn(LocalDate.of(2026, 9, 1), 5_000, counterparty = "CAFE NEZA"),
@@ -120,7 +132,25 @@ class BudgetTest {
     }
 
     @Test
-    fun `suggestions round up a little above the average`() {
+    fun `a budget says nothing about the months before you set it`() {
+        val since = Budget(null, 100_000, since = YearMonth.of(2026, 12))
+        assertFalse(since.countsIn(YearMonth.of(2026, 11)))
+        assertTrue(since.countsIn(YearMonth.of(2026, 12)))
+        assertTrue(since.countsIn(YearMonth.of(2027, 1)))
+        assertTrue(Budget(null, 100_000).countsIn(YearMonth.of(2026, 1)))
+    }
+
+    @Test
+    fun `only a budget that is used up says 100 percent`() {
+        val today = LocalDate.of(2026, 12, 20)
+        fun percent(spent: Long) = BudgetMath.status(Budget(null, 100_000), summary(mapOf(2 to spent), today)).percentUsed
+        assertEquals(99, percent(99_900))
+        assertEquals(100, percent(100_000))
+        assertEquals(112, percent(112_000))
+    }
+
+    @Test
+    fun `suggestions round up a little above what is usual`() {
         assertEquals(45_000L, BudgetMath.suggest(40_000))
         assertEquals(45_000L, BudgetMath.suggest(41_000))
         assertEquals(9_000L, BudgetMath.suggest(8_200))
@@ -163,6 +193,22 @@ class InsightWriterTest {
     }
 
     @Test
+    fun `what names nobody has no payee to remember`() {
+        val today = LocalDate.of(2026, 12, 20)
+        fun help(vararg txns: Txn) = writer.write(Analytics.month(categorize(*txns), YearMonth.of(2026, 12), "RWF", today)).single().text
+        val nameless = txn(LocalDate.of(2026, 12, 2), 86_000, template = null, source = SourceChannel.MANUAL)
+        val another = txn(LocalDate.of(2026, 12, 3), 4_000, template = null, source = SourceChannel.MANUAL)
+        val shop = txn(LocalDate.of(2026, 12, 10), 40_000, counterparty = "ZEBRA TRADING LTD")
+        assertEquals("This was one payment without a name, so only you can say what it was for.", help(nameless))
+        assertEquals("This was 2 payments without a name, so only you can say what they were for.", help(nameless, another))
+        assertEquals("This went to one payee the app doesn't know yet. Give each a category once and the app remembers.", help(shop))
+        assertEquals(
+            "This went to one payee the app doesn't know yet, and one payment without a name. Give each a category once and the app remembers.",
+            help(shop, nameless),
+        )
+    }
+
+    @Test
     fun `a budget running over comes first`() {
         val today = LocalDate.of(2026, 12, 20)
         val all = categorize(txn(LocalDate.of(2026, 12, 2), 60_000, counterparty = "CAFE NEZA"))
@@ -171,6 +217,17 @@ class InsightWriterTest {
         val first = writer.write(summary, listOf(status)).first()
         assertEquals(InsightKind.BUDGET, first.kind)
         assertEquals("Over your Eating out budget", first.title)
+        assertEquals("You've spent 60,000 RWF of 50,000 RWF, 10,000 RWF more than planned.", first.text)
+    }
+
+    @Test
+    fun `a month that is over has nothing left to watch, only what went over`() {
+        val november = YearMonth.of(2026, 11)
+        val all = categorize(txn(LocalDate.of(2026, 11, 5), 45_000, counterparty = "CAFE NEZA"))
+        val summary = Analytics.month(all, november, "RWF", LocalDate.of(2026, 12, 20))
+        fun told(limit: Long) = writer.write(summary, listOf(BudgetMath.status(Budget(Categories.EATING_OUT.key, limit), summary))).map { it.text }
+        assertEquals(emptyList<String>(), told(50_000))
+        assertEquals(listOf("You spent 45,000 RWF of 40,000 RWF, 5,000 RWF more than planned."), told(40_000))
     }
 }
 

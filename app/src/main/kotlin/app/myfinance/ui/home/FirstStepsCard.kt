@@ -78,7 +78,7 @@ internal fun FirstStepsCard(steps: FirstSteps, momoAlertsOff: Boolean, today: Lo
                 category = null,
                 currentMinor = steps.budgetMinor,
                 suggestedMinor = null,
-                averageMinor = null,
+                usualMinor = null,
                 onSave = set,
                 onRemove = if (steps.budgetMinor == null) null else ({ set(null) }),
                 onDismiss = done,

@@ -10,17 +10,20 @@ import app.myfinance.ingest.MessageIngestor
 import app.myfinance.ingest.TransactionMapper
 import app.myfinance.insights.BalanceHistory
 import app.myfinance.insights.BinanceBook
+import app.myfinance.insights.Untold
 import app.myfinance.parser.Direction
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import java.math.BigDecimal
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 
 /** A wallet with the figure its card shows. */
 data class WalletSummary(
@@ -35,7 +38,7 @@ data class WalletSummary(
     val overdraftAt: Long?,
 )
 
-/** A transaction typed in by hand (Binance, for now). */
+/** A transaction that no message brought: typed in for Binance, or counted from I&M's balances. */
 data class ManualEntry(
     val wallet: Wallet,
     val currency: String,
@@ -148,11 +151,31 @@ class LedgerRepository @Inject constructor(
         return id
     }
 
+    /**
+     * Saves [money] that no I&M alert told of as a payment, or as money in, on the day the bank's balance first showed it. It
+     * names no one, so the app asks what it was for.
+     */
+    suspend fun count(money: Untold): Long = addManual(
+        ManualEntry(
+            wallet = Wallet.IM_BANK,
+            currency = "RWF",
+            direction = if (money.minor < 0) Direction.DEBIT else Direction.CREDIT,
+            kind = if (money.minor < 0) TxKind.EXPENSE else TxKind.INCOME,
+            amount = Money.fromMinor(abs(money.minor), "RWF"),
+            fee = BigDecimal.ZERO,
+            description = null,
+            at = money.before.atOffset(KIGALI),
+        ),
+    )
+
     /** Hides a transaction from lists and totals. It stays in the database, so the same alert is not saved again. */
     suspend fun remove(id: Long) = transactionDao.markVoid(id)
 
     private companion object {
         /** How accounts follow each other wherever they are listed: money to spend, then savings, then what is owed. */
         val ORDER = listOf(Wallet.MOMO, Wallet.IM_BANK, Wallet.MOKASH, Wallet.BINANCE, Wallet.MOMO_ADVANCE)
+
+        /** The time in I&M's alerts. */
+        val KIGALI: ZoneOffset = ZoneOffset.ofHours(2)
     }
 }

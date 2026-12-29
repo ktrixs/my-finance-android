@@ -111,7 +111,7 @@ object SalaryPlanner {
      * Categories smaller than this get no line of their own: the left-over covers them. When money is short, a share
      * smaller than this is no budget to go by either, and comes out of the left-over too.
      */
-    private const val MIN_LINE_MINOR = 2_000L
+    const val MIN_LINE_MINOR = 2_000L
 
     private val ESSENTIALS = setOf(
         Categories.HOME_RENT, Categories.GROCERIES, Categories.TRANSPORT, Categories.UTILITIES,

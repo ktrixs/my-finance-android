@@ -64,8 +64,8 @@ class ImBankEmailParser : MessageParser {
             ?: return ParseResult.Unrecognized(Wallet.IM_BANK, "no date: $subject")
 
         val balance = (fields["current balance"] ?: fields["available balance"])
-            ?.let { AMOUNT_RE.find(it)?.value }
-            ?.let(ParseUtils::amount)
+            ?.let { BALANCE_RE.find(it)?.destructured }
+            ?.let { (minus, amount) -> ParseUtils.amount(amount).let { if (minus.isEmpty()) it else it.negate() } }
         val reference = fields["transaction reference"]?.let(ParseUtils::normalizeSpaces)?.ifEmpty { null }
         val amount = ParseUtils.amount(amountText)
         val description = fields["description"]?.let(ParseUtils::normalizeSpaces)?.ifEmpty { null }
@@ -278,6 +278,9 @@ class ImBankEmailParser : MessageParser {
         val CREDIT_BANNER = Regex("""Account Credit Notification""", OPT)
         val BALANCE_TIME = Regex("""balances on this account as at (\d{1,2}:\d{2})""", OPT)
         val AMOUNT_RE = Regex(AMOUNT)
+
+        /** The bank's own charges can take an account below zero: "-1,250.00". */
+        val BALANCE_RE = Regex("""([-\u2212]?)\s?($AMOUNT)""")
         val CURRENCY_RE = Regex("""\b[A-Z]{3}\b""")
         val DATE_RE = Regex("""\d{2}-\d{2}-\d{4}""")
         val DATE_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd-MM-yyyy")

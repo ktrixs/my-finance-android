@@ -6,6 +6,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.work.Configuration
+import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.db.DatabaseFile
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.di.ApplicationScope
@@ -36,6 +37,8 @@ class MyFinanceApp : Application(), Configuration.Provider {
     @Inject lateinit var settings: Lazy<SettingsRepository>
 
     @Inject lateinit var syncScheduler: Lazy<SyncScheduler>
+
+    @Inject lateinit var analytics: Lazy<AnalyticsRepository>
 
     @Inject lateinit var gmail: Lazy<GmailWatch>
 
@@ -96,6 +99,7 @@ class MyFinanceApp : Application(), Configuration.Provider {
         }
         scope.launch {
             delay(SETTLED_AFTER_MS)
+            analytics.get().dropPlansTinyBudgets()
             reminders.get().schedule()
             val current = settings.get().current()
             if (current.imapEmail != null) syncScheduler.get().schedulePeriodic()

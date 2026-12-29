@@ -188,7 +188,7 @@ fun BudgetsScreen(onOpenPlan: () -> Unit = {}, viewModel: BudgetsViewModel = hil
 }
 
 /** Which budget the editor sheet is open for: null key = the overall budget. */
-private data class Editing(val category: Category?, val current: Long?, val suggested: Long?, val average: Long?)
+private data class Editing(val category: Category?, val current: Long?, val suggested: Long?, val usual: Long?)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -221,9 +221,9 @@ fun BudgetsContent(
                 val above = padding.calculateTopPadding()
                 val edit = {
                     // Nothing of an example is filled in for your own.
-                    editing = if (state.example) Editing(null, null, null, null) else Editing(null, overall?.limitMinor, state.overallSuggestedMinor, state.overallAverageMinor)
+                    editing = if (state.example) Editing(null, null, null, null) else Editing(null, overall?.limitMinor, state.overallSuggestedMinor, state.overallUsualMinor)
                 }
-                if (summary != null && overall == null) NoBudgetPart(state.overallAverageMinor, above, edit) else LeftPart(overall, state, above, edit)
+                if (summary != null && overall == null) NoBudgetPart(state.overallUsualMinor, above, edit) else LeftPart(overall, state, above, edit)
             }
             if (summary == null) return@ArrivingList
             if (overall != null) item("spent") { SpentOfBudget(overall, Modifier.arrives()) }
@@ -282,7 +282,7 @@ fun BudgetsContent(
     if (picking) {
         CandidateSheet(state.candidates, onPick = { candidate ->
             picking = false
-            editing = Editing(candidate.category, null, candidate.suggestedMinor, candidate.averageMinor)
+            editing = Editing(candidate.category, null, candidate.suggestedMinor, candidate.usualMinor)
         }, onDismiss = { picking = false })
     }
     editing?.let { e ->
@@ -290,7 +290,7 @@ fun BudgetsContent(
             category = e.category,
             currentMinor = e.current,
             suggestedMinor = e.suggested,
-            averageMinor = e.average,
+            usualMinor = e.usual,
             onSave = {
                 onSetBudget(e.category?.key, it)
                 editing = null
@@ -480,13 +480,13 @@ private fun SpentOfBudget(status: BudgetStatus, modifier: Modifier = Modifier) {
 
 /** What a monthly budget is for, for someone who has none. */
 @Composable
-private fun NoBudgetPart(averageMinor: Long?, above: Dp, onSet: () -> Unit) {
+private fun NoBudgetPart(usualMinor: Long?, above: Dp, onSet: () -> Unit) {
     val colors = AppTheme.colors
     LandPart(above, OpenLand.HIGH, scenery = { density, size, top -> OpenLand(density, size, top, colors) }) {
         Column(Modifier.padding(horizontal = PageEdge)) {
             Text("Set a monthly budget", style = MaterialTheme.typography.headlineSmall)
             Text(
-                (averageMinor?.takeIf { it > 0 }?.let { "You spend about ${roughMoneyText(it, "RWF")} a month. " } ?: "") +
+                (usualMinor?.takeIf { it > 0 }?.let { "You usually spend about ${roughMoneyText(it, "RWF")} a month. " } ?: "") +
                     "A budget shows each day whether you're on track, and warns you at 80%.",
                 Modifier.padding(top = 4.dp, bottom = 12.dp),
                 style = MaterialTheme.typography.bodyLarge,
@@ -557,11 +557,11 @@ private val BudgetShape = RoundedCornerShape(20.dp)
 /** What a category takes in a month. When this month already took more, that comes first, as it does in the order of the list. */
 @Composable
 private fun usuallySpent(c: BudgetCandidate): String {
-    val usual = c.averageMinor?.takeIf { it > 0 }
+    val usual = c.usualMinor?.takeIf { it > 0 }
     val thisMonth = "${moneyText(c.spentMinor, "RWF")} this month"
     return when {
         usual != null && c.spentMinor > usual -> "$thisMonth, usually ${roughMoneyNumber(usual)}"
-        usual != null -> "About ${roughMoneyText(usual, "RWF")} a month"
+        usual != null -> "Usually about ${roughMoneyText(usual, "RWF")} a month"
         c.spentMinor > 0 -> thisMonth
         else -> "Nothing spent recently"
     }

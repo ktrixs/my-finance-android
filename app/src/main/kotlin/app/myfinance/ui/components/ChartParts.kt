@@ -96,6 +96,8 @@ internal class Labels(private val measurer: TextMeasurer, val quiet: TextStyle, 
         drawText(layout, topLeft = Offset(left.coerceIn(0f, max(0f, size.width - layout.size.width)), y))
     }
 
+    fun widthOf(text: String): Int = measurer.measure(text, strongest).size.width
+
     /** The pill at the top of a chart that says what the line at [x] shows. */
     fun DrawScope.tooltip(text: String, x: Float, colors: AppColors) {
         val layout = measurer.measure(text, strong.copy(color = colors.onInk))

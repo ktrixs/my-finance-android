@@ -4,6 +4,7 @@ import app.myfinance.data.Ledger
 import app.myfinance.data.LedgerRow
 import app.myfinance.data.Money
 import app.myfinance.data.db.WalletEntity
+import app.myfinance.insights.Analytics
 import app.myfinance.insights.CategoryType
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Wallet
@@ -57,9 +58,11 @@ data class ActivityUiState(
     val count: Int = 0,
     /** How many of the listed account's payments, with the words that are looked for, have no category yet. */
     val toSort: Int = 0,
-    /** Totals of what is listed, in RWF, shown while searching or filtering. */
+    /** Totals of what is listed, in RWF, shown while searching or filtering: the amounts in the list, with their fees. */
     val outMinor: Long = 0,
     val inMinor: Long = 0,
+    /** Some of what is listed is in neither of them, and stands in grey. */
+    val someUncounted: Boolean = false,
     /** Of what is listed, the last days until today. */
     val lastDays: List<DaySum> = emptyList(),
     val binanceShown: Boolean = false,
@@ -101,8 +104,9 @@ object ActivityStateBuilder {
             days = groupByDay(rows, today) { row -> row.toItem().copy(ask = asks[row.id]) },
             count = rows.size,
             toSort = found.count { it.unsorted },
-            outMinor = rows.sumOf { it.spendingMinor() }.coerceAtLeast(0),
-            inMinor = rows.sumOf { it.incomeMinor() }.coerceAtLeast(0),
+            outMinor = rows.sumOf { it.spendingMinor() },
+            inMinor = rows.sumOf { it.incomeMinor() },
+            someUncounted = rows.any { !Analytics.counts(it.categorized) },
             lastDays = lastDays(rows, flow, today),
             binanceShown = Wallet.BINANCE in shownTypes,
             example = ledger.example != null,
@@ -132,7 +136,7 @@ object ActivityStateBuilder {
         val byDay = rows.filter { it.categorized.txn.date >= first }.groupBy { it.categorized.txn.date }
         return List(LAST_DAYS) { i ->
             val day = first.plusDays(i.toLong())
-            DaySum(day, dayTotal(byDay[day].orEmpty(), flow).coerceAtLeast(0))
+            DaySum(day, dayTotal(byDay[day].orEmpty(), flow))
         }
     }
 

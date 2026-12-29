@@ -2,10 +2,8 @@ package app.myfinance.insights
 
 import java.time.format.TextStyle
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
-enum class InsightKind { BUDGET, UNSORTED, OVERDRAFT }
+enum class InsightKind { BUDGET, UNSORTED, OVERDRAFT, UNTOLD }
 
 /** One short observation about the month, in plain words. */
 data class Insight(
@@ -33,28 +31,15 @@ class InsightWriter(private val money: (Long) -> String) {
     fun comparison(summary: MonthSummary): Comparison? {
         val before = summary.previousSpentSameDayMinor
         if (before <= 0 || summary.daysElapsed == 0) return null
-        val change = (summary.spentMinor - before).toDouble() / before
-        val percent = (change * 100).roundToInt()
-        val reference = if (summary.isCurrent) "at this point last month" else monthName(summary.month.minusMonths(1))
-        return when {
-            abs(percent) < 3 -> Comparison(percent, "About the same", "as $reference")
-            percent < 0 -> Comparison(percent, "${-percent}% less", "than $reference")
-            else -> Comparison(percent, "$percent% more", "than $reference")
-        }
+        val change = Change(summary.spentMinor, before)
+        return Comparison(change.percent, change.words, change.against(if (summary.isCurrent) "at this point last month" else monthName(summary.month.minusMonths(1))))
     }
 
     /** What asks for something to be done about it, or is seldom enough to be told. What the page has a part for isn't here. */
     fun write(summary: MonthSummary, budgets: List<BudgetStatus> = emptyList()): List<Insight> = buildList {
         budgetInsight(budgets, summary)?.let(::add)
         if (summary.unsortedMinor > 0 && summary.unsortedMinor * 20 >= summary.spentMinor.coerceAtLeast(1)) {
-            val payees = if (summary.unsortedPayees == 1) "one payee" else "${summary.unsortedPayees} payees"
-            add(
-                Insight(
-                    InsightKind.UNSORTED,
-                    "Help sort ${money(summary.unsortedMinor)}",
-                    "This went to $payees the app doesn't know yet. Give each a category once and the app remembers.",
-                ),
-            )
+            add(Insight(InsightKind.UNSORTED, "Help sort ${money(summary.unsortedMinor)}", unsorted(summary.unsortedPayees, summary.unsortedNameless)))
         }
         if (summary.overdraftUses > 0) {
             val times = if (summary.overdraftUses == 1) "once" else "${summary.overdraftUses} times"
@@ -69,18 +54,29 @@ class InsightWriter(private val money: (Long) -> String) {
         }
     }
 
+    /** Where it went, and what to do about it. A payment without a name, such as one the bank sent no alert for, has no payee to remember. */
+    private fun unsorted(payees: Int, nameless: Int): String {
+        val payments = if (nameless == 1) "one payment" else "$nameless payments"
+        if (payees == 0) return "This was $payments without a name, so only you can say what ${if (nameless == 1) "it was" else "they were"} for."
+        val known = if (payees == 1) "one payee" else "$payees payees"
+        val also = if (nameless > 0) ", and $payments without a name" else ""
+        return "This went to $known the app doesn't know yet$also. Give each a category once and the app remembers."
+    }
+
     private fun budgetInsight(budgets: List<BudgetStatus>, summary: MonthSummary): Insight? {
-        val worst = budgets.filter { it.state != BudgetState.ON_TRACK }
+        // Once the month is over, nothing is left to watch in it: only what went over its budget is worth a word.
+        val worst = budgets.filter { it.state == BudgetState.OVER || (summary.isCurrent && it.state != BudgetState.ON_TRACK) }
             .maxByOrNull { if (it.state == BudgetState.OVER) 10 + it.used else it.used } ?: return null
         val name = worst.category?.name ?: "monthly"
         return when (worst.state) {
             BudgetState.OVER -> Insight(
                 InsightKind.BUDGET,
                 "Over your $name budget",
-                "You've spent ${money(worst.spentMinor)} of ${money(worst.limitMinor)}, ${money(-worst.leftMinor)} more than planned.",
+                (if (summary.isCurrent) "You've spent" else "You spent") +
+                    " ${money(worst.spentMinor)} of ${money(worst.limitMinor)}, ${money(-worst.leftMinor)} more than planned.",
                 worst.category?.key,
             )
-            else -> if (summary.isCurrent && worst.projectedMinor > worst.limitMinor) {
+            else -> if (worst.projectedMinor > worst.limitMinor) {
                 Insight(
                     InsightKind.BUDGET,
                     "Slow down on ${worst.category?.name ?: "spending"}",
@@ -91,7 +87,7 @@ class InsightWriter(private val money: (Long) -> String) {
             } else {
                 Insight(
                     InsightKind.BUDGET,
-                    "${(worst.used * 100).roundToInt()}% of your $name budget used",
+                    "${worst.percentUsed}% of your $name budget used",
                     "${money(worst.leftMinor)} left for the rest of the month.",
                     worst.category?.key,
                 )

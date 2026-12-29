@@ -20,6 +20,7 @@ import app.myfinance.insights.RecurringDetector
 import app.myfinance.insights.RecurringPayment
 import app.myfinance.insights.Rhythm
 import app.myfinance.ui.independence.IndependenceText
+import app.myfinance.ui.untold.UntoldText
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
@@ -105,7 +106,7 @@ object InsightsStateBuilder {
         val shownMonth = if (month.isAfter(current)) current else month
         val summary = Analytics.month(all, shownMonth, chosen, today, ledger.people)
         val budgetSummary = ledger.budgetMonth(shownMonth, chosen, today, summary)
-        val statuses = (ledger.example?.budgets ?: budgets).filter { it.currency == chosen }.map { BudgetMath.status(it, budgetSummary) }
+        val statuses = (ledger.example?.budgets ?: budgets).filter { it.currency == chosen && it.countsIn(shownMonth) }.map { BudgetMath.status(it, budgetSummary) }
         val writer = InsightWriter { Money.format(it, chosen) }
         val comparison = writer.comparison(summary)
         val recurring = if (shownMonth == current) RecurringDetector.detect(all, today, chosen) else emptyList()
@@ -119,7 +120,9 @@ object InsightsStateBuilder {
             summary = summary,
             comparison = comparison,
             difference = if (comparison == null) null else difference(summary, today),
-            insights = writer.write(summary, statuses),
+            insights = writer.write(summary, statuses) + listOfNotNull(
+                if (chosen == "RWF") UntoldText.insight(ledger.untold(today), shownMonth, summary.spentMinor) else null,
+            ),
             overallBudget = statuses.firstOrNull { it.budget.categoryKey == null },
             paymentsSpentMinor = (summary.spentMinor - budgetSummary.spentMinor).coerceAtLeast(0),
             months = months(all, current, chosen),

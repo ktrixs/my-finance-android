@@ -66,6 +66,7 @@ import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.PagePart
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SmallButton
+import app.myfinance.ui.components.aboveKeyboard
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.theme.AppTheme
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -235,6 +236,7 @@ fun AddBinanceContent(
 ) {
     val scroll = rememberScrollState()
     Scaffold(
+        Modifier.aboveKeyboard(),
         topBar = { AppTopBar("Binance entry", subtitle = "Something your balance should know", onBack = onBack, over = scroll) },
         containerColor = MaterialTheme.colorScheme.background,
     ) { padding ->

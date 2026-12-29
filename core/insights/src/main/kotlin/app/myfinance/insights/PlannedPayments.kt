@@ -161,14 +161,15 @@ object PlannedPayments {
         }
 
         val linked = links.entries
-            .mapNotNull { (tx, payment) -> byTx[tx]?.txn?.let { payment to it } }
+            // One that came back pays nothing, and one that came back in part only pays the rest.
+            .mapNotNull { (tx, payment) -> byTx[tx]?.takeIf { it.countsMinor > 0 }?.let { payment to it.txn.copy(amountMinor = it.countsMinor) } }
             .groupBy({ it.first }, { it.second })
             .mapValues { (_, txs) -> txs.sortedWith(compareBy<Txn> { it.at }.thenBy { it.id }) }
         return PlannedBook(payments, links, yours, linked)
     }
 
-    /** Money out that could be paying something: not your own money moving, nor money coming in. */
+    /** Money out that could be paying something: not your own money moving, nor money coming in, nor what came back. */
     private fun couldPay(c: Categorized): Boolean =
-        c.txn.direction == Direction.DEBIT && c.txn.plannedChoice == null && c.txn.kind != TxKind.INTERNAL_TRANSFER &&
+        c.txn.direction == Direction.DEBIT && c.countsMinor > 0 && c.txn.plannedChoice == null && c.txn.kind != TxKind.INTERNAL_TRANSFER &&
             (c.category.type == CategoryType.SPENDING || c.category.type == CategoryType.LOAN)
 }

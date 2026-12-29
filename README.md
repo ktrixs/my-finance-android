@@ -45,6 +45,37 @@ I&M's balance is only as new as its last alert email, so those are read as soon 
 - The bank takes a minute or two to send an email, and longer at times. Nothing here can change that, so Home says how
   old the balance is and whether the app is checking.
 
+### Money the bank doesn't tell of
+
+I&M doesn't send an alert for everything, but every alert says what is on the account. Where one doesn't lead to the next, money
+moved that no page could count (`UntoldMoney` in `core/insights`).
+
+- I&M's page says so and lists it, with the two balances that show it (`UntoldScreen`). Insights says it for a month in which it
+  matters.
+- **It is in no figure until you count it.** The app can't know whether it was a payment, a loan or your own money. A tap saves
+  it as a payment, or as money in, on the day the balance first showed it, and the app asks what it was for. If an alert for it
+  comes after all, that takes its place.
+- Money between I&M and MoMo that only MoMo told of isn't missing, nor is an alert that came out of order, nor a charge of less
+  than 500 RWF. An alert has until the end of the next day to come in.
+
+## Every figure adds up
+
+Whoever takes a pencil to a page finds its total from its rows, and the same total on every other page that has it.
+
+- **Three colours.** What is black in a list is what it cost, what is green came in, what is grey isn't counted: your own money
+  moving, savings, loans, and what came back. The black amounts and the fees beside them make what went out, the green ones what
+  came in (`TxItem.counts`).
+- **Money that comes back is taken off the payment it came back from** (`MoneyBack`), in that payment's month. So no month falls
+  below zero, and nothing is income that was yours all along. The payment says what came back, and what came back says of which
+  payment. Where the app knows no such payment, it is money in.
+- **An average names its months**, and is made from the bars that stand above it. A budget is suggested from the middle one of the
+  last three, which one large payment doesn't move (`BudgetMath.suggestFor`). "Usually" is always that middle one, "on average" always
+  the average: the plan and living off your savings go by averages, as their lines have to come to the total.
+- **A budget says nothing about months before it was set** (`Budget.countsIn`).
+- A change is said in one way everywhere (`Change`): "About the same" under 3%, then "29% more", and "4 times as much" from there on.
+- `PagesAddUpTest` goes through every page of every month like that, over all the sample data there is. A new page or figure goes
+  into `PagesAddUp`.
+
 ## Binance in the month's figures
 
 What is on Binance is savings, in USDT. A P2P buy moves money there and isn't spending; what is paid from there, by card
@@ -83,7 +114,8 @@ in Activity, under Other spending and on its own page (`PaymentRow`, `SortHere`)
   the amount and the time of day, and from what you filed yourself before. The rest are behind the round button, with the
   likely ones on top there too. In a list the newest payment to a payee asks, since one answer goes for all of them.
 - **One tap files every payment to that payee**, those before and those to come, and says so in the same place, with "Undo"
-  (`Sorter`). A payment that names no one is filed alone. What you picked a category for by hand keeps it.
+  (`Sorter`). A payment that names no one is filed alone, and has a place of its own on the page that sorts everything
+  (`SortScreen`). What you picked a category for by hand keeps it.
 - **Nothing moves under your finger.** What was filed stays where it was, and can be taken back, until you go to another
   page. So the payments under Activity's "To sort" can be done one after the other.
 - **The question also comes to you** (`PaymentQuestions`). When MoMo's message about such a payment comes in and the app
@@ -121,7 +153,7 @@ Insights begins with what made the month cost more or less than the one before (
   (`MonthSummary.changes`), as a bar from where nothing changed. The five largest have a line each, "Everything else" is
   one that unfolds, and the last line is the difference itself, so nothing is left unsaid.
 - **Only what asks for something stands out in words** (`InsightWriter`): a budget that runs over, payments without a
-  category, the overdraft. What the page shows by itself isn't said a second time.
+  category, the overdraft, money that moved on I&M without an alert. What the page shows by itself isn't said a second time.
 - **What is looked at once a month is one line** that says its figure in short and has the rest under a tap (`FoldedLine`):
   day by day, regular payments, fees, what was paid from Binance, where money came from, loans. The page moves up with what
   unfolds, so that all of it is seen, and it stays open in another month.
@@ -209,6 +241,8 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
   the thing it is about, a button is small (`SmallButton`).
 - **Figures follow the hand.** The app has its own number keys (`KeyPad`), typed digits come into their places
   (`TypedNumber`), and a percentage is dragged on a ruler (`PercentRuler`) while everything that depends on it moves along.
+- **What you type in stays in sight.** A page that needs the phone's own keyboard ends where that begins
+  (`Modifier.aboveKeyboard`), so the field that is written in is scrolled up to above it (`RoomForKeyboardTest`).
 - **A company's logo says whose account or number it is** (`Company`), always next to its name and never for the app itself. See
   [Companies' logos](#companies-logos) before a release on Google Play.
 - **Light, dark, or as the phone is** (`Appearance`), chosen at the top of Settings. The app changes over while it is open

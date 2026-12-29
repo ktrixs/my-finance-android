@@ -36,7 +36,7 @@ class TransactionRowTest {
     fun `what a payment in USDT is worth in francs doesn't cut the name above it`() {
         val item = TxItem(
             id = 1, title = "Lakeside School", subtitle = "Education", category = Categories.EDUCATION, signedMinor = -1_390,
-            currency = "USDT", transfer = false, time = "Yesterday", rwfMinor = 20_294,
+            currency = "USDT", time = "Yesterday", rwfMinor = 20_294,
         )
         compose.setContent { MyFinanceTheme { TransactionRow(item, onClick = {}) } }
         compose.onNodeWithText("20,294\u00A0RWF · Yesterday", useUnmergedTree = true).assertExists()
@@ -49,7 +49,7 @@ class TransactionRowTest {
         val amount = "−1,250,000"
         val item = TxItem(
             id = 1, title = name, subtitle = "Education", category = Categories.EDUCATION, signedMinor = -1_250_000,
-            currency = "RWF", transfer = false, time = "Yesterday",
+            currency = "RWF", time = "Yesterday",
         )
         var text by mutableFloatStateOf(1f)
         compose.setContent {

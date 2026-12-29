@@ -30,6 +30,7 @@ import app.myfinance.insights.LoanBook
 import app.myfinance.insights.LoanSettlement
 import app.myfinance.insights.Loans
 import app.myfinance.insights.MatchKeys
+import app.myfinance.insights.MoneyBack
 import app.myfinance.insights.MonthSummary
 import app.myfinance.insights.Names
 import app.myfinance.insights.OverdraftState
@@ -39,18 +40,23 @@ import app.myfinance.insights.PlannedBook
 import app.myfinance.insights.PlannedPayment
 import app.myfinance.insights.PlannedPayments
 import app.myfinance.insights.SalaryPlan
+import app.myfinance.insights.SalaryPlanner
 import app.myfinance.insights.SamePeople
 import app.myfinance.insights.Txn
 import app.myfinance.insights.UnnamedCharges
+import app.myfinance.insights.Untold
+import app.myfinance.insights.UntoldMoney
 import app.myfinance.insights.UsdtRate
 import app.myfinance.insights.UsdtRates
 import app.myfinance.parser.Direction
+import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.Wallet
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.ZoneOffset
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -80,8 +86,11 @@ data class LedgerRow(
     /** What it cost on top, also where no message says so. */
     val feeMinor: Long get() = categorized.txn.feeMinor
 
-    /** The app can't tell what this was for and asks you: a payment to someone it knows nothing about. */
-    val unsorted: Boolean get() = categorized.source == CategorySource.UNSORTED && entity.direction == Direction.DEBIT
+    /** The app can't tell what this was for and asks you: a payment to someone it knows nothing about, unless it came back. */
+    val unsorted: Boolean get() = categorized.source == CategorySource.UNSORTED && entity.direction == Direction.DEBIT && categorized.countsMinor > 0
+
+    /** You had it counted from I&M's balances, because no alert told of it. */
+    val countedByYou: Boolean get() = entity.source == SourceChannel.MANUAL && wallet.type == Wallet.IM_BANK
 
     /** Its amounts as they add up in [currency]: everything counts in RWF, and Binance on its own in USDT. */
     fun countedIn(currency: String): Categorized = if (currency == RWF) inRwf else categorized
@@ -103,6 +112,7 @@ data class Ledger(
     val planned: PlannedBook = PlannedBook.EMPTY,
     /** Set while none of this is yours: it shows someone new what a month looks like. */
     val example: Example? = null,
+    private val knownPeople: SamePeople? = null,
 ) {
     val categorized: List<Categorized> by lazy { rows.map { it.categorized } }
 
@@ -115,11 +125,16 @@ data class Ledger(
     /** What the app can't tell the category of, by who got it and newest first; what names no one is under null. */
     val unsorted: Map<String?, List<LedgerRow>> by lazy { rows.filter { it.unsorted }.groupBy { it.categorized.matchKey } }
 
+    private val untold = HashMap<LocalDate, List<Untold>>()
+
+    /** What moved on your I&M account without an alert, as far as that can be said on [today]. None of it is in any figure. */
+    fun untold(today: LocalDate): List<Untold> = synchronized(untold) { untold.getOrPut(today) { if (example != null) emptyList() else UntoldMoney.find(categorized, today) } }
+
     /** What such a payment was most likely for. */
     val likely: Likely by lazy { Likely(inRwf) }
 
     /** Which spellings of a name are one and the same person. */
-    val people: SamePeople by lazy { SamePeople.among(categorized.map { it.txn }) }
+    val people: SamePeople by lazy { knownPeople ?: SamePeople.among(categorized.map { it.txn }) }
 
     /**
      * The shop or person [row] is with, by the key that all of its payments share: for a loan who that is with, and for
@@ -388,10 +403,22 @@ class AnalyticsRepository @Inject constructor(
         plan.budgets().forEach { (key, limit) -> if (limit != null) setBudget(key, limit, nowMs) else removeBudget(key) }
     }
 
+    /**
+     * Until v0.5.4 a plan could leave a category next to nothing for a month, "500 RWF for Eating out", and the app then told
+     * you that you were over it. Those go. One you typed yourself stays, however small: it was saved on its own, while a plan
+     * saves all of its budgets in the same moment.
+     */
+    suspend fun dropPlansTinyBudgets() {
+        val all = budgetDao.all()
+        all.filter { b -> b.categoryKey != BudgetEntity.ALL && b.limitMinor < SalaryPlanner.MIN_LINE_MINOR && all.count { it.createdAt == b.createdAt } > 1 }
+            .forEach { budgetDao.delete(it.categoryKey) }
+    }
+
     private fun toBudget(entity: BudgetEntity) = Budget(
         categoryKey = entity.categoryKey.takeIf { it != BudgetEntity.ALL },
         limitMinor = entity.limitMinor,
         currency = entity.currency,
+        since = YearMonth.from(Instant.ofEpochMilli(entity.createdAt).atZone(ZoneId.systemDefault())),
     )
 
     companion object {
@@ -421,13 +448,18 @@ class AnalyticsRepository @Inject constructor(
             }
             val categorizer = Categorizer(rules.byAge(), settings, shown.map { it.third })
             val first = shown.map { (e, wallet, txn) -> LedgerRow(e, wallet, categorizer.categorize(txn)) }
+            // What you had counted because no alert told of it goes once one does.
+            val twice = if (first.any { it.countedByYou }) UntoldMoney.toldAfterAll(first.map { it.categorized }) else emptySet()
+            if (twice.isNotEmpty()) return build(txs.filter { it.id !in twice }, wallets, rules, settlements, settings, planned, today, usdtRate)
             // Loans may re-file repayments, so they are worked out before anything is added up.
             val loans = Loans.build(first.map { it.categorized }, settlements.map(::toSettlement))
             val withLoans = first.mapIndexed { i, row -> row.copy(categorized = loans.categorized[i]) }
             val rates = UsdtRates.of(read.map { it.third }, usdtRate)
+            val people = SamePeople.among(withLoans.map { it.categorized.txn })
+            val settled = MoneyBack.settle(withLoans.map { it.categorized }, people)
             // What was won at betting depends on what it is counted with: one account's currency, or everything in RWF.
-            val own = Betting.settle(withLoans.map { it.categorized })
-            val valued = Betting.settle(withLoans.map { rates.inRwf(it.categorized) })
+            val own = Betting.settle(settled)
+            val valued = Betting.settle(settled.map(rates::inRwf))
             // Payments to make are matched last, so an own transfer or a loan is already known as one.
             val book = PlannedPayments.match(planned.map(::toPlanned), valued)
             val rows = withLoans.mapIndexed { i, row -> row.copy(categorized = own[i], planned = book.paymentFor(row.id), inRwf = valued[i]) }
@@ -437,7 +469,7 @@ class AnalyticsRepository @Inject constructor(
                 val change = if (row.entity.direction == Direction.CREDIT) row.entity.amountMinor else -(row.entity.amountMinor + row.feeMinor)
                 BalancePoint(row.wallet.id, row.categorized.txn.at, balance, change, row.id)
             }
-            return Ledger(rows, balances, loans, overdraft, book)
+            return Ledger(rows, balances, loans, overdraft, book, knownPeople = people)
         }
 
         private fun toPlanned(e: PlannedPaymentEntity) = PlannedPayment(

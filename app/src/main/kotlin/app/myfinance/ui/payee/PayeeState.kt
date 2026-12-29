@@ -21,6 +21,7 @@ import app.myfinance.parser.Template
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.PhoneNumbers
 import app.myfinance.ui.Format
+import app.myfinance.ui.TxText
 import app.myfinance.ui.components.TxItem
 import app.myfinance.ui.components.ask
 import app.myfinance.ui.components.toItem
@@ -35,16 +36,18 @@ import kotlin.math.abs
 /** What one month with a shop or a person came to, or all of them. */
 @Immutable
 data class PayeeSum(
-    /** What you spent there: at a betting company less what came back. Of someone who pays you, what they paid. */
+    /** What you spent there, less what came back: below 0 when a betting company gave back more. Of someone who pays you, what they paid. */
     val minor: Long = 0,
-    /** How many payments made it. */
+    /** How many payments made it. One that came back whole is none. */
     val times: Int = 0,
-    /** What came back, or what someone you pay sent you. No loans. */
+    /** What came back of these payments, already taken off [minor]. */
+    val backMinor: Long = 0,
+    /** What else someone you pay sent you. No loans. */
     val cameInMinor: Long = 0,
     /** What you sent someone who pays you. No loans. */
     val wentOutMinor: Long = 0,
 ) {
-    val nothing: Boolean get() = times == 0 && cameInMinor == 0L
+    val nothing: Boolean get() = times == 0 && backMinor == 0L && cameInMinor == 0L
 }
 
 /** What was lent between you and someone, from the day the open part of it began. */
@@ -77,10 +80,13 @@ data class PayeeEntry(
     val account: Wallet?,
     val accountName: String?,
     val under: String,
+    /** What it counts for, as in every list: with what came back taken off. */
     val signedMinor: Long,
     val currency: String,
     /** What it counts for in RWF, when it is in something else. */
     val rwfMinor: Long? = null,
+    /** All of it came back, or it is what did: it is in none of the sums, and grey. */
+    val cancelled: Boolean = false,
 )
 
 @Immutable
@@ -123,7 +129,7 @@ data class PayeeUiState(
     val payAgain: String? = null,
     val payAgainId: Long? = null,
     val ever: PayeeSum = PayeeSum(),
-    /** Everything that went to them and came from them, loans too. */
+    /** Everything that went to them and came from them, loans too, as the list adds up. */
     val outMinor: Long = 0,
     val inMinor: Long = 0,
     val since: LocalDate? = null,
@@ -174,10 +180,11 @@ object PayeeStateBuilder {
         val last = if (asked != null && asked < current.minusMonths(MONTHS - 1L)) asked else current
         val six = (MONTHS - 1L downTo 0).map { last.minusMonths(it) }
         val byMonth = six.associateWith { month -> sums.of { it.txn.isIn(month) } }
+        val begins = ledger.countedIn(currency).filter { it.txn.currency == currency }.minOfOrNull { it.txn.date }?.let(YearMonth::from)
         val month = (picked ?: asked)?.takeIf { it in byMonth } ?: six.lastOrNull { !byMonth.getValue(it).nothing }
         val ever = sums.of { true }
         val lately = sums.shown.sortedByDescending { it.txn.at }
-        val usual = lately.take(LATELY).map { it.txn.amountMinor }.takeIf { it.size >= A_FEW }?.sorted()
+        val usual = lately.take(LATELY).map { it.countsMinor }.takeIf { it.size >= A_FEW }?.sorted()
 
         val open = accounts.filter { it.isOpen }.let { open -> open.firstOrNull { it.currency == currency } ?: open.firstOrNull() }
         val settled = accounts.firstOrNull().takeIf { ever.nothing }
@@ -205,7 +212,8 @@ object PayeeStateBuilder {
             guess = sources.firstOrNull() == CategorySource.GUESS,
             filedBy = if (example) null else asking?.id ?: own.firstOrNull { it.entity.direction == wayOfMost }?.id ?: own.firstOrNull()?.id,
             asks = asking?.toItem(today)?.copy(ask = ledger.ask(asking, today)),
-            months = if (byMonth.values.any { it.times > 0 }) six.map { it to byMonth.getValue(it).minor.coerceAtLeast(0) } else emptyList(),
+            // Nothing is known of the months before the app's first transaction, so those have no bar.
+            months = if (byMonth.values.any { it.times > 0 }) six.filter { begins == null || it >= begins }.map { it to byMonth.getValue(it).minor } else emptyList(),
             month = month,
             shown = month?.let(byMonth::get) ?: ever,
             rhythm = Rhythm.of(lately.map { it.txn.date }, today),
@@ -215,8 +223,8 @@ object PayeeStateBuilder {
             payAgain = again?.takeIf { !example }?.let(::payAgain),
             payAgainId = again?.takeIf { !example }?.id,
             ever = ever,
-            outMinor = sums.all.filter { it.txn.direction == Direction.DEBIT }.sumOf { it.txn.amountMinor },
-            inMinor = sums.all.filter { it.txn.direction == Direction.CREDIT }.sumOf { it.txn.amountMinor },
+            outMinor = sums.all.filter { it.txn.direction == Direction.DEBIT }.sumOf { it.countsMinor },
+            inMinor = sums.all.filter { it.txn.direction == Direction.CREDIT }.sumOf { it.countsMinor },
             since = rows.last().categorized.txn.date,
             entries = entries(ledger, rows, accounts, category, person, today),
             example = example,
@@ -260,13 +268,13 @@ object PayeeStateBuilder {
     /** Adds up one payee's [rows] the way the lists do that lead here. For one of what you [paid], that comes first if there is any. */
     private class Sums(private val ledger: Ledger, rows: List<LedgerRow>, currency: String, paid: Boolean = false) {
         val all: List<Categorized> = rows.map { it.countedIn(currency) }.filter { it.txn.currency == currency }
-        private val income = all.filter { it.category.type == CategoryType.INCOME && it.txn.direction == Direction.CREDIT }
+        private val income = all.filter { it.category.type == CategoryType.INCOME && it.txn.direction == Direction.CREDIT && it.countsMinor > 0 }
         private val paidMinor: Long? = place(all)?.let { it.amountMinor + it.backMinor }
-        val paysYou: Boolean = (paidMinor == null || !paid) && income.sumOf { it.txn.amountMinor } > (paidMinor ?: 0)
+        val paysYou: Boolean = (paidMinor == null || !paid) && income.sumOf { it.countsMinor } > (paidMinor ?: 0)
 
         /** The payments the months are made of. */
         val shown: List<Categorized> =
-            if (paysYou) income else all.filter { it.category.type == CategoryType.SPENDING && it.txn.direction == Direction.DEBIT }
+            if (paysYou) income else all.filter { it.category.type == CategoryType.SPENDING && it.txn.direction == Direction.DEBIT && it.countsMinor > 0 }
 
         /** What most of these are filed under. */
         val category: Category? = if (paysYou) income.groupingBy { it.category }.eachCount().maxByOrNull { it.value }?.key else place(all)?.category
@@ -274,9 +282,9 @@ object PayeeStateBuilder {
         fun of(part: (Categorized) -> Boolean): PayeeSum {
             val list = all.filter(part)
             val place = place(list)
-            if (paysYou) return income.filter(part).let { came -> PayeeSum(came.sumOf { it.txn.amountMinor }, came.size, wentOutMinor = place?.amountMinor ?: 0) }
+            if (paysYou) return income.filter(part).let { came -> PayeeSum(came.sumOf { it.countsMinor }, came.size, wentOutMinor = place?.amountMinor ?: 0) }
             val other = list.filter { it.txn.direction == Direction.CREDIT && it.category.type != CategoryType.LOAN && it.category != Categories.BETTING }
-            return PayeeSum(place?.amountMinor ?: 0, place?.count ?: 0, (place?.backMinor ?: 0) + other.sumOf { it.txn.amountMinor })
+            return PayeeSum(place?.amountMinor ?: 0, place?.count ?: 0, place?.backMinor ?: 0, cameInMinor = other.sumOf { it.countsMinor })
         }
 
         private fun place(list: List<Categorized>) = Analytics.places(list, ledger.people).firstOrNull()
@@ -343,8 +351,9 @@ object PayeeStateBuilder {
                 accountName = row.wallet.displayName,
                 under = listOfNotNull(
                     if (person) day else Format.time(row.entity.occurredAt, row.entity.utcOffsetSeconds),
+                    TxText.cameBack(row)?.replaceFirstChar { it.lowercase() },
                     // What it is filed under goes without saying, unless that is something else than the rest.
-                    row.categorized.category.name.takeIf { step == null && row.categorized.category != category },
+                    row.categorized.category.name.takeIf { step == null && row.categorized.category != category && row.categorized.back.isEmpty() },
                     "matched by the app".takeIf { step?.matched == true },
                     row.entity.note,
                     // Where the line is too long for one, the dot stays behind.
@@ -352,6 +361,7 @@ object PayeeStateBuilder {
                 signedMinor = item.signedMinor,
                 currency = item.currency,
                 rwfMinor = item.rwfMinor,
+                cancelled = row.categorized.countsMinor == 0L,
             )
         }
         val settled = accounts.flatMap { account ->

@@ -76,6 +76,7 @@ import app.myfinance.ui.components.TxItem
 import app.myfinance.ui.components.WordsAndEnd
 import app.myfinance.ui.components.categoryIcon
 import app.myfinance.ui.components.moneyText
+import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.components.roughMoneyText
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
@@ -293,14 +294,15 @@ private fun MonthFigure(state: PayeeUiState) {
 
 @Composable
 private fun AboutMonth(state: PayeeUiState, onMonth: (YearMonth) -> Unit) {
+    val bars = state.months.size > 1
     Text(
         monthWords(state),
         style = MaterialTheme.typography.bodyLarge,
         color = AppTheme.colors.muted,
         // There is less to say of the months before this one, but the bars stay where they are.
-        minLines = if (state.months.isNotEmpty() && state.usualMinor != null) 2 else 1,
+        minLines = if (bars && state.usualMinor != null) 2 else 1,
     )
-    if (state.months.isNotEmpty()) {
+    if (bars) {
         Spacer(Modifier.height(18.dp))
         MonthBars(
             state.months,
@@ -331,26 +333,31 @@ private fun monthTitle(state: PayeeUiState): String {
     return listOfNotNull(what, whenever).joinToString(" ").replaceFirstChar { it.uppercase() }
 }
 
-/** "3 payments, every Saturday. Usually about 15,600 RWF. 2,000 RWF came back.", and "You sent them 5,000 RWF." of who pays you. */
+/**
+ * "3 payments, every Saturday. Usually about 15,600 RWF. 2,000 RWF came back and is taken off.", and "You sent them
+ * 5,000 RWF." of who pays you.
+ */
 @Composable
 private fun monthWords(state: PayeeUiState): String {
     val shown = state.shown
     // How it is now says nothing about a month from before.
     val now = state.month == null || state.month == YearMonth.from(state.today)
-    val payments = when (shown.times) {
-        0 -> if (state.paysYou) "Nothing came" else "Nothing paid"
-        1 -> "1 payment"
+    val allBack = shown.times == 0 && shown.backMinor > 0
+    val payments = when {
+        allBack && state.category != Categories.BETTING -> "All you ${if (state.person) "sent" else "paid"} came back"
+        shown.times == 0 -> if (state.paysYou) "Nothing came" else "Nothing paid"
+        shown.times == 1 -> "1 payment"
         else -> "${shown.times} payments"
     }
     val usual = state.usualMinor?.takeIf { now && shown.times > 0 }
     return listOfNotNull(
         listOfNotNull(payments, state.rhythm.takeIf { now && shown.times > 0 }).joinToString(", "),
         usual?.let { if (state.sameEachTime) "Always ${moneyText(it, state.currency)}" else "Usually about ${roughMoneyText(it, state.currency)}" },
+        shown.backMinor.takeIf { it > 0 }?.let { "${moneyText(it, state.currency)} came back" + if (allBack) "" else " and is taken off" },
         when {
             shown.wentOutMinor > 0 -> "You ${if (state.person) "sent" else "paid"} them ${moneyText(shown.wentOutMinor, state.currency)}"
             shown.cameInMinor == 0L -> null
-            state.person -> "They sent you ${moneyText(shown.cameInMinor, state.currency)}"
-            else -> "${moneyText(shown.cameInMinor, state.currency)} came back"
+            else -> "They sent you ${moneyText(shown.cameInMinor, state.currency)}"
         },
     ).joinToString(" ") { "$it." }
 }
@@ -430,7 +437,7 @@ private fun EntryRow(entry: PayeeEntry, onOpen: (Long) -> Unit, onUndo: (Long) -
                     entry.signedMinor,
                     entry.currency,
                     style = Figures.row,
-                    color = if (moneyIn) AppTheme.colors.moneyIn else Color.Unspecified,
+                    color = if (entry.cancelled) muted else if (moneyIn) AppTheme.colors.moneyIn else Color.Unspecified,
                     signed = entry.txnId != null,
                     showCurrency = entry.currency != LedgerRow.RWF,
                 )
@@ -446,7 +453,7 @@ private fun EntryRow(entry: PayeeEntry, onOpen: (Long) -> Unit, onUndo: (Long) -
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(
-                    listOfNotNull(entry.accountName.takeIf { logo == null }, entry.under).joinToString(" · "),
+                    moneyWords(listOfNotNull(entry.accountName.takeIf { logo == null }, entry.under).joinToString(" · ")),
                     style = MaterialTheme.typography.bodySmall,
                     color = muted,
                 )

@@ -75,9 +75,9 @@ data class IndependenceInputs(
             return ledger.rows
                 .filter { YearMonth.from(it.categorized.txn.date) in months && ledger.paysPlanned(it) }
                 .filter { row -> row.planned?.let { it.id in ids } ?: (row.entity.amountMinor in amounts) }
-                .map { it.inRwf.txn }
-                .filter { it.currency == LedgerRow.RWF }
-                .sumOf { it.amountMinor } / months.size
+                .map { it.inRwf }
+                .filter { it.txn.currency == LedgerRow.RWF }
+                .sumOf { it.countsMinor } / months.size
         }
 
         /**

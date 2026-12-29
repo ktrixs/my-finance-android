@@ -353,6 +353,7 @@ fun TransactionContent(
                         SortHere(item, Modifier.padding(top = 6.dp))
                     }
                 }
+                row?.let { BackBoxes(it, onOpenTransaction) }
                 if (category?.type == CategoryType.LOAN && row != null) {
                     LoanBox(
                         current.loan,
@@ -476,7 +477,12 @@ fun TransactionContent(
         AppDialog(
             onDismissRequest = { confirmRemove = false },
             title = { Text("Remove this transaction?") },
-            text = { Text("It disappears from your lists and totals. If the same alert arrives again it stays removed.") },
+            text = {
+                Text(
+                    if (detail?.row?.countedByYou == true) "No figure counts it then, and I&M's page lists it again as money without an alert."
+                    else "It disappears from your lists and totals. If the same alert arrives again it stays removed.",
+                )
+            },
             confirmButton = {
                 SmallButton("Remove", onClick = {
                     confirmRemove = false
@@ -510,7 +516,8 @@ private fun Lead(detail: TransactionDetail, today: LocalDate, onPayAgain: () -> 
     ) {
         val muted = AppTheme.colors.muted
         // What is on Binance counts in RWF, at the rate of its day.
-        row?.toItem(today)?.rwfMinor?.let { Text("≈ ${moneyText(it, LedgerRow.RWF)}", style = Figures.row, color = muted) }
+        row?.inRwf?.txn?.takeIf { it.currency != tx.currency && category?.type != CategoryType.TRANSFER }
+            ?.let { Text("≈ ${moneyText(it.amountMinor, LedgerRow.RWF)}", style = Figures.row, color = muted) }
         Text(whenAndWhere(detail, today), style = MaterialTheme.typography.bodyLarge, color = muted)
         val fee = row?.feeMinor ?: tx.feeMinor
         if (fee > 0) {
@@ -575,6 +582,33 @@ private fun Details(detail: TransactionDetail, today: LocalDate) {
         }
     }
 }
+
+/** What came back of a payment, or the payment that this came back from, and what that leaves. Each opens the other. */
+@Composable
+private fun BackBoxes(row: LedgerRow, onOpen: (Long) -> Unit) {
+    val c = row.categorized
+    val currency = row.entity.currency
+    val paid = row.entity.direction == Direction.DEBIT
+    val left = moneyText(c.countsMinor, currency)
+    val whatIsLeft = when {
+        paid -> if (c.countsMinor == 0L) "So this payment cost you nothing" else "So this payment cost you $left"
+        c.countsMinor > 0 -> "The other $left came in"
+        else -> "So it isn't income"
+    }
+    c.back.takeLast(BACKS).forEachIndexed { i, back ->
+        val day = Format.dayMonth(back.at.toLocalDate())
+        val part = moneyText(back.minor, currency)
+        DetailBox(
+            if (paid) "$part came back on $day" else "$part off your payment of $day",
+            whatIsLeft.takeIf { i == minOf(c.back.size, BACKS) - 1 },
+            onClick = { onOpen(back.txnId) },
+            mark = { HueAvatar(AppIcons.ArrowIn, Hue.GREEN, size = BOX_MARK) },
+        )
+    }
+}
+
+/** Money taken off a payment in more parts than this is told of by the last of them. */
+private const val BACKS = 4
 
 /** A MoMo or I&M payment and the USDT it bought on Binance, seen from either side. */
 @OptIn(ExperimentalLayoutApi::class)

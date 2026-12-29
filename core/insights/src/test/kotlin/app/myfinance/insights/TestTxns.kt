@@ -51,9 +51,10 @@ object TestTxns {
         plannedChoice = planned,
     )
 
+    /** Sorted, with what came back taken off what was paid, as the app does it with everything it reads. */
     fun categorize(
         vararg txns: Txn,
         rules: Map<String, String> = emptyMap(),
         settings: CategorizerSettings = CategorizerSettings(),
-    ): List<Categorized> = Categorizer(rules, settings, txns.toList()).categorizeAll(txns.toList())
+    ): List<Categorized> = MoneyBack.settle(Categorizer(rules, settings, txns.toList()).categorizeAll(txns.toList()))
 }

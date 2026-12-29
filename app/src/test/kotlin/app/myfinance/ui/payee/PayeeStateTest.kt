@@ -67,7 +67,7 @@ class PayeeStateTest {
         assertEquals(october, page(market, stopped).month)
         assertTrue("asked for, a month with nothing says so", page(market, stopped, asked = december).shown.nothing)
         val nextYear = PayeeStateBuilder.build(data.ledger, market, LocalDate.of(2027, 4, 10), asked = october)
-        assertEquals("a month from longer ago has the ones before it", (5L downTo 0).map(october::minusMonths) to october, nextYear.months.map { it.first } to nextYear.month)
+        assertEquals("a month from longer ago has the ones before it, since the first there is anything of", (3L downTo 0).map(october::minusMonths) to october, nextYear.months.map { it.first } to nextYear.month)
     }
 
     @Test
@@ -165,10 +165,10 @@ class PayeeStateTest {
     @Test
     fun `a betting company costs what it kept, and asks for the money itself`() {
         val bets = page("n:KIVU BET LTD", data.bettingLedger)
-        assertEquals("December: 24,000 in, 2,000 back", PayeeSum(22_000, 2, 2_000), bets.shown)
+        assertEquals("December: 24,000 in, 2,000 back", PayeeSum(22_000, 2, backMinor = 2_000), bets.shown)
         val november = page("n:KIVU BET LTD", data.bettingLedger, picked = YearMonth.of(2026, 11))
         assertEquals(-43_000L, november.shown.minor)
-        assertEquals("no bar goes below the ground", 0L, november.months.first { it.first == november.month }.second)
+        assertEquals("the bars have it as it is", -43_000L, november.months.first { it.first == november.month }.second)
         assertNull(bets.payAgain)
     }
 

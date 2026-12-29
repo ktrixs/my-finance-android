@@ -42,6 +42,16 @@ class ImBankEmailParserTest {
     }
 
     @Test
+    fun `a balance below zero is read as one`() {
+        for (minus in listOf("-", "\u2212")) {
+            val html = fixture("debit_rwf.html").replace("> 35 RWF <", "> ${minus}1,250.00 RWF <")
+            val tx = parsed(email("IMBank RW Transaction Alert [Debit: 25,900 RWF]", html))
+            assertEquals(0, BigDecimal("-1250").compareTo(tx.balanceAfter), minus)
+            assertEquals(0, BigDecimal("25900").compareTo(tx.amount), minus)
+        }
+    }
+
+    @Test
     fun `credit alert in USD with compact layout`() {
         val tx = parsed(email("IMBank RW Transaction Alert [Credit: 1,250.50 USD]", fixture("credit_usd_compact.html")))
         assertEquals(Direction.CREDIT, tx.direction)

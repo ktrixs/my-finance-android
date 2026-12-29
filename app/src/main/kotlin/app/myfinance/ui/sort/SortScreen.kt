@@ -44,9 +44,14 @@ import app.myfinance.ui.components.CategoryPickerSheet
 import app.myfinance.ui.components.EmptyState
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.PageEdge
+import app.myfinance.ui.components.PartTitle
+import app.myfinance.ui.components.PaymentRow
 import app.myfinance.ui.components.RowName
 import app.myfinance.ui.components.SortPills
+import app.myfinance.ui.components.TxItem
 import app.myfinance.ui.components.WordsAndEnd
+import app.myfinance.ui.components.asks
+import app.myfinance.ui.components.toItem
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.theme.Figures
@@ -56,9 +61,9 @@ import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -76,10 +81,16 @@ data class UnsortedPayee(
     val code: String? = null,
 )
 
-data class SortUiState(val loading: Boolean = true, val payees: List<UnsortedPayee> = emptyList())
+data class SortUiState(
+    val loading: Boolean = true,
+    val payees: List<UnsortedPayee> = emptyList(),
+    /** Payments that name nobody, such as one your bank sent no alert for. Each is sorted by itself. */
+    val nameless: List<TxItem> = emptyList(),
+)
 
 object SortStateBuilder {
-    fun build(ledger: Ledger): SortUiState {
+    /** Payments that name nobody and were [justFiled] are still here: the line that takes it back is under them. */
+    fun build(ledger: Ledger, today: LocalDate, justFiled: Set<Long> = emptySet()): SortUiState {
         val payees = ledger.unsorted
             .mapNotNull { (key, rows) ->
                 if (key == null) return@mapNotNull null
@@ -90,7 +101,7 @@ object SortStateBuilder {
                     label = TxText.title(latest.entity),
                     count = rows.size,
                     // One paid from both MoMo and Binance adds up in RWF.
-                    totalMinor = rows.map { it.inRwf.txn }.filter { it.currency == currency }.sumOf { it.amountMinor },
+                    totalMinor = rows.map { it.inRwf }.filter { it.txn.currency == currency }.sumOf { it.countsMinor },
                     currency = currency,
                     lastDate = latest.categorized.txn.date,
                     likely = ledger.likely.of(latest.inRwf),
@@ -98,13 +109,21 @@ object SortStateBuilder {
             }
             .sortedWith(compareBy<UnsortedPayee> { it.currency != "RWF" }.thenByDescending { it.totalMinor })
         val codes = ShopNames.codesOfNamesakes(payees.associate { it.matchKey to it.label })
-        return SortUiState(loading = false, payees = payees.map { it.copy(code = codes[it.matchKey]) })
+        val nameless = ledger.rows.filter { it.categorized.matchKey == null && (it.unsorted || it.id in justFiled) }
+        val asks = ledger.asks(nameless, today)
+        return SortUiState(
+            loading = false,
+            payees = payees.map { it.copy(code = codes[it.matchKey]) },
+            nameless = nameless.map { it.toItem(today).copy(ask = asks[it.id]) },
+        )
     }
 }
 
 @HiltViewModel
-class SortViewModel @Inject constructor(private val analytics: AnalyticsRepository) : ViewModel() {
-    val state: StateFlow<SortUiState> = analytics.ledger.filterNotNull().map(SortStateBuilder::build)
+class SortViewModel @Inject constructor(private val analytics: AnalyticsRepository, sorter: Sorter) : ViewModel() {
+    val state: StateFlow<SortUiState> = combine(analytics.ledger.filterNotNull(), sorter.filed { it.unsorted }) { ledger, justFiled ->
+        SortStateBuilder.build(ledger, LocalDate.now(), justFiled)
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SortUiState())
 
@@ -118,9 +137,9 @@ class SortViewModel @Inject constructor(private val analytics: AnalyticsReposito
 }
 
 @Composable
-fun SortScreen(onBack: () -> Unit, viewModel: SortViewModel = hiltViewModel()) {
+fun SortScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, viewModel: SortViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    SortContent(state, onBack, viewModel::sort, viewModel::undo)
+    SortContent(state, onBack, viewModel::sort, viewModel::undo, onOpenTransaction)
 }
 
 @Composable
@@ -129,6 +148,7 @@ fun SortContent(
     onBack: () -> Unit = {},
     onSort: (UnsortedPayee, Category) -> Unit = { _, _ -> },
     onUndo: (UnsortedPayee) -> Unit = {},
+    onOpenTransaction: (Long) -> Unit = {},
 ) {
     val list = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
@@ -154,7 +174,7 @@ fun SortContent(
             contentPadding = PaddingValues(top = padding.calculateTopPadding() + 4.dp, bottom = padding.calculateBottomPadding() + 24.dp),
             gap = 0.dp,
         ) {
-            if (!state.loading && state.payees.isEmpty()) {
+            if (!state.loading && state.payees.isEmpty() && state.nameless.isEmpty()) {
                 item("done") {
                     EmptyState(
                         AppIcons.CheckCircle,
@@ -180,6 +200,12 @@ fun SortContent(
                         PayeeRow(payee, onClick = { picking = payee })
                         SortPills(payee.likely, onPick = { sort(payee, it) }, onMore = { picking = payee })
                     }
+                }
+            }
+            if (state.nameless.isNotEmpty()) {
+                item("nameless") { PartTitle("Payments without a name", Modifier.arrives().padding(bottom = 4.dp), subtitle = "Only you can say what they were for.") }
+                items(state.nameless, key = { it.id }) { item ->
+                    PaymentRow(item, onClick = { onOpenTransaction(item.id) }, Modifier.animateItem().arrives())
                 }
             }
         }

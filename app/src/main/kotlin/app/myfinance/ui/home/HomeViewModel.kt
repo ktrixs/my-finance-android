@@ -12,6 +12,7 @@ import app.myfinance.example.FirstDay
 import app.myfinance.ingest.AccountsCheck
 import app.myfinance.ingest.AccountsNews
 import app.myfinance.ingest.imap.GmailConnection
+import app.myfinance.insights.Untold
 import app.myfinance.pay.KnownPayees
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.PaymentsRepository
@@ -35,7 +36,7 @@ import kotlinx.coroutines.launch
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
-    ledger: LedgerRepository,
+    private val ledger: LedgerRepository,
     private val analytics: AnalyticsRepository,
     firstDay: FirstDay,
     binance: BinanceRepository,
@@ -91,6 +92,11 @@ class HomeViewModel @Inject constructor(
     /** Sets the budget for a month, or takes it away with null. */
     fun setBudget(limitMinor: Long?) {
         viewModelScope.launch { if (limitMinor == null) analytics.removeBudget(null) else analytics.setBudget(null, limitMinor) }
+    }
+
+    /** Has the app count [money] that no alert told of, and hands over the payment it has become. */
+    fun count(money: Untold, onCounted: (Long) -> Unit) {
+        viewModelScope.launch { onCounted(ledger.count(money)) }
     }
 
     /** Reads the MoMo SMS that are in the inbox already, for whoever has just let the app read them. */

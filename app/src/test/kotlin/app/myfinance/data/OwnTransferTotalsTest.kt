@@ -64,7 +64,7 @@ class OwnTransferTotalsTest {
         "Budgets" to BudgetsStateBuilder.build(ledger, data.budgets, true, today, PlanSettings(salaryMinor = 865_000), data.summaries, data.binanceState),
         "plan" to PlanStateBuilder.build(PlanBasis.from(ledger, today), "865000", 20, true),
         "live off your savings" to IndependenceInputs.from(ledger, data.summaries, data.binanceState, IndependenceSettings(salaryMinor = 865_000, planPercent = 20), today),
-        "Sort your spending" to SortStateBuilder.build(ledger),
+        "Sort your spending" to SortStateBuilder.build(ledger, today),
         "loans" to ledger.loans.accounts,
         "month in review" to ReminderText.monthReview(ledger.categorized, today.plusMonths(1).withDayOfMonth(1)),
     )
@@ -75,7 +75,7 @@ class OwnTransferTotalsTest {
             val state = activity(ledger)
             assertEquals(how, 43_000L, state.days.first().spentMinor)
             assertEquals(how, today, state.days.first().date)
-            assertEquals(how, listOf("From your I&M", "To your MoMo"), state.days.first().items.filter { it.transfer }.map { it.title }.sorted())
+            assertEquals(how, listOf("From your I&M", "To your MoMo"), state.days.first().items.filter { !it.counts }.map { it.title }.sorted())
         }
         val without = data.ledgerWithToday()
         val spent = Analytics.month(without.categorized, december, "RWF", today).spentMinor

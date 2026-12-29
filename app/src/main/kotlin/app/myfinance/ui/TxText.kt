@@ -56,6 +56,26 @@ object TxText {
     fun categoryLabel(row: LedgerRow): String =
         row.planned?.name ?: (row.categorized.category.name + if (row.categorized.source == CategorySource.GUESS) " (guess)" else "")
 
+    /** "Transport · MoMo": what it is filed under and which account it is from. */
+    fun filedAndWhere(row: LedgerRow): String = "${categoryLabel(row)} · ${row.wallet.displayName}"
+
+    /**
+     * What a list says of a payment that came back, or of the money that did, in place of the category: the amount of such a
+     * row isn't the one in its message. Null for every other row.
+     */
+    fun cameBack(row: LedgerRow): String? {
+        val c = row.categorized
+        val back = c.back.ifEmpty { return null }
+        val credit = row.entity.direction == Direction.CREDIT
+        return when {
+            !credit && c.countsMinor == 0L -> "All of it came back"
+            !credit -> "${Money.format(c.backMinor, row.entity.currency)} came back"
+            c.countsMinor > 0 -> "The other ${Money.format(c.backMinor, row.entity.currency)} came off what you paid"
+            back.size == 1 -> "Taken off your payment of ${Format.dayMonth(back.first().at.toLocalDate())}"
+            else -> "Taken off ${back.size} of your payments"
+        }
+    }
+
     /** What the transaction counts as, in words; a loan or your own money moving says so. */
     fun kind(row: LedgerRow): String = when (row.categorized.category.type) {
         CategoryType.LOAN -> "Loan"
@@ -126,6 +146,8 @@ object TxText {
     private fun unnamed(tx: TransactionEntity): String {
         val credit = tx.direction == Direction.CREDIT
         return when {
+            // Only Binance is typed in, in USDT.
+            tx.source == SourceChannel.MANUAL && tx.currency == "RWF" -> if (credit) "Came without an alert" else "Left without an alert"
             tx.source == SourceChannel.MANUAL -> when (tx.kind) {
                 TxKind.EXPENSE -> "Spent"
                 TxKind.INCOME -> "Received"
@@ -154,7 +176,7 @@ object TxText {
         SourceChannel.SMS -> if (wallet == Wallet.MOKASH) "MoKash SMS" else "MoMo SMS"
         SourceChannel.NOTIFICATION -> if (wallet == Wallet.MOKASH) "MoKash SMS notification" else "MoMo SMS notification"
         SourceChannel.EMAIL -> if (wallet == Wallet.BINANCE) "Binance card email" else "I&M alert email"
-        SourceChannel.MANUAL -> "Typed in by you"
+        SourceChannel.MANUAL -> if (wallet == Wallet.IM_BANK) "I&M's balances, counted by you" else "Typed in by you"
         SourceChannel.API -> "Binance, synced"
     }
 

@@ -20,8 +20,8 @@ import app.myfinance.ui.home.PlanSettings
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** A category without a budget yet, with what it usually costs. */
-data class BudgetCandidate(val category: Category, val averageMinor: Long?, val suggestedMinor: Long?, val spentMinor: Long)
+/** A category without a budget yet, with what it usually costs; see [Analytics.usual]. */
+data class BudgetCandidate(val category: Category, val usualMinor: Long?, val suggestedMinor: Long?, val spentMinor: Long)
 
 data class BudgetsUiState(
     val loading: Boolean = true,
@@ -30,7 +30,8 @@ data class BudgetsUiState(
     val overall: BudgetStatus? = null,
     /** What is left to spend today: the same figure as on Home. */
     val left: LeftToday? = null,
-    val overallAverageMinor: Long? = null,
+    /** What a usual month costs, without the payments to make. */
+    val overallUsualMinor: Long? = null,
     val overallSuggestedMinor: Long? = null,
     val categories: List<BudgetStatus> = emptyList(),
     val candidates: List<BudgetCandidate> = emptyList(),
@@ -65,6 +66,10 @@ object BudgetsStateBuilder {
         return of(ledger, example.budgets, alertsOn, today, PlanSettings(), example.accounts(summaries), binance).copy(example = true)
     }
 
+    /** What a budget for one category, or with a null key for everything, starts from: a usual one of the last three full months. */
+    fun usual(ledger: Ledger, categoryKey: String?, current: YearMonth): Long? =
+        Analytics.usual(Analytics.monthsBefore(ledger.budgetable, categoryKey, current, 3, CURRENCY))
+
     private fun of(
         ledger: Ledger,
         budgets: List<Budget>,
@@ -85,19 +90,19 @@ object BudgetsStateBuilder {
         val candidates = Categories.of(CategoryType.SPENDING)
             .filter { it.key !in withBudget }
             .map { category ->
-                val average = Analytics.averageMonthly(all, category.key, month, 3, CURRENCY)
-                BudgetCandidate(category, average, BudgetMath.suggestFor(category, average), spentBy[category.key] ?: 0L)
+                val usual = usual(ledger, category.key, month)
+                BudgetCandidate(category, usual, BudgetMath.suggestFor(category, usual), spentBy[category.key] ?: 0L)
             }
-            .sortedWith(compareByDescending<BudgetCandidate> { maxOf(it.averageMinor ?: 0L, it.spentMinor) }.thenBy { it.category.name })
-        val overallAverage = Analytics.averageMonthly(all, null, month, 3, CURRENCY)
+            .sortedWith(compareByDescending<BudgetCandidate> { maxOf(it.usualMinor ?: 0L, it.spentMinor) }.thenBy { it.category.name })
+        val overallUsual = usual(ledger, null, month)
         return BudgetsUiState(
             loading = false,
             today = today,
             summary = summary,
             overall = overall,
             left = LeftNow.of(summaries, ledger, overall, plan, today, binance),
-            overallAverageMinor = overallAverage,
-            overallSuggestedMinor = BudgetMath.suggest(overallAverage),
+            overallUsualMinor = overallUsual,
+            overallSuggestedMinor = BudgetMath.suggest(overallUsual),
             // Closest to running out first.
             categories = statuses.filter { it.budget.categoryKey != null }.sortedByDescending { it.used },
             candidates = candidates,

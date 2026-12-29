@@ -200,6 +200,7 @@ import app.myfinance.ui.sort.SortContent
 import app.myfinance.ui.sort.SortStateBuilder
 import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.MyFinanceTheme
+import app.myfinance.ui.untold.UntoldContent
 import app.myfinance.widget.WidgetContent
 import app.myfinance.widget.WidgetViews
 import java.io.File
@@ -428,6 +429,26 @@ class ScreenshotTest {
 
     @Test fun accountBankDark() = account(Wallet.IM_BANK, "01-account-bank-dark", dark = true)
 
+    /** I&M where money moved that no alert told of: its page says so, and lists it on one of its own. */
+    private fun untoldHome() = data.untoldLedger().let { ledger ->
+        HomeStateBuilder.build(data.summariesOf(ledger.rows.map { it.entity }), ledger, data.budgets, 0, data.today, zone = data.offset, bank = bankConnected).with(GmailState.WATCHING)
+    }
+
+    @Test fun accountBankUntold() = shoot("01-account-bank-untold") { AccountContent(untoldHome(), Wallet.IM_BANK) }
+
+    @Test fun accountBankUntoldDark() = shoot("01-account-bank-untold-dark", dark = true) { AccountContent(untoldHome(), Wallet.IM_BANK) }
+
+    @Test fun untold() = shoot("28-untold") { UntoldContent(untoldHome()) }
+
+    @Test fun untoldDark() = shoot("28-untold-dark", dark = true) { UntoldContent(untoldHome()) }
+
+    @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi")
+    fun untoldLargestText() = still("28-untold-text-2.0") {
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) { UntoldContent(untoldHome()) }
+    }
+
+    @Test fun untoldNone() = shoot("28-untold-none") { UntoldContent(homeState()) }
+
     @Test fun accountMokash() = account(Wallet.MOKASH, "01-account-mokash", summaries = data.summariesWithMokash)
 
     @Test fun accountMokashDark() = account(Wallet.MOKASH, "01-account-mokash-dark", dark = true, summaries = data.summariesWithMokash)
@@ -540,6 +561,17 @@ class ScreenshotTest {
         compose.onNodeWithText("Everything else").performClick()
         compose.waitForIdle()
         save("02-insights-every-reason", picture())
+    }
+
+    /** Money left the bank without an alert, which no figure here can have in it. */
+    @Test @Config(qualifiers = TALLEST)
+    fun insightsUntold() = shoot("02-insights-untold") {
+        InsightsContent(InsightsStateBuilder.build(data.untoldLedger(), data.budgets, december, "RWF", data.today))
+    }
+
+    @Test @Config(qualifiers = TALLEST)
+    fun insightsUntoldDark() = shoot("02-insights-untold-dark", dark = true) {
+        InsightsContent(InsightsStateBuilder.build(data.untoldLedger(), data.budgets, december, "RWF", data.today))
     }
 
     /** What the name of the month opens. */
@@ -809,7 +841,7 @@ class ScreenshotTest {
         var sorted = 0
         compose.setContent { MyFinanceTheme { PlanContent(heavyState(), onOpenCategory = { opened = it }, onOpenSort = { sorted++ }) } }
         compose.onNodeWithText("was never sorted", substring = true).assertExists()
-        compose.onNodeWithText("Essentials keep what they usually take", substring = true).assertExists()
+        compose.onNodeWithText("Essentials keep what they take on average", substring = true).assertExists()
         compose.onNodeWithText("Sort spending").performScrollTo().performClick()
         assertEquals(1, sorted)
         compose.onNodeWithText("Card payments").performScrollTo().performClick()
@@ -905,6 +937,37 @@ class ScreenshotTest {
     @Test fun categoryNoBudget() = shoot("05-category-health") { CategoryContent(categoryState("health")) }
 
     @Test fun categoryFees() = shoot("05-category-fees") { CategoryContent(categoryState("fees")) }
+
+    private fun cameBackState(month: Int) = CategoryStateBuilder.build(data.backLedger, emptyList(), "card_payments", YearMonth.of(2026, month), "RWF", data.today)
+
+    /** What came back from the card is taken off the payment it came back from, on its day and in its month. */
+    @Test @Config(qualifiers = TALL)
+    fun categoryCameBack() = shoot("05-category-came-back") { CategoryContent(cameBackState(7)) }
+
+    @Test @Config(qualifiers = TALL)
+    fun categoryCameBackDark() = shoot("05-category-came-back-dark", dark = true) { CategoryContent(cameBackState(10)) }
+
+    /** One payment of 200,000, one of 36,000 and months with nothing: the average and what is suggested go by all of them. */
+    @Test @Config(qualifiers = TALL)
+    fun categoryAfterALargeMonth() = shoot("05-category-after-a-large-month") { CategoryContent(cameBackState(11)) }
+
+    /** A payment of which part came back, and what came back itself. */
+    @Test fun transactionCameBack() = shoot("06-transaction-came-back") {
+        val row = data.backLedger.rows.first { it.entity.direction == Direction.DEBIT && it.categorized.back.isNotEmpty() && it.categorized.countsMinor > 0 }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
+    }
+
+    @Test fun transactionCameBackDark() = shoot("06-transaction-came-back-dark", dark = true) {
+        val row = data.backLedger.rows.first { it.entity.direction == Direction.CREDIT && it.categorized.back.isNotEmpty() }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row), today = data.today)
+    }
+
+    /** What you had counted from I&M's balances: it asks what it was for, like any payment to someone the app doesn't know. */
+    @Test fun transactionCounted() = shoot("06-transaction-counted") {
+        val ledger = data.untoldLedger(data.countedByYou)
+        val row = ledger.rows.first { it.countedByYou }
+        TransactionContent(TransactionDetail(row.entity, row.wallet, row, ask = ledger.ask(row, data.today)), today = data.today)
+    }
 
     private fun bettingState(month: YearMonth) = CategoryStateBuilder.build(data.bettingLedger, data.budgets, "betting", month, "RWF", data.today)
 
@@ -1085,7 +1148,16 @@ class ScreenshotTest {
         ActivityContent(ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.MOVES, data.today), query = "")
     }
 
-    @Test fun sort() = shoot("07-sort") { SortContent(SortStateBuilder.build(data.ledger)) }
+    @Test fun sort() = shoot("07-sort") { SortContent(SortStateBuilder.build(data.ledger, data.today)) }
+
+    @Test fun sortWithoutAName() = shoot("07-sort-without-a-name") { OnlyNameless() }
+
+    @Test fun sortWithoutANameDark() = shoot("07-sort-without-a-name-dark", dark = true) { OnlyNameless() }
+
+    /** Nothing is left to sort but what left the bank without an alert, and one of the payees. */
+    @Composable
+    private fun OnlyNameless() =
+        SortContent(SortStateBuilder.build(data.untoldLedger(data.countedByYou), data.today).let { it.copy(payees = it.payees.take(1)) })
 
     @Test fun categoryOther() = shoot("05-category-other") { CategoryContent(categoryState("other")) }
 
@@ -1951,14 +2023,14 @@ class ScreenshotTest {
     /** The figure that comes first in a row is the one that puts it there, so the figures go down with the list. */
     @Test fun budgetCategoriesSayWhyTheyComeFirst() {
         val candidates = listOf(
-            BudgetCandidate(Categories.TRANSPORT, averageMinor = 23_812, suggestedMinor = 24_000, spentMinor = 81_600),
-            BudgetCandidate(Categories.EATING_OUT, averageMinor = 64_380, suggestedMinor = 65_000, spentMinor = 1_200),
-            BudgetCandidate(Categories.HEALTH, averageMinor = null, suggestedMinor = null, spentMinor = 8_000),
-            BudgetCandidate(Categories.EDUCATION, averageMinor = 0, suggestedMinor = null, spentMinor = 0),
+            BudgetCandidate(Categories.TRANSPORT, usualMinor = 23_812, suggestedMinor = 24_000, spentMinor = 81_600),
+            BudgetCandidate(Categories.EATING_OUT, usualMinor = 64_380, suggestedMinor = 65_000, spentMinor = 1_200),
+            BudgetCandidate(Categories.HEALTH, usualMinor = null, suggestedMinor = null, spentMinor = 8_000),
+            BudgetCandidate(Categories.EDUCATION, usualMinor = 0, suggestedMinor = null, spentMinor = 0),
         )
         compose.setContent { MyFinanceTheme { CandidateList(candidates, onPick = {}) } }
         compose.onNodeWithText("81,600\u00A0RWF this month, usually 23,800").assertExists()
-        compose.onNodeWithText("About 64,400\u00A0RWF a month").assertExists()
+        compose.onNodeWithText("Usually about 64,400\u00A0RWF a month").assertExists()
         compose.onNodeWithText("8,000\u00A0RWF this month").assertExists()
         compose.onNodeWithText("Nothing spent recently").assertExists()
     }

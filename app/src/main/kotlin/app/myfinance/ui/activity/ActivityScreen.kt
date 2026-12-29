@@ -265,8 +265,10 @@ fun ActivityContent(
                         if (state.outMinor > 0) add("out ${moneyText(state.outMinor, "RWF")}")
                         if (state.inMinor > 0) add("in ${moneyText(state.inMinor, "RWF")}")
                     }
+                    // The rows add up to it, once it is known which of them are in it.
+                    val grey = state.someUncounted && parts.size > 1
                     Text(
-                        parts.joinToString(" · "),
+                        parts.joinToString(" · ") + if (grey) ". What is grey isn't counted." else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = AppTheme.colors.muted,
                         modifier = Modifier.padding(horizontal = PageEdge).padding(top = 10.dp),

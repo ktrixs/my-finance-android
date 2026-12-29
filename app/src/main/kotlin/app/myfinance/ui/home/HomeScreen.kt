@@ -423,7 +423,7 @@ private fun LazyListScope.notices(state: HomeUiState, momoAlertsOff: Boolean, ac
 internal fun BankNoticeCard(notice: BankNotice, onOpenSettings: () -> Unit, modifier: Modifier = Modifier) = when (notice) {
     BankNotice.NotConnected -> NoticeCard(
         title = "See your I&M balance here",
-        text = "I&M emails an alert for every transaction. Connect the Gmail that receives them, " +
+        text = "I&M emails an alert for nearly every transaction. Connect the Gmail that receives them, " +
             "and your bank balance and payments show up here.",
         action = "Connect Gmail",
         onAction = onOpenSettings,

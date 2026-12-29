@@ -58,6 +58,7 @@ import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.StatusLine
 import app.myfinance.ui.components.WalletMark
+import app.myfinance.ui.components.aboveKeyboard
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.theme.AppTheme
@@ -123,6 +124,7 @@ fun BinanceConnectContent(
     var showSecret by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     Scaffold(
+        Modifier.aboveKeyboard(),
         topBar = { AppTopBar("Connect Binance", subtitle = "With a read-only key", onBack = onBack, over = list) },
         containerColor = AppTheme.colors.page,
     ) { padding ->

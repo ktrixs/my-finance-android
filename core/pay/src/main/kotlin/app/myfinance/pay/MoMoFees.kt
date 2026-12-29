@@ -25,16 +25,26 @@ object MoMoFees {
     /** Older messages than this may still charge what MoMo no longer does. */
     private const val RECENT_DAYS = 90L
 
+    /** How many of the newest payments have a say in what the next one costs. */
+    private const val NEWEST = 5
+
     /**
-     * About what sending [amount] will cost. MoMo's own messages know better than any table: the newest payment of
-     * the same kind, in the same band, says what it charges now, so a change of its fees is picked up by itself.
+     * About what sending [amount] will cost. MoMo's own messages know better than any table: what most of the newest
+     * payments of the same kind and in the same band cost, the newest of them where it is a draw. So a change of its
+     * fees is picked up by itself, and one payment that paid for USSD on top doesn't say what the next one costs.
+     * Where MoMo charges, those that cost nothing went to a company's account or were a gift of the day: only when
+     * all of the newest were free is the next one, too.
      */
     fun estimate(route: PayRoute, amount: Long, history: List<Txn>, today: LocalDate): Long {
         val from = today.minusDays(RECENT_DAYS)
         val alike = history.filter { t ->
             t.currency == "RWF" && !t.date.isBefore(from) && costsLike(route, t) && band(route, t.amountMinor) == band(route, amount)
         }
-        return alike.maxByOrNull { it.at }?.feeMinor ?: listed(route, amount)
+        val listed = listed(route, amount)
+        val newest = alike.sortedByDescending { it.at }.take(NEWEST).map { it.feeMinor }
+        val telling = if (listed > 0) newest.filter { it > 0 }.ifEmpty { newest } else newest
+        // Of groups of one size the first is the one with the newest payment, as a map keeps the order things came in.
+        return telling.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: listed
     }
 
     private fun listed(route: PayRoute, amount: Long): Long = when (route) {

@@ -21,9 +21,19 @@ object Names {
         return text.split(' ').joinToString(" ") { word -> word(word) }
     }
 
-    /** Who a message names, as every page writes it: a shop without the code MoMo puts behind its name. Null when it names no one. */
-    fun payee(counterparty: String?, template: Template?): String? = counterparty?.takeIf { it.isNotBlank() }
-        ?.let { display(if (template == Template.MOMO_MERCHANT_PAYMENT) ShopNames.withoutCode(it) else it) }
+    /**
+     * Who a message names, as every page writes it: a shop without the code MoMo puts behind its name, and MTN's own company,
+     * which moves money to its virtual card and back, as that card. Null when it names no one.
+     */
+    fun payee(counterparty: String?, template: Template?): String? = counterparty?.takeIf { it.isNotBlank() }?.let {
+        when {
+            template == Template.MOMO_MERCHANT_PAYMENT -> display(ShopNames.withoutCode(it))
+            template in VIRTUAL_CARD && it.contains("MOBILE MONEY RWANDA", ignoreCase = true) -> "MTN virtual card"
+            else -> display(it)
+        }
+    }
+
+    private val VIRTUAL_CARD = setOf(Template.MOMO_REQUEST_TO_PAY, Template.MOMO_RECEIVED_WITH_SENDER_INFO)
 
     /** The same for [txn], and what its message says instead where it names no one. */
     fun payee(txn: Txn): String = payee(txn.counterparty, txn.template) ?: display(txn.description)

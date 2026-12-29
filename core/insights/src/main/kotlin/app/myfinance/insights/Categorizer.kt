@@ -43,7 +43,17 @@ data class Categorized(
      * below 0 for a bet that took from them again. See [Betting].
      */
     val wonMinor: Long = 0,
-)
+    /** Of a payment, what came back of it. Of money that came back, what it is taken off. See [MoneyBack]. */
+    val back: List<Back> = emptyList(),
+) {
+    val backMinor: Long get() = if (back.isEmpty()) 0 else back.sumOf { it.minor }
+
+    /**
+     * What the amount counts for: what a payment cost in the end, or what of the money that came back there was no payment
+     * for. The whole amount wherever nothing came back.
+     */
+    val countsMinor: Long get() = txn.amountMinor - backMinor
+}
 
 /** What the app knows besides your rules: your name, and which guesses it may make. */
 data class CategorizerSettings(

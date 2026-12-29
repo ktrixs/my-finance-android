@@ -1,18 +1,13 @@
 package app.myfinance.budget
 
-import app.myfinance.reminders.Reminders
-import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import app.myfinance.MainActivity
 import app.myfinance.R
 import app.myfinance.data.AnalyticsRepository
@@ -21,17 +16,18 @@ import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.di.ApplicationScope
 import app.myfinance.insights.BudgetMath
 import app.myfinance.insights.BudgetStatus
+import app.myfinance.reminders.Reminders
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * After new spending is saved, checks this month's budgets and sends one notification when a budget
@@ -84,7 +80,7 @@ class BudgetWatcher @Inject constructor(
         if (!Reminders.canNotify(context)) return false
         ensureChannel(context)
         val name = status.category?.name ?: "Monthly"
-        val title = if (level >= 100) "$name budget used up" else "$name budget ${(status.used * 100).toInt()}% used"
+        val title = if (level >= 100) "$name budget used up" else "$name budget ${status.percentUsed}% used"
         val spent = Money.format(status.spentMinor, "RWF")
         val limit = Money.format(status.limitMinor, "RWF")
         val text = if (level >= 100) {

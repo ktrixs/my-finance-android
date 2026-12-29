@@ -11,10 +11,10 @@ import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
+import java.math.BigDecimal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.math.BigDecimal
 
 /** The spreadsheet export: one row per transaction, safe to open in Excel. Names are made up. */
 class CsvExportTest {
@@ -76,8 +76,8 @@ class CsvExportTest {
             rules = listOf(CategoryRuleEntity("n:SAMPLE SHOP", "groceries", "Sample Shop", 0)),
         )
         assertEquals(CsvExport.HEADER.joinToString(","), lines[0])
-        assertEquals("2026-12-21,14:05,MoMo,Sample Shop,Groceries,Spending,,-3500,100,RWF,41500,Sample Shop,,,,Your rule,ref1,-3500", lines[1])
-        assertEquals("2026-12-21,14:05,Binance,Sold USDT,Other income,Income,,12.5,0,USDT,,,,Sold USDT,,Not sorted yet,ref2,", lines[2])
+        assertEquals("2026-12-21,14:05,MoMo,Sample Shop,Groceries,Spending,,-3500,100,RWF,41500,Sample Shop,,,,Your rule,ref1,-3500,-3500", lines[1])
+        assertEquals("2026-12-21,14:05,Binance,Sold USDT,Other income,Income,,12.5,0,USDT,,,,Sold USDT,,Not sorted yet,ref2,,", lines[2])
         assertEquals(3, lines.size)
     }
 
@@ -86,14 +86,14 @@ class CsvExportTest {
         val rate = UsdtRate(BigDecimal("1460"), RateSource.TYPED, null)
         val card = tx(2, binance, 12_500_000, counterparty = "SUNSET BOOKS", template = Template.BINANCE_CARD_PAYMENT)
         val lines = csv(tx(1, momo, 3_500, counterparty = "SAMPLE SHOP"), card, rate = rate)
-        assertEquals(listOf("Amount in RWF", "-3500", "-18250"), lines.map { it.substringAfterLast(',') })
+        assertEquals(listOf("Amount in RWF" to "Counted in RWF", "-3500" to "-3500", "-18250" to "-18250"), lines.map { line -> line.split(',').takeLast(2).let { it[0] to it[1] } })
         assertTrue(lines[2], ",-12.5,0,USDT," in lines[2])
     }
 
     @Test
     fun `commas, quotes and line breaks stay inside their cell`() {
         val line = csv(tx(1, momo, 500, counterparty = "SAMPLE SHOP", note = "Lunch, \"big\" one\nwith friends"))[1]
-        assertTrue(line, line.endsWith(",\"Lunch, \"\"big\"\" one\nwith friends\",The app,ref1,-500"))
+        assertTrue(line, line.endsWith(",\"Lunch, \"\"big\"\" one\nwith friends\",The app,ref1,-500,-500"))
     }
 
     @Test

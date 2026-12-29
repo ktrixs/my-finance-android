@@ -20,6 +20,11 @@ internal object OwnTransfers {
     fun isBetweenBankAndMoMo(t: Txn): Boolean =
         t.template == Template.IMBANK_EMAIL_ALERT || canReachBank(t) || cameFromBank(t)
 
+    /** Whether [t], your own money moving, is one that MoMo says is with your I&M account. */
+    fun isMoMoWithBank(t: Txn): Boolean =
+        if (t.direction == Direction.CREDIT) cameFromBank(t) && t.counterpartyBank == Categorizer.IMBANK
+        else canReachBank(t) && (t.counterpartyBank == null || t.counterpartyBank == Categorizer.IMBANK)
+
     /** MoMo money that can have gone to an I&M account. MoMo has also written those as a bill paid to "eKash". */
     private fun canReachBank(t: Txn): Boolean = t.template == Template.MOMO_BANK_TRANSFER || t.template == Template.MOMO_BILL_PAYMENT
 

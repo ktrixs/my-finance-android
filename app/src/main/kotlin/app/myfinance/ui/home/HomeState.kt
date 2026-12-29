@@ -19,6 +19,7 @@ import app.myfinance.insights.MonthSummary
 import app.myfinance.insights.OverdraftState
 import app.myfinance.insights.RecurringDetector
 import app.myfinance.insights.RecurringPayment
+import app.myfinance.insights.Untold
 import app.myfinance.insights.wholePercents
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.KnownPayee
@@ -70,6 +71,8 @@ data class AccountUi(
     val recent: List<TxItem> = emptyList(),
     /** MoMo's overdraft, which is a line on MoMo's note. Null until it has been used. */
     val overdraft: WalletCardUi? = null,
+    /** What moved on I&M without an alert, by its balances. */
+    val untold: List<Untold> = emptyList(),
 )
 
 /** Whether the app can read I&M's alert emails, as Settings has it. */
@@ -334,6 +337,7 @@ object HomeStateBuilder {
                 },
                 recent = items(ledger, ledger.rows.asSequence().filter { it.wallet.type in own }.take(RECENT_OF_ONE).toList(), today) { it.toItem(today, within = card.type) },
                 overdraft = wallets.firstOrNull { it.type == Wallet.MOMO_ADVANCE }?.takeIf { card.type == Wallet.MOMO && ledger.overdraft.used },
+                untold = if (card.type == Wallet.IM_BANK) ledger.untold(today) else emptyList(),
             )
         }
     }
