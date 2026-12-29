@@ -302,4 +302,9 @@ class CategorizerTest {
         assertEquals(Categories.FROM_PEOPLE, categoryOf(got.copy(conversionId = got.id)))
         assertEquals(Categories.GIFTS, categoryOf(got.copy(conversionId = 77, categoryOverride = Categories.GIFTS.key)))
     }
+
+    @Test
+    fun `nothing you spend on is green, which is for money that comes in`() {
+        assertEquals(emptyList<Category>(), Categories.all.filter { it.type == CategoryType.SPENDING && it.hue == Hue.GREEN })
+    }
 }

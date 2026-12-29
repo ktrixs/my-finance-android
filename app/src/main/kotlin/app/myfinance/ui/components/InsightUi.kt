@@ -120,10 +120,10 @@ fun CategoryRankRow(
     }
 }
 
-/** A colour strong enough for a mark by itself on the page: the field in the light, the brighter ink in the dark. */
+/** What stands for a colour by itself on the page: a bar or a dot. */
 @Composable
 @ReadOnlyComposable
-fun markOf(hue: Hue): Color = AppTheme.colors.run { hue(hue).let { if (dark) it.ink else it.field } }
+fun markOf(hue: Hue): Color = AppTheme.colors.hue(hue).mark
 
 /** A payment that comes back every week or month, with when it is next due. */
 @Composable

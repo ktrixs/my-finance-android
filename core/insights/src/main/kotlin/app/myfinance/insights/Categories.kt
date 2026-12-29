@@ -6,7 +6,7 @@ package app.myfinance.insights
  */
 enum class CategoryType { SPENDING, INCOME, TRANSFER, LOAN }
 
-/** The colour family of a category's icon. The app picks the light and dark shades. */
+/** The colour family of a category's icon. The app picks the light and dark shades. Green is for money that comes in, or back. */
 enum class Hue { BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN, VIOLET, RED, GRAY }
 
 data class Category(
@@ -36,12 +36,12 @@ object Categories {
     val ENTERTAINMENT = Category("entertainment", "Going out & fun", CategoryType.SPENDING, Hue.MAGENTA)
 
     /** Runs both ways: what a betting company sends back comes off what went to it. See [Betting]. */
-    val BETTING = Category("betting", "Betting", CategoryType.SPENDING, Hue.GREEN)
+    val BETTING = Category("betting", "Betting", CategoryType.SPENDING, Hue.VIOLET)
     val SENT_PEOPLE = Category("sent_people", "Sent to people", CategoryType.SPENDING, Hue.MAGENTA)
     val GIFTS = Category("gifts", "Gifts & giving", CategoryType.SPENDING, Hue.RED)
     val INSURANCE = Category("insurance", "Insurance", CategoryType.SPENDING, Hue.BLUE)
     val TAXES_GOV = Category("taxes_gov", "Taxes & government", CategoryType.SPENDING, Hue.GRAY)
-    val CASH = Category("cash", "Cash withdrawals", CategoryType.SPENDING, Hue.GREEN)
+    val CASH = Category("cash", "Cash withdrawals", CategoryType.SPENDING, Hue.YELLOW)
     val FEES = Category("fees", "Fees & charges", CategoryType.SPENDING, Hue.GRAY)
     val OTHER = Category("other", "Other spending", CategoryType.SPENDING, Hue.GRAY)
 
