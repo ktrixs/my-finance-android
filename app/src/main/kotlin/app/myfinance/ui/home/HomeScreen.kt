@@ -107,6 +107,8 @@ data class HomeActions(
     /** To the plan that is made from what you earn. */
     val onMakePlan: () -> Unit = {},
     val onOpenLoans: () -> Unit = {},
+    /** To the page of a shop or a person, by the key of their payments. */
+    val onOpenPayee: (String) -> Unit = {},
     val onOpenBinance: () -> Unit = {},
     /** Whether a payment from Binance was the payment to make it looks like. */
     val onMaybePaid: (MaybePaid, yes: Boolean) -> Unit = { _, _ -> },
@@ -231,7 +233,7 @@ fun HomeContent(
                 if (state.upcoming.isNotEmpty()) {
                     item("upcoming") {
                         PagePart("Coming up", Modifier.animateItem(), subtitle = "Regular payments, about ${roughMoneyText(state.recurringMonthlyMinor, "RWF")} a month") {
-                            state.upcoming.forEach { RecurringRow(it, state.today, "RWF") }
+                            state.upcoming.forEach { RecurringRow(it, state.today, "RWF", onClick = { actions.onOpenPayee(it.matchKey) }) }
                         }
                     }
                 }

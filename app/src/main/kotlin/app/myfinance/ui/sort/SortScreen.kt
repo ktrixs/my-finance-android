@@ -33,6 +33,7 @@ import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.Ledger
 import app.myfinance.insights.Category
 import app.myfinance.insights.Hue
+import app.myfinance.insights.ShopNames
 import app.myfinance.parser.Direction
 import app.myfinance.ui.Format
 import app.myfinance.ui.TxText
@@ -71,6 +72,8 @@ data class UnsortedPayee(
     val lastDate: LocalDate,
     /** What it was most likely for, the likeliest first. */
     val likely: List<Category> = emptyList(),
+    /** Its MoMoPay code, when another one here has the same name. */
+    val code: String? = null,
 )
 
 data class SortUiState(val loading: Boolean = true, val payees: List<UnsortedPayee> = emptyList())
@@ -94,7 +97,8 @@ object SortStateBuilder {
                 )
             }
             .sortedWith(compareBy<UnsortedPayee> { it.currency != "RWF" }.thenByDescending { it.totalMinor })
-        return SortUiState(loading = false, payees = payees)
+        val codes = ShopNames.codesOfNamesakes(payees.associate { it.matchKey to it.label })
+        return SortUiState(loading = false, payees = payees.map { it.copy(code = codes[it.matchKey]) })
     }
 }
 
@@ -209,7 +213,11 @@ private fun PayeeRow(payee: UnsortedPayee, onClick: () -> Unit, modifier: Modifi
         WordsAndEnd(end = { AmountText(payee.totalMinor, payee.currency, style = Figures.row, tabular = true, currencyScale = 0.72f) }) {
             RowName(payee.label)
             Text(
-                "${if (payee.count == 1) "1 payment" else "${payee.count} payments"} · last ${Format.dayMonth(payee.lastDate)}",
+                listOfNotNull(
+                    payee.code?.let { "Code $it" },
+                    if (payee.count == 1) "1 payment" else "${payee.count} payments",
+                    "last ${Format.dayMonth(payee.lastDate)}",
+                ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

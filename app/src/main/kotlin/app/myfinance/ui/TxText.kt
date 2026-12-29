@@ -140,7 +140,7 @@ object TxText {
     /** Who the money went to or came from, as a list shows it; null when the message names no one. */
     fun payee(tx: TransactionEntity): String? = named(tx) ?: tx.description?.takeIf { it.isNotBlank() }?.let(Names::display)
 
-    private fun named(tx: TransactionEntity): String? = tx.counterparty?.takeIf { it.isNotBlank() }?.let(Names::display)
+    private fun named(tx: TransactionEntity): String? = Names.payee(tx.counterparty, tx.template)
 
     fun kind(kind: TxKind): String = when (kind) {
         TxKind.EXPENSE -> "Spending"

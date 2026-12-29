@@ -27,6 +27,8 @@ data class PlaceTotal(
     val count: Int,
     /** What came back from a betting company, already taken off [amountMinor]. */
     val backMinor: Long = 0,
+    /** Its MoMoPay code, when another in the same list has the same name. */
+    val code: String? = null,
 )
 
 data class FeeLine(val label: String, val amountMinor: Long)
@@ -121,7 +123,8 @@ object Analytics {
         }
     }
 
-    fun month(all: List<Categorized>, month: YearMonth, currency: String, today: LocalDate): MonthSummary {
+    /** [people] puts together what went to one person under more than one spelling of their name. */
+    fun month(all: List<Categorized>, month: YearMonth, currency: String, today: LocalDate, people: SamePeople = SamePeople.NONE): MonthSummary {
         val mine = all.filter { it.txn.currency == currency }
         val current = mine.filter { it.txn.isIn(month) }
         val previousMonth = month.minusMonths(1)
@@ -164,7 +167,7 @@ object Analytics {
             dailySpent = daily,
             previousDailySpent = previousDaily,
             // Not a betting company that gave back all it got, or more: nothing was spent there.
-            places = places(current).filter { it.amountMinor > 0 },
+            places = places(current, people).filter { it.amountMinor > 0 },
             fees = fees,
             feesMinor = fees.sumOf { it.amountMinor },
             previousSpentSameDayMinor = sameDay,
@@ -208,17 +211,17 @@ object Analytics {
     }
 
     /** Payees money was spent at, largest first. Cash-outs and fees are left out: they are not places. */
-    fun places(list: List<Categorized>): List<PlaceTotal> = list
+    fun places(list: List<Categorized>, people: SamePeople = SamePeople.NONE): List<PlaceTotal> = list
         .filter {
             it.category.type == CategoryType.SPENDING && (it.txn.direction == Direction.DEBIT || it.category == Categories.BETTING) &&
                 it.matchKey != null && it.category != Categories.FEES && it.txn.template != Template.MOMO_CASH_OUT
         }
-        .groupBy { it.matchKey!! }
+        .groupBy { people.of(it.matchKey!!) }
         .map { (key, group) ->
             val (paid, back) = group.partition { it.txn.direction == Direction.DEBIT }
             val backMinor = back.sumOf { it.txn.amountMinor }
             PlaceTotal(
-                name = group.last().txn.let { t -> Names.display(t.counterparty?.takeIf { it.isNotBlank() } ?: t.description) },
+                name = Names.payee((group.lastOrNull { it.matchKey == key } ?: group.last()).txn),
                 matchKey = key,
                 category = group.groupingBy { it.category }.eachCount().maxByOrNull { it.value }!!.key,
                 amountMinor = paid.sumOf { it.txn.amountMinor } - backMinor,
@@ -227,6 +230,10 @@ object Analytics {
             )
         }
         .sortedWith(compareByDescending<PlaceTotal> { it.amountMinor }.thenByDescending { it.count })
+        .let { places ->
+            val codes = ShopNames.codesOfNamesakes(places.associate { it.matchKey!! to it.name })
+            if (codes.isEmpty()) places else places.map { it.copy(code = codes[it.matchKey]) }
+        }
 
     private fun feeLines(list: List<Categorized>): List<FeeLine> {
         val lines = LinkedHashMap<String, Long>()

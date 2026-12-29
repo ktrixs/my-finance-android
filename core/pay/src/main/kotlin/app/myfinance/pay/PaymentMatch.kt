@@ -1,6 +1,7 @@
 package app.myfinance.pay
 
 import app.myfinance.insights.MatchKeys
+import app.myfinance.insights.ShopNames
 import app.myfinance.insights.Txn
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Template

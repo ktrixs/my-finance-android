@@ -14,6 +14,8 @@ import app.myfinance.ui.components.groupByDay
 import app.myfinance.ui.components.incomeMinor
 import app.myfinance.ui.components.spendingMinor
 import app.myfinance.ui.components.toItem
+import app.myfinance.ui.payee.PayeeLink
+import app.myfinance.ui.payee.PayeeStateBuilder
 import java.time.LocalDate
 import java.util.Locale
 
@@ -49,6 +51,8 @@ data class ActivityUiState(
     val wallet: WalletFilter = WalletFilter.ALL,
     val flow: FlowFilter = FlowFilter.ALL,
     val searching: Boolean = false,
+    /** The shops and people whose names are looked for. Each has a page of its own. */
+    val names: List<PayeeLink> = emptyList(),
     val days: List<DayGroup> = emptyList(),
     val count: Int = 0,
     /** How many of the listed account's payments, with the words that are looked for, have no category yet. */
@@ -63,6 +67,10 @@ data class ActivityUiState(
 
 object ActivityStateBuilder {
     const val LAST_DAYS = 14
+
+    /** So many names are listed over the payments, once so many letters are typed. */
+    private const val NAMES = 3
+    private const val NAME_LETTERS = 2
 
     /** Those that were [justFiled] are still among the ones to sort: the line that takes it back is under them. */
     fun build(
@@ -87,6 +95,7 @@ object ActivityStateBuilder {
             wallet = activeWallet,
             flow = flow,
             searching = words.isNotEmpty() || flow != FlowFilter.ALL || activeWallet != WalletFilter.ALL,
+            names = named(ledger, found, words).map { PayeeStateBuilder.link(ledger, it, today) },
             days = groupByDay(rows, today) { row -> row.toItem().copy(ask = asks[row.id]) },
             count = rows.size,
             toSort = found.count { it.unsorted },
@@ -95,6 +104,24 @@ object ActivityStateBuilder {
             lastDays = lastDays(rows, flow, today),
             binanceShown = Wallet.BINANCE in shownTypes,
         )
+    }
+
+    /**
+     * Whose name, or code, has all of the [words] in it, of those with payments in [found]. First the ones with a word that
+     * begins like that, and of these whoever you paid last.
+     */
+    private fun named(ledger: Ledger, found: List<LedgerRow>, words: List<String>): List<String> {
+        if (words.sumOf { it.length } < NAME_LETTERS) return emptyList()
+        val names = HashMap<String, String>()
+        val hits = LinkedHashMap<String, Boolean>()
+        for (row in found) {
+            val payee = ledger.payeeOf(row) ?: continue
+            if (payee in hits) continue
+            val name = names.getOrPut(payee) { ledger.nameOf(payee).lowercase(Locale.ROOT) }
+            val said = row.entity.counterparty.orEmpty().takeIf { row.categorized.matchKey?.let(ledger.people::of) == payee }.orEmpty().lowercase(Locale.ROOT)
+            if (words.all { it in name || it in said }) hits[payee] = words.all { word -> name.split(' ').any { it.startsWith(word) } }
+        }
+        return hits.entries.sortedByDescending { it.value }.take(NAMES).map { it.key }
     }
 
     private fun lastDays(rows: List<LedgerRow>, flow: FlowFilter, today: LocalDate): List<DaySum> {

@@ -1,5 +1,6 @@
 package app.myfinance.ui.activity
 
+import app.myfinance.data.AnalyticsRepository
 import app.myfinance.insights.Categories
 import app.myfinance.insights.CategorySource
 import app.myfinance.insights.UsdtRates
@@ -94,6 +95,28 @@ class ActivityStateTest {
         assertEquals(0 to 0, toSort().run { count to toSort })
         assertEquals("listed, but no longer to be sorted", 1 to 0, toSort(row.id).run { count to toSort })
         assertNull(toSort(row.id).days.single().items.single().ask)
+    }
+
+    @Test
+    fun `a search says whose name it finds, for the page of everything there`() {
+        fun names(query: String, flow: FlowFilter = FlowFilter.ALL) = state(WalletFilter.ALL, flow, query).names.map { it.name }
+        assertEquals(listOf("Hillview Market"), names("hillv"))
+        assertEquals("in any order", listOf("Sandrine Uwera"), names("uwera san"))
+        assertEquals("one letter is in too many", emptyList<String>(), names("h"))
+        assertEquals("what a payment is filed under is no name", emptyList<String>(), names("groceries"))
+        assertEquals("whatever kind of payment is listed", listOf("Hillview Market"), names("hillv", FlowFilter.IN))
+        val co = names("co")
+        assertEquals("whose word begins like that goes first", setOf("Fresh Corner", "City Cab Co") to "Jean Bosco Niyonzima", co.take(2).toSet() to co.last())
+        assertEquals("the best three", 3, names("an").size)
+    }
+
+    @Test
+    fun `a shop is found by its code too`() {
+        val coded = data.transactions.map { if (it.counterparty == "Hillview Market") it.copy(counterparty = "HILLVIEW MARKET 052341") else it }
+        val withCodes = AnalyticsRepository.build(coded, data.wallets, data.rules, settings = data.settings)
+        val found = ActivityStateBuilder.build(withCodes, data.wallets, "0523", WalletFilter.ALL, FlowFilter.ALL, data.today).names.single()
+        assertEquals("All payments to Hillview Market", found.title)
+        assertEquals(coded.count { it.counterparty == "HILLVIEW MARKET 052341" }, withCodes.byPayee.getValue(found.payee).size)
     }
 
     @Test

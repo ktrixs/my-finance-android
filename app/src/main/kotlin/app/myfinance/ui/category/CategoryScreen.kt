@@ -1,5 +1,6 @@
 package app.myfinance.ui.category
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,9 +96,17 @@ class CategoryViewModel @Inject constructor(
 }
 
 @Composable
-fun CategoryScreen(onBack: () -> Unit, onOpenTransaction: (Long) -> Unit, viewModel: CategoryViewModel = hiltViewModel()) {
+fun CategoryScreen(
+    onBack: () -> Unit,
+    onOpenTransaction: (Long) -> Unit,
+    onOpenPayee: (key: String, month: YearMonth, currency: String) -> Unit,
+    viewModel: CategoryViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    CategoryContent(state, onBack, onOpenTransaction, viewModel::setBudget, viewModel::removeBudget)
+    CategoryContent(
+        state, onBack, onOpenTransaction, viewModel::setBudget, viewModel::removeBudget,
+        onOpenPayee = { onOpenPayee(it, state.month, state.currency) },
+    )
 }
 
 @Composable
@@ -106,9 +116,12 @@ fun CategoryContent(
     onOpenTransaction: (Long) -> Unit = {},
     onSetBudget: (Long) -> Unit = {},
     onRemoveBudget: () -> Unit = {},
+    /** Opens the page of a shop or person, given the key of its payments. */
+    onOpenPayee: (String) -> Unit = {},
 ) {
     val list = rememberLazyListState()
     var editing by remember { mutableStateOf(false) }
+    var allPlaces by rememberSaveable { mutableStateOf(false) }
     val category = state.category
     Scaffold(
         topBar = { AppTopBar(category?.name ?: "", onBack = onBack, over = list, subtitle = state.month.format(MONTH)) },
@@ -126,8 +139,16 @@ fun CategoryContent(
             if (state.canBudget) item("budget") { BudgetPart(category, state, onEdit = { editing = true }) }
             if (state.places.isNotEmpty()) {
                 item("places") {
-                    PagePart(if (betting != null) "Company by company" else "Where you paid") {
-                        state.places.take(5).forEach { PlaceRow(it, state.currency) }
+                    val more = state.places.size > PLACES && !allPlaces
+                    PagePart(
+                        if (betting != null) "Company by company" else "Where you paid",
+                        Modifier.animateContentSize(),
+                        action = "All ${state.places.size}".takeIf { more },
+                        onAction = { allPlaces = true },
+                    ) {
+                        state.places.take(if (more) PLACES else Int.MAX_VALUE).forEach { place ->
+                            PlaceRow(place, state.currency, onClick = place.matchKey?.let { key -> { onOpenPayee(key) } })
+                        }
                     }
                 }
             }
@@ -158,6 +179,9 @@ fun CategoryContent(
         )
     }
 }
+
+/** So many of the places you paid at are there before you ask for all. */
+private const val PLACES = 5
 
 /** What the month came to, next to the one before it and the months around it. */
 @Composable

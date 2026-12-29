@@ -23,10 +23,12 @@ import app.myfinance.insights.Categorized
 import app.myfinance.insights.Categorizer
 import app.myfinance.insights.CategorizerSettings
 import app.myfinance.insights.CategorySource
+import app.myfinance.insights.CategoryType
 import app.myfinance.insights.Likely
 import app.myfinance.insights.LoanBook
 import app.myfinance.insights.LoanSettlement
 import app.myfinance.insights.Loans
+import app.myfinance.insights.MatchKeys
 import app.myfinance.insights.MonthSummary
 import app.myfinance.insights.Names
 import app.myfinance.insights.OverdraftState
@@ -36,11 +38,13 @@ import app.myfinance.insights.PlannedBook
 import app.myfinance.insights.PlannedPayment
 import app.myfinance.insights.PlannedPayments
 import app.myfinance.insights.SalaryPlan
+import app.myfinance.insights.SamePeople
 import app.myfinance.insights.Txn
 import app.myfinance.insights.UnnamedCharges
 import app.myfinance.insights.UsdtRate
 import app.myfinance.insights.UsdtRates
 import app.myfinance.parser.Direction
+import app.myfinance.parser.Template
 import app.myfinance.parser.Wallet
 import java.time.Instant
 import java.time.LocalDate
@@ -110,6 +114,36 @@ data class Ledger(
 
     /** What such a payment was most likely for. */
     val likely: Likely by lazy { Likely(inRwf) }
+
+    /** Which spellings of a name are one and the same person. */
+    val people: SamePeople by lazy { SamePeople.among(categorized.map { it.txn }) }
+
+    /**
+     * The shop or person [row] is with, by the key that all of its payments share: for a loan who that is with, and for
+     * someone whose name comes in more than one spelling the fullest. Null for what is with no one to look back at: your
+     * own money moving, cash and charges.
+     */
+    fun payeeOf(row: LedgerRow): String? {
+        val c = row.categorized
+        loans.accountFor(row.id)?.let { return people.of(it.key) }
+        if (c.category.type == CategoryType.TRANSFER || c.category == Categories.FEES || c.txn.template == Template.MOMO_CASH_OUT) return null
+        return c.matchKey?.let(people::of)
+    }
+
+    /** Everything to and from each of them, newest first. */
+    val byPayee: Map<String, List<LedgerRow>> by lazy {
+        val all = LinkedHashMap<String, MutableList<LedgerRow>>()
+        rows.forEach { row -> payeeOf(row)?.let { all.getOrPut(it) { ArrayList(2) } += row } }
+        all
+    }
+
+    /** What [payee], one of [byPayee], is called: as on the page of loans, or by the fullest spelling there is of the name. */
+    fun nameOf(payee: String): String {
+        loans.accounts.firstOrNull { people.of(it.key) == payee }?.let { return it.name }
+        val rows = byPayee[payee].orEmpty()
+        val own = rows.firstOrNull { it.categorized.matchKey == payee } ?: rows.firstOrNull()
+        return own?.let { Names.payee(it.categorized.txn) }.orEmpty()
+    }
 
     /** What budgets count: everything but the payments to make, which the salary plan sets aside. In RWF. */
     val budgetable: List<Categorized> by lazy { budgetableIn(LedgerRow.RWF) }
@@ -205,19 +239,24 @@ class AnalyticsRepository @Inject constructor(
     suspend fun ownTransfersNow(): Set<Long> =
         snapshot().rows.filter { it.categorized.category == Categories.TRANSFERS }.map { it.id }.toSet()
 
-    /** How a transaction was filed before you filed it anew, for [takeBack]. [rule] is what its payee, [ruleFor], had. */
-    class Before internal constructor(val id: Long, val pick: String?, val ruleFor: String?, val rule: CategoryRuleEntity?)
+    /** How a transaction was filed before you filed it anew, for [takeBack]. [rules] are what its payee, [ruleFor], had. */
+    class Before internal constructor(val id: Long, val pick: String?, val ruleFor: String?, val rules: List<CategoryRuleEntity>)
 
     /**
      * Puts a transaction in [categoryKey]. With [everyTime], every transaction to or from the same payee
      * goes there too, now and in future; otherwise only this one. Says what was there before.
      */
     suspend fun setCategory(row: LedgerRow, categoryKey: String, everyTime: Boolean, nowMs: Long = System.currentTimeMillis()): Before {
-        val key = row.categorized.matchKey.takeIf { everyTime }
+        val payee = row.categorized.matchKey.takeIf { everyTime }
+        val person = row.entity.counterparty?.takeIf { payee != null && PersonNames.isPerson(row.categorized.txn) }
+        // Someone you always lend to is on the page of Loans by name, as if you had added them there.
+        val key = if (person != null && categoryKey == Categories.LOANS.key) PersonNames.ruleKey(person) else payee
         // As it is saved now: the row may have been read before the last tap was.
-        val before = Before(row.id, transactionDao.byId(row.id)?.categoryKey, key, key?.let { ruleDao.byKey(it) })
+        val before = Before(row.id, transactionDao.byId(row.id)?.categoryKey, key, payee?.let { rulesFor(it, person) }.orEmpty())
         if (key != null) {
-            val label = Names.display(row.entity.counterparty?.takeIf { it.isNotBlank() } ?: row.entity.description?.takeIf { it.isNotBlank() } ?: key.substringAfter(':'))
+            val label = Names.payee(row.entity.counterparty, row.entity.template)
+                ?: Names.display(row.entity.description?.takeIf { it.isNotBlank() } ?: key.substringAfter(':'))
+            before.rules.forEach { ruleDao.delete(it.matchKey) }
             ruleDao.upsert(CategoryRuleEntity(key, categoryKey, label, nowMs))
             transactionDao.setCategory(row.id, null)
         } else {
@@ -229,16 +268,35 @@ class AnalyticsRepository @Inject constructor(
     /** Files a transaction and its payee the way they were before [setCategory]. */
     suspend fun takeBack(before: Before) {
         if (before.ruleFor != null) {
-            if (before.rule != null) ruleDao.upsert(before.rule) else ruleDao.delete(before.ruleFor)
+            ruleDao.delete(before.ruleFor)
+            before.rules.forEach { ruleDao.upsert(it) }
         }
         transactionDao.setCategory(before.id, before.pick)
     }
 
     /** Files every payment to one payee under [categoryKey] (from "Sort your spending"). */
-    suspend fun addRule(matchKey: String, label: String, categoryKey: String, nowMs: Long = System.currentTimeMillis()) =
+    suspend fun addRule(matchKey: String, label: String, categoryKey: String, nowMs: Long = System.currentTimeMillis()) {
+        rulesFor(MatchKeys.withoutCode(matchKey)).forEach { ruleDao.delete(it.matchKey) }
         ruleDao.upsert(CategoryRuleEntity(matchKey, categoryKey, label, nowMs))
+    }
 
-    suspend fun removeRule(matchKey: String) = ruleDao.delete(matchKey)
+    suspend fun removeRule(matchKey: String) = rulesFor(MatchKeys.withoutCode(matchKey)).forEach { ruleDao.delete(it.matchKey) }
+
+    /**
+     * The rules for one payee: its own, and those from when every till of a shop had one. For a [person] also those for
+     * other spellings of their name, and that everything with them is a loan.
+     */
+    private suspend fun rulesFor(payee: String, person: String? = null): List<CategoryRuleEntity> {
+        val people = ledger.value?.people.takeIf { person != null } ?: SamePeople.NONE
+        return ruleDao.all().filter { rule ->
+            val lendTo = PersonNames.nameOfRule(rule.matchKey)
+            when {
+                rule.matchKey == payee -> true
+                lendTo != null -> PersonNames.same(lendTo, person)
+                else -> people.of(MatchKeys.withoutCode(rule.matchKey)) == people.of(payee)
+            }
+        }
+    }
 
     /**
      * Makes everything to and from [name] a loan, however MoMo or I&M spells the name. Rules for one
@@ -334,6 +392,9 @@ class AnalyticsRepository @Inject constructor(
     )
 
     companion object {
+        /** What payees and people are filed under, as [Categorizer] wants it: the oldest rule first. */
+        fun List<CategoryRuleEntity>.byAge(): Map<String, String> = sortedBy { it.createdAt }.associate { it.matchKey to it.categoryKey }
+
         fun build(
             txs: List<TransactionEntity>,
             wallets: List<WalletEntity>,
@@ -355,7 +416,7 @@ class AnalyticsRepository @Inject constructor(
             val shown = read.map { (e, wallet, txn) ->
                 Triple(e, wallet, charges[txn.id]?.let { txn.copy(feeMinor = txn.feeMinor + it, feeWorkedOut = true) } ?: txn)
             }
-            val categorizer = Categorizer(rules.associate { it.matchKey to it.categoryKey }, settings, shown.map { it.third })
+            val categorizer = Categorizer(rules.byAge(), settings, shown.map { it.third })
             val first = shown.map { (e, wallet, txn) -> LedgerRow(e, wallet, categorizer.categorize(txn)) }
             // Loans may re-file repayments, so they are worked out before anything is added up.
             val loans = Loans.build(first.map { it.categorized }, settlements.map(::toSettlement))

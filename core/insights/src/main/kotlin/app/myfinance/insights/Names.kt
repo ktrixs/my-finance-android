@@ -1,5 +1,6 @@
 package app.myfinance.insights
 
+import app.myfinance.parser.Template
 import java.util.Locale
 
 /**
@@ -19,6 +20,13 @@ object Names {
         if (text.none { it.isLetter() } || text.any { it.isLowerCase() }) return text
         return text.split(' ').joinToString(" ") { word -> word(word) }
     }
+
+    /** Who a message names, as every page writes it: a shop without the code MoMo puts behind its name. Null when it names no one. */
+    fun payee(counterparty: String?, template: Template?): String? = counterparty?.takeIf { it.isNotBlank() }
+        ?.let { display(if (template == Template.MOMO_MERCHANT_PAYMENT) ShopNames.withoutCode(it) else it) }
+
+    /** The same for [txn], and what its message says instead where it names no one. */
+    fun payee(txn: Txn): String = payee(txn.counterparty, txn.template) ?: display(txn.description)
 
     private fun singleSpaced(text: String): String {
         if (text.indices.none { i -> text[i].isWhitespace() && (text[i] != ' ' || text[i + 1].isWhitespace()) }) return text
@@ -52,4 +60,36 @@ object Names {
 
     private fun isPartOfName(c: Char): Boolean =
         c.isLetter() || c == '&' || c.category == CharCategory.LETTER_NUMBER || c.category == CharCategory.OTHER_NUMBER
+}
+
+/** The name and the MoMoPay code in a shop's name as MoMo writes it, "KAMALIZA TRADING 05234". */
+object ShopNames {
+    /** Fewer digits than four are taken as part of the name ("STUDIO 54"). */
+    private val LENGTHS = 4..8
+
+    fun codeIn(momoName: String): String? = momoName.trim().let { name -> startOfCode(name)?.let(name::substring) }
+
+    fun withoutCode(momoName: String): String = momoName.trim().let { name -> startOfCode(name)?.let { name.substring(0, it).trimEnd() } ?: name }
+
+    /**
+     * What tells the shop from others: its name alone, since a supermarket has a code at every till. Of someone who sells
+     * under their own name MoMo writes only the first, and there is many an "Emmanuel 02111": then the code belongs to it.
+     */
+    fun toldBy(momoName: String): String {
+        val name = withoutCode(momoName)
+        return if (name.indices.count { i -> name[i].isLetter() && (i == 0 || name[i - 1] == ' ') } >= 2) name else momoName
+    }
+
+    /** The codes of the shops in one list that are called like another of them, by key. [names] is what each is called, by [MatchKeys] key. */
+    fun codesOfNamesakes(names: Map<String, String>): Map<String, String> {
+        val times = names.values.groupingBy { it }.eachCount()
+        return names.filterValues { times.getValue(it) > 1 }.keys.mapNotNull { key -> codeIn(key.substringAfter(':'))?.let { key to it } }.toMap()
+    }
+
+    /** Null when [name] ends in no code, or is nothing but digits. Looked for in every payment's name, so without regular expressions. */
+    private fun startOfCode(name: String): Int? {
+        var at = name.length
+        while (at > 0 && name[at - 1] in '0'..'9') at--
+        return at.takeIf { name.length - it in LENGTHS && it > 0 && name[it - 1].isWhitespace() && (0 until it).any { i -> name[i].isLetter() } }
+    }
 }

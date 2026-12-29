@@ -125,6 +125,7 @@ data class InsightsActions(
     val onMonth: (YearMonth) -> Unit = {},
     val onCurrency: (String) -> Unit = {},
     val onOpenCategory: (key: String, month: YearMonth, currency: String) -> Unit = { _, _, _ -> },
+    val onOpenPayee: (key: String, month: YearMonth, currency: String) -> Unit = { _, _, _ -> },
     val onOpenSort: () -> Unit = {},
     val onOpenBudgets: () -> Unit = {},
     val onOpenLoans: () -> Unit = {},
@@ -134,6 +135,7 @@ data class InsightsActions(
 @Composable
 fun InsightsScreen(
     onOpenCategory: (String, YearMonth, String) -> Unit,
+    onOpenPayee: (String, YearMonth, String) -> Unit,
     onOpenSort: () -> Unit,
     onOpenBudgets: () -> Unit,
     onOpenLoans: () -> Unit,
@@ -143,7 +145,7 @@ fun InsightsScreen(
     val state by viewModel.state.collectWhenSeen { it.loading }
     InsightsContent(
         state,
-        InsightsActions(viewModel::setMonth, viewModel::setCurrency, onOpenCategory, onOpenSort, onOpenBudgets, onOpenLoans, onOpenIndependence),
+        InsightsActions(viewModel::setMonth, viewModel::setCurrency, onOpenCategory, onOpenPayee, onOpenSort, onOpenBudgets, onOpenLoans, onOpenIndependence),
     )
 }
 
@@ -228,7 +230,7 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
                 item("places") {
                     PagePart("Paid most", subtitle = "Shops, billers and people") {
                         summary.places.take(5).forEach { place ->
-                            PlaceRow(place, currency, onClick = { actions.onOpenCategory(place.category.key, summary.month, currency) })
+                            PlaceRow(place, currency, onClick = place.matchKey?.let { key -> { actions.onOpenPayee(key, summary.month, currency) } })
                         }
                     }
                 }
@@ -268,7 +270,7 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
             if (state.recurring.isNotEmpty()) {
                 item("recurring") {
                     PagePart("Regular payments", subtitle = "About ${roughMoneyText(state.recurringMonthlyMinor, currency)} a month") {
-                        state.recurring.forEach { RecurringRow(it, state.today, currency) }
+                        state.recurring.forEach { RecurringRow(it, state.today, currency, onClick = { actions.onOpenPayee(it.matchKey, summary.month, currency) }) }
                     }
                 }
             }

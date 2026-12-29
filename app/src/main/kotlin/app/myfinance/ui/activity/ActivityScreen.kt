@@ -1,10 +1,15 @@
 package app.myfinance.ui.activity
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -45,18 +50,23 @@ import app.myfinance.ui.components.ChoicePill
 import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.Company
 import app.myfinance.ui.components.EmptyState
+import app.myfinance.ui.components.Initials
 import app.myfinance.ui.components.NoticeCard
 import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.RollingAmount
+import app.myfinance.ui.components.RowName
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.TabTopBar
 import app.myfinance.ui.components.moneyText
+import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.components.rememberBarOver
 import app.myfinance.ui.components.rememberLabels
 import app.myfinance.ui.components.transactionDays
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.land.LandPart
 import app.myfinance.ui.motion.collectWhenSeen
+import app.myfinance.ui.motion.opensNext
+import app.myfinance.ui.payee.PayeeLink
 import app.myfinance.ui.rememberTabListState
 import app.myfinance.ui.sort.Sorter
 import app.myfinance.ui.system.rememberNotifyAccess
@@ -140,7 +150,12 @@ class ActivityViewModel @Inject constructor(
 }
 
 @Composable
-fun ActivityScreen(onOpenTransaction: (Long) -> Unit, onAddBinance: () -> Unit, viewModel: ActivityViewModel = hiltViewModel()) {
+fun ActivityScreen(
+    onOpenTransaction: (Long) -> Unit,
+    onOpenPayee: (String) -> Unit,
+    onAddBinance: () -> Unit,
+    viewModel: ActivityViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectWhenSeen { it.loading }
     val query by viewModel.query.collectAsStateWithLifecycle()
     val asks by viewModel.asks.collectAsStateWithLifecycle()
@@ -152,6 +167,7 @@ fun ActivityScreen(onOpenTransaction: (Long) -> Unit, onAddBinance: () -> Unit, 
         onWallet = viewModel::setWallet,
         onFlow = viewModel::setFlow,
         onOpenTransaction = onOpenTransaction,
+        onOpenPayee = onOpenPayee,
         onAddBinance = onAddBinance,
         onLetAsk = if (asks && !notify.can) ({ notify.ask() }) else null,
         onDontAsk = viewModel::dontAsk,
@@ -167,6 +183,7 @@ fun ActivityContent(
     onWallet: (WalletFilter) -> Unit = {},
     onFlow: (FlowFilter) -> Unit = {},
     onOpenTransaction: (Long) -> Unit = {},
+    onOpenPayee: (String) -> Unit = {},
     onAddBinance: () -> Unit = {},
     /** Lets the app ask in a notification what a payment was for; null once it may, or when it isn't to. */
     onLetAsk: (() -> Unit)? = null,
@@ -213,6 +230,7 @@ fun ActivityContent(
                     Filters(state, onFlow, onWallet)
                 }
             }
+            items(state.names, key = { "name-" + it.payee }) { NameRow(it, onClick = { onOpenPayee(it.payee) }, Modifier.animateItem()) }
             if (state.searching && state.count > 0) {
                 item("totals") {
                     val parts = if (state.flow == FlowFilter.TO_SORT && state.toSort == 0) listOf("Everything is sorted") else buildList {
@@ -287,6 +305,22 @@ private fun LastDaysPart(state: ActivityUiState, above: Dp, onDay: (DaySum) -> U
             if (state.lastDays.isNotEmpty()) RollingAmount(peaks.read?.minor ?: sum, "RWF", style = Figures.row, showCurrency = false, atEnd = true, quick = peaks.read != null)
         }
     }
+}
+
+/** A shop or a person that is looked for by name. */
+@Composable
+private fun NameRow(link: PayeeLink, onClick: () -> Unit, modifier: Modifier = Modifier) = Row(
+    modifier.fillMaxWidth().opensNext().clickable(onClick = onClick).padding(horizontal = PageEdge, vertical = 9.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Initials(link.name, link.category.hue)
+    Spacer(Modifier.width(14.dp))
+    Column(Modifier.weight(1f)) {
+        RowName(link.name)
+        Text(moneyWords(link.inShort), style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.muted)
+    }
+    Spacer(Modifier.width(10.dp))
+    Icon(AppIcons.CaretRight, contentDescription = null, tint = AppTheme.colors.muted, modifier = Modifier.size(20.dp))
 }
 
 @Composable

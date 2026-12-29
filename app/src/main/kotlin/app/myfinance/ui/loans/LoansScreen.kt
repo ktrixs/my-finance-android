@@ -1,12 +1,7 @@
 package app.myfinance.ui.loans
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,8 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -27,13 +20,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -47,14 +37,12 @@ import app.myfinance.insights.Categories
 import app.myfinance.insights.CategoryType
 import app.myfinance.insights.Hue
 import app.myfinance.insights.LoanAccount
-import app.myfinance.insights.LoanStep
 import app.myfinance.insights.MatchKeys
 import app.myfinance.insights.Names
 import app.myfinance.insights.PersonNames
 import app.myfinance.parser.Template
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.AmountText
-import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.AppDialog
 import app.myfinance.ui.components.AppTextField
 import app.myfinance.ui.components.AppTopBar
@@ -75,6 +63,7 @@ import app.myfinance.ui.components.categoryIcon
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.motion.arrives
+import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.Figures
 import app.myfinance.ui.unbroken
@@ -91,16 +80,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** One step with a person: a payment, a repayment or a settlement. */
-data class LoanStepUi(
-    val txnId: Long?,
-    val settlementId: Long?,
-    val date: LocalDate,
-    val step: LoanStep,
-    val amountMinor: Long,
-    val matched: Boolean,
-)
-
 /** A person and where things stand with them. */
 data class LoanPersonUi(
     val key: String,
@@ -110,12 +89,10 @@ data class LoanPersonUi(
     val balanceMinor: Long,
     val since: LocalDate?,
     val lastDate: LocalDate,
-    /** Newest first. */
-    val steps: List<LoanStepUi>,
 )
 
-/** Someone you often lend to: everything to and from them is a loan. */
-data class LendPersonUi(val name: String)
+/** Someone you often lend to: everything to and from them is a loan. [payee] opens the page of it, once there is any. */
+data class LendPersonUi(val name: String, val payee: String? = null)
 
 /** A person from your MoMo and I&M history, with how many times money went between you. */
 data class PersonChoiceUi(val name: String, val count: Int)
@@ -141,7 +118,7 @@ object LoansStateBuilder {
         val book = ledger.loans
         val lendPeople = rules
             .filter { PersonNames.nameOfRule(it.matchKey) != null && it.categoryKey == Categories.LOANS.key }
-            .map { LendPersonUi(it.label) }
+            .map { rule -> LendPersonUi(rule.label, payee = ledger.byPayee.keys.firstOrNull { PersonNames.same(it.substringAfter(':'), rule.label) }) }
             .sortedBy { it.name }
         return LoansUiState(
             loading = false,
@@ -176,9 +153,6 @@ object LoansStateBuilder {
         balanceMinor = account.balanceMinor,
         since = account.since,
         lastDate = account.lastAt.toLocalDate(),
-        steps = account.entries.reversed().map { e ->
-            LoanStepUi(e.txnId, e.settlementId, e.at.toLocalDate(), e.step, e.amountMinor, e.matched)
-        },
     )
 }
 
@@ -197,56 +171,25 @@ class LoansViewModel @Inject constructor(private val analytics: AnalyticsReposit
     fun removeLendPerson(name: String) {
         viewModelScope.launch { analytics.removeLendPerson(name) }
     }
-
-    fun settle(person: LoanPersonUi, amountMinor: Long) {
-        viewModelScope.launch { analytics.settleLoan(person.key, person.name, person.currency, amountMinor) }
-    }
-
-    fun undoSettlement(id: Long) {
-        viewModelScope.launch { analytics.removeSettlement(id) }
-    }
 }
 
+/** [onOpenPayee] opens the page of someone, given the key of their payments. */
 @Composable
-fun LoansScreen(
-    onBack: () -> Unit,
-    onOpenTransaction: (Long) -> Unit,
-    onPayBack: (String) -> Unit,
-    viewModel: LoansViewModel = hiltViewModel(),
-) {
+fun LoansScreen(onBack: () -> Unit, onOpenPayee: (String) -> Unit, viewModel: LoansViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    LoansContent(
-        state,
-        onBack,
-        onOpenTransaction,
-        viewModel::settle,
-        viewModel::undoSettlement,
-        onAddLendPerson = viewModel::addLendPerson,
-        onRemoveLendPerson = viewModel::removeLendPerson,
-        onPayBack = onPayBack,
-    )
+    LoansContent(state, onBack, onOpenPayee, viewModel::addLendPerson, viewModel::removeLendPerson)
 }
 
 @Composable
 fun LoansContent(
     state: LoansUiState,
     onBack: () -> Unit = {},
-    onOpenTransaction: (Long) -> Unit = {},
-    onSettle: (LoanPersonUi, Long) -> Unit = { _, _ -> },
-    onUndoSettlement: (Long) -> Unit = {},
-    expandedKeys: Set<String> = emptySet(),
+    onOpenPayee: (String) -> Unit = {},
     onAddLendPerson: (String) -> Unit = {},
     onRemoveLendPerson: (String) -> Unit = {},
-    /** Pays someone you owe from MoMo, given the loan's key. */
-    onPayBack: (String) -> Unit = {},
 ) {
     val list = rememberLazyListState()
-    var expanded by rememberSaveable { mutableStateOf(expandedKeys.toList()) }
-    var settling by remember { mutableStateOf<LoanPersonUi?>(null) }
     var addingPerson by remember { mutableStateOf(false) }
-    fun toggle(key: String) {
-        expanded = if (key in expanded) expanded - key else expanded + key
-    }
 
     Scaffold(
         topBar = { AppTopBar("Loans", onBack = onBack, over = list) },
@@ -274,35 +217,13 @@ fun LoansContent(
             }
             if (state.open.isNotEmpty()) {
                 item("open-header") { PartTitle("Still open", Modifier.animateItem().arrives().padding(bottom = 8.dp)) }
-                items(state.open, key = { "open-" + it.key + it.currency }) { person ->
-                    PersonPart(
-                        person,
-                        expanded = person.key in expanded,
-                        onToggle = { toggle(person.key) },
-                        onOpenTransaction = onOpenTransaction,
-                        onSettle = { settling = person },
-                        onPayBack = if (person.balanceMinor < 0 && person.currency == "RWF") ({ onPayBack(person.key) }) else null,
-                        onUndoSettlement = onUndoSettlement,
-                        modifier = Modifier.animateItem(),
-                    )
-                }
+                items(state.open, key = { "open-" + it.key + it.currency }) { PersonRow(it, onOpenPayee, Modifier.animateItem()) }
             }
             if (state.settled.isNotEmpty()) {
                 item("settled-header") { PartTitle("Paid back", Modifier.animateItem().arrives().padding(bottom = 8.dp)) }
-                items(state.settled, key = { "settled-" + it.key + it.currency }) { person ->
-                    PersonPart(
-                        person,
-                        expanded = person.key in expanded,
-                        onToggle = { toggle(person.key) },
-                        onOpenTransaction = onOpenTransaction,
-                        onSettle = null,
-                        onPayBack = null,
-                        onUndoSettlement = onUndoSettlement,
-                        modifier = Modifier.animateItem(),
-                    )
-                }
+                items(state.settled, key = { "settled-" + it.key + it.currency }) { PersonRow(it, onOpenPayee, Modifier.animateItem()) }
             }
-            item("lend-people") { LendPeoplePart(state.lendPeople, onAdd = { addingPerson = true }, onRemove = onRemoveLendPerson) }
+            item("lend-people") { LendPeoplePart(state.lendPeople, onAdd = { addingPerson = true }, onRemoveLendPerson, onOpenPayee) }
         }
     }
 
@@ -313,17 +234,6 @@ fun LoansContent(
             onAdd = { name ->
                 addingPerson = false
                 onAddLendPerson(name)
-            },
-        )
-    }
-
-    settling?.let { person ->
-        SettleDialog(
-            person,
-            onDismiss = { settling = null },
-            onSettle = { amount ->
-                settling = null
-                onSettle(person, amount)
             },
         )
     }
@@ -356,7 +266,7 @@ private fun OwedPart(state: LoansUiState) {
 
 /** The people you often lend to: everything to and from them counts as a loan. */
 @Composable
-private fun LendPeoplePart(people: List<LendPersonUi>, onAdd: () -> Unit, onRemove: (String) -> Unit) {
+private fun LendPeoplePart(people: List<LendPersonUi>, onAdd: () -> Unit, onRemove: (String) -> Unit, onOpenPayee: (String) -> Unit) {
     PagePart(
         "People you lend to",
         subtitle = "Money you send them is a loan and money from them pays it back, however an alert spells the name.",
@@ -364,7 +274,12 @@ private fun LendPeoplePart(people: List<LendPersonUi>, onAdd: () -> Unit, onRemo
         onAction = onAdd,
     ) {
         people.forEach { person ->
-            Row(Modifier.fillMaxWidth().padding(start = PageEdge, end = ScreenPadding, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .then(person.payee?.let { Modifier.opensNext().clickable { onOpenPayee(it) } } ?: Modifier)
+                    .padding(start = PageEdge, end = ScreenPadding, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Initials(person.name, Hue.GREEN)
                 Spacer(Modifier.width(14.dp))
                 RowName(person.name, Modifier.weight(1f))
@@ -430,147 +345,32 @@ private fun AddLendPersonDialog(choices: List<PersonChoiceUi>, onDismiss: () -> 
 /** " since 3 Dec". */
 private fun since(date: LocalDate?): String = date?.let { " " + "since ${Format.dayMonth(it)}".unbroken() }.orEmpty()
 
-/** Someone and what is between you. Tapped, each step of it comes out under the name, with what can be done about it. */
-@OptIn(ExperimentalLayoutApi::class)
+/** Someone and what is between you. Their page has every step of it, and what can be done about it. */
 @Composable
-private fun PersonPart(
-    person: LoanPersonUi,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    onOpenTransaction: (Long) -> Unit,
-    onSettle: (() -> Unit)?,
-    onPayBack: (() -> Unit)?,
-    onUndoSettlement: (Long) -> Unit,
-    modifier: Modifier = Modifier,
+private fun PersonRow(person: LoanPersonUi, onOpen: (String) -> Unit, modifier: Modifier = Modifier) = Row(
+    modifier.fillMaxWidth().arrives().opensNext()
+        .clickable { onOpen(person.key) }
+        .padding(horizontal = PageEdge, vertical = 9.dp),
+    verticalAlignment = Alignment.CenterVertically,
 ) {
-    val colors = AppTheme.colors
-    val owesYou = person.balanceMinor > 0
-    Column(modifier.fillMaxWidth().arrives().animateContentSize()) {
-        Row(
-            Modifier.fillMaxWidth()
-                .clickable(onClickLabel = if (expanded) "Hide the steps" else "Show the steps", onClick = onToggle)
-                .padding(horizontal = PageEdge, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Initials(person.name, if (person.balanceMinor < 0) Hue.ORANGE else Hue.GREEN)
-            Spacer(Modifier.width(14.dp))
-            WordsAndEnd(
-                end = {
-                    if (person.balanceMinor != 0L) {
-                        AmountText(kotlin.math.abs(person.balanceMinor), person.currency, style = Figures.row, showCurrency = person.currency != "RWF")
-                    }
-                },
-            ) {
-                RowName(person.name)
-                Text(
-                    when {
-                        owesYou -> "Owes you" + since(person.since)
-                        person.balanceMinor < 0 -> "You owe" + since(person.since)
-                        else -> "All paid back · ${Format.dayMonth(person.lastDate)}"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.muted,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            val turned by animateFloatAsState(if (expanded) 180f else 0f, label = "turned")
-            Icon(AppIcons.CaretDown, contentDescription = null, tint = colors.muted, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = turned })
-        }
-        if (expanded) {
-            AppCard(Modifier.padding(horizontal = ScreenPadding).padding(top = 4.dp, bottom = 12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-                person.steps.forEach { step -> StepRow(step, person.currency, onOpenTransaction, onUndoSettlement) }
-                if (onSettle != null) {
-                    FlowRow(Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (onPayBack != null) SmallButton("Pay back with MoMo", onPayBack, strong = true)
-                        SmallButton(if (owesYou) "Paid back in cash or forgiven" else "Paid back in cash", onSettle)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StepRow(step: LoanStepUi, currency: String, onOpenTransaction: (Long) -> Unit, onUndoSettlement: (Long) -> Unit) {
-    val colors = AppTheme.colors
-    val moneyIn = step.step == LoanStep.PAID_YOU_BACK || step.step == LoanStep.BORROWED
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(if (step.txnId != null) Modifier.clickable { onOpenTransaction(step.txnId) } else Modifier)
-            .padding(horizontal = 18.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        WordsAndEnd(
-            end = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (step.step == LoanStep.SETTLED && step.settlementId != null) {
-                        SmallButton("Undo", onClick = { onUndoSettlement(step.settlementId) })
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    AmountText(
-                        if (step.step == LoanStep.SETTLED || moneyIn) step.amountMinor else -step.amountMinor,
-                        currency,
-                        style = Figures.row,
-                        signed = step.step != LoanStep.SETTLED,
-                        showCurrency = currency != "RWF",
-                    )
-                }
-            },
-        ) {
-            Text(stepLabel(step.step), style = MaterialTheme.typography.titleSmall)
-            Text(
-                Format.dayMonth(step.date) + if (step.matched) " · matched by the app" else "",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.muted,
-            )
-        }
-    }
-}
-
-private fun stepLabel(step: LoanStep) = when (step) {
-    LoanStep.LENT -> "You lent"
-    LoanStep.BORROWED -> "You borrowed"
-    LoanStep.PAID_YOU_BACK -> "Paid you back"
-    LoanStep.YOU_PAID_BACK -> "You paid back"
-    LoanStep.SETTLED -> "Settled outside MoMo and I&M"
-}
-
-@Composable
-private fun SettleDialog(person: LoanPersonUi, onDismiss: () -> Unit, onSettle: (Long) -> Unit) {
-    val open = kotlin.math.abs(person.balanceMinor)
-    var text by remember { mutableStateOf(Money.number(open, person.currency).replace(",", "")) }
-    val amount = Money.parseInput(text)?.let { runCatching { Money.toMinor(it, person.currency) }.getOrNull() }
-    val valid = amount != null && amount in 1..open
-    AppDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Settle with ${person.name}") },
-        text = {
-            Column {
-                Text(
-                    if (person.balanceMinor > 0) {
-                        "For money ${person.name} paid back in cash, or a loan you're letting go. " +
-                            "It won't count as income or spending."
-                    } else {
-                        "For money you paid back in cash. It won't count as spending."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = AppTheme.colors.muted,
-                )
-                Spacer(Modifier.height(12.dp))
-                AppTextField(
-                    value = text,
-                    onValueChange = { text = it.take(16) },
-                    label = { Text("Amount, ${person.currency}") },
-                    supportingText = { Text("Open: ${moneyText(open, person.currency)}") },
-                    isError = text.isNotBlank() && !valid,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+    Initials(person.name, if (person.balanceMinor < 0) Hue.ORANGE else Hue.GREEN)
+    Spacer(Modifier.width(14.dp))
+    WordsAndEnd(
+        end = {
+            if (person.balanceMinor != 0L) {
+                AmountText(kotlin.math.abs(person.balanceMinor), person.currency, style = Figures.row, showCurrency = person.currency != "RWF")
             }
         },
-        confirmButton = { SmallButton("Settle", onClick = { amount?.let(onSettle) }, strong = true, enabled = valid) },
-        dismissButton = { SmallButton("Cancel", onDismiss) },
-    )
+    ) {
+        RowName(person.name)
+        Text(
+            when {
+                person.balanceMinor > 0 -> "Owes you" + since(person.since)
+                person.balanceMinor < 0 -> "You owe" + since(person.since)
+                else -> "All paid back · ${Format.dayMonth(person.lastDate)}"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = AppTheme.colors.muted,
+        )
+    }
 }

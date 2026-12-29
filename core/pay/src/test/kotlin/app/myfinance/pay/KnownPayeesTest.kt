@@ -1,5 +1,6 @@
 package app.myfinance.pay
 
+import app.myfinance.insights.ShopNames
 import app.myfinance.insights.Txn
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind

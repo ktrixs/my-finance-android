@@ -1,6 +1,7 @@
 package app.myfinance.ui.pay
 
 import androidx.compose.runtime.Immutable
+import app.myfinance.data.AnalyticsRepository.Companion.byAge
 import app.myfinance.data.BinanceState
 import app.myfinance.data.Ledger
 import app.myfinance.data.LedgerRow
@@ -149,7 +150,7 @@ class PayData(
     val budgets: List<Budget> = emptyList(),
 ) {
     val txns: List<Txn> = ledger.rows.filter { it.wallet.type == Wallet.MOMO }.map { it.categorized.txn }
-    val categorizer = Categorizer(rules.associate { it.matchKey to it.categoryKey }, settings, ledger.rows.map { it.categorized.txn })
+    val categorizer = Categorizer(rules.byAge(), settings, ledger.rows.map { it.categorized.txn })
     val people: List<KnownPayee> = KnownPayees.people(ledger.categorized, saved)
     val shops: List<KnownPayee> = KnownPayees.shops(ledger.categorized, saved)
     private val yours: Map<PayeeKind, List<KnownPayee>> = PayeeKind.entries.filter { it.isYours }.associateWith { KnownPayees.yours(it, saved) }

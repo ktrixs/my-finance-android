@@ -1,14 +1,14 @@
 package app.myfinance.data
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 import kotlin.random.Random
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
 
 class MoneyTest {
     @Test
@@ -59,6 +59,10 @@ class MoneyTest {
         assertEquals("1.5B", Money.compact(1_500_000_000L, "RWF"))
         assertEquals("0", Money.compact(0L, "RWF"))
         assertEquals("12K", Money.compact(12_040L, "RWF"))
+        assertEquals("to the cent while that says something", "9.99", Money.compact(9_990_000L, "USDT"))
+        assertEquals("12.5", Money.compact(12_500_000L, "USDT"))
+        assertEquals("250", Money.compact(249_990_000L, "USDT"))
+        assertEquals("0.05", Money.compact(5L, "USD"))
     }
 
     @Test
@@ -88,8 +92,9 @@ class MoneyTest {
                     else -> BigDecimal.ONE to ""
                 }
                 val scaled = value.divide(unit)
-                val decimals = if (scaled >= BigDecimal(100)) 0 else 1
-                val text = scaled.setScale(decimals, RoundingMode.HALF_UP).toPlainString().removeSuffix(".0")
+                val decimals = if (scaled >= BigDecimal(100)) 0 else if (letter.isEmpty()) 2 else 1
+                val digits = scaled.setScale(decimals, RoundingMode.HALF_UP).toPlainString()
+                val text = if (decimals == 0) digits else digits.trimEnd('0').trimEnd('.')
                 val grouped = if (letter.isEmpty() && value >= BigDecimal(1_000)) "${text.dropLast(3)},${text.takeLast(3)}" else text
                 assertEquals("$minor $currency", grouped + letter, Money.compact(minor, currency))
                 assertEquals("\u2212$grouped$letter", Money.compact(-minor, currency))

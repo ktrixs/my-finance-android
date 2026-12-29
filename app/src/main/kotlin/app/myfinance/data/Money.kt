@@ -2,7 +2,6 @@ package app.myfinance.data
 
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.util.Locale
 
 /**
  * Amounts are stored as whole numbers of each currency's smallest unit. Every figure on screen, in a chart or
@@ -73,7 +72,7 @@ object Money {
         return "${if (minor < 0) MINUS else ""}$text $word $currency"
     }
 
-    /** Short form for chart axes and tight spaces: "950", "12.5K", "1.2M", "1.5B". */
+    /** Short form for chart axes and tight spaces: "950", "9.99", "12.5K", "1.2M", "1.5B". */
     fun compact(minor: Long, currency: String): String {
         val one = tenTo(scale(currency))
         val amount = magnitude(minor)
@@ -82,7 +81,9 @@ object Money {
             amount >= 1_000_000 * one -> short(amount, 1_000_000 * one) + "M"
             amount >= 10_000 * one -> short(amount, 1_000 * one) + "K"
             amount >= 1_000 * one -> grouped(rounded(amount, one).toString())
-            else -> short(amount, one)
+            amount >= 100 * one -> rounded(amount, one).toString()
+            // Of so little every cent says something.
+            else -> decimals(rounded(amount * 100, one).toString().padStart(3, '0'))
         }
         return if (minor < 0) MINUS + text else text
     }
@@ -90,6 +91,9 @@ object Money {
     /** [amount] counted in [unit]s, with one decimal while that says something: "250", "12.5", "12". */
     private fun short(amount: Long, unit: Long): String =
         if (amount >= 100 * unit) rounded(amount, unit).toString() else oneDecimal(rounded(amount * 10, unit))
+
+    /** The last two digits of [hundredths] behind the point, as far as they aren't zero: "9.99", "12.5", "250". */
+    private fun decimals(hundredths: String): String = (hundredths.dropLast(2) + "." + hundredths.takeLast(2)).trimEnd('0').trimEnd('.')
 
     /** 47 tenths is "4.7", and 50 is "5". */
     private fun oneDecimal(tenths: Long): String = if (tenths % 10 == 0L) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"

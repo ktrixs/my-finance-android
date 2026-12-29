@@ -4,6 +4,7 @@ import app.myfinance.insights.Categories
 import app.myfinance.insights.Categorized
 import app.myfinance.insights.MatchKeys
 import app.myfinance.insights.Names
+import app.myfinance.insights.ShopNames
 import app.myfinance.insights.Txn
 import app.myfinance.parser.Direction
 import app.myfinance.parser.Template
@@ -116,16 +117,6 @@ data class KnownPayee(
     private companion object {
         const val REGULAR = 2
     }
-}
-
-/** The name and the MoMoPay code in a shop's name as MoMo writes it, "KAMALIZA TRADING 05234". */
-object ShopNames {
-    /** Fewer digits than four are taken as part of the name ("STUDIO 54"). */
-    private val WITH_CODE = Regex("""^(.*\p{L}.*?)\s+(\d{4,8})$""")
-
-    fun codeIn(momoName: String): String? = WITH_CODE.find(momoName.trim())?.groupValues?.get(2)
-
-    fun withoutCode(momoName: String): String = WITH_CODE.find(momoName.trim())?.groupValues?.get(1) ?: momoName.trim()
 }
 
 /** The people and shops to offer when paying: those you paid before, the regular ones first. */
