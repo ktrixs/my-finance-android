@@ -40,6 +40,7 @@ import app.myfinance.insights.PlannedBook
 import app.myfinance.insights.PlannedPayment
 import app.myfinance.insights.PlannedPayments
 import app.myfinance.insights.SalaryPlan
+import app.myfinance.insights.SalaryPlanner
 import app.myfinance.insights.SamePeople
 import app.myfinance.insights.Txn
 import app.myfinance.insights.UnnamedCharges
@@ -389,6 +390,17 @@ class AnalyticsRepository @Inject constructor(
      */
     suspend fun applyPlan(plan: SalaryPlan, nowMs: Long = System.currentTimeMillis()) {
         plan.budgets().forEach { (key, limit) -> if (limit != null) setBudget(key, limit, nowMs) else removeBudget(key) }
+    }
+
+    /**
+     * Until v0.5.4 a plan could leave a category next to nothing for a month, "500 RWF for Eating out", and the app then told
+     * you that you were over it. Those go. One you typed yourself stays, however small: it was saved on its own, while a plan
+     * saves all of its budgets in the same moment.
+     */
+    suspend fun dropPlansTinyBudgets() {
+        val all = budgetDao.all()
+        all.filter { b -> b.categoryKey != BudgetEntity.ALL && b.limitMinor < SalaryPlanner.MIN_LINE_MINOR && all.count { it.createdAt == b.createdAt } > 1 }
+            .forEach { budgetDao.delete(it.categoryKey) }
     }
 
     private fun toBudget(entity: BudgetEntity) = Budget(
