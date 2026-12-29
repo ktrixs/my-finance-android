@@ -173,6 +173,9 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
   spending is the yellow hill in front of last month's pink one, and in Budgets what is left goes downhill to the end of the
   month. The sun always stands over today. A finger along the hills takes it to another day, and the figure above goes with
   it (`SunLine`). Pages that open over the tabs have no land: they are about one thing, which is on a note at the top.
+- **The tabs stand on the ground** (`TabBar`), which is white by day and dark at night. It rises to a hill under the open tab,
+  with the sun coming up behind it. When another tab is opened the sun rolls over there, and the icons fill up from their lines
+  as it comes past. What a page has last must be able to scroll out above both (`LocalBarRoom`).
 - **Every colour has one job.** Words are ink, and so is what can be pressed and what is chosen. Green is money that came
   in, red is trouble. An account has the colour of its note, a category that of its tile. Everything reads at 4.5:1 or more
   on what it is printed on (`ContrastTest`), and no colour says something alone: there is a sign, an icon or a word with it.

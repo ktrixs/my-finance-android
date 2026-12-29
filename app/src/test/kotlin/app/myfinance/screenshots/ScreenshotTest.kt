@@ -1285,27 +1285,78 @@ class ScreenshotTest {
     @Test @Config(qualifiers = YOURS)
     fun tokensDark() = shoot("20-tokens-dark", dark = true) { TokensContent(PayTab.tokens(data.payData()), today = data.today) }
 
-    /** In the app's frame, with the bar over its end, and in the text size set on the phone. */
-    private fun payInApp(name: String, dark: Boolean = false, textSize: Float = 1f) = still(name, dark) {
+    @Composable
+    private fun TabPage(tab: Tab) = when (tab) {
+        Tab.HOME -> HomeContent(homeState(), momoAlertsOff = false, actions = HomeActions())
+        Tab.ACTIVITY -> ActivityContent(activityState(), query = "")
+        Tab.PAY -> PayPage(tokenAt)
+        Tab.INSIGHTS -> InsightsContent(insightsState())
+        Tab.BUDGETS -> BudgetsContent(budgetsState())
+    }
+
+    /** A [tab] in the app's frame, with the bar over its end, and in the text size set on the phone. */
+    private fun inApp(name: String, tab: Tab, dark: Boolean = false, textSize: Float = 1f, tabs: List<Tab> = Tab.entries) = still(name, dark) {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) {
-            Shell(rememberScreens(), Tab.PAY, onTab = {}, made = emptyList(), touched = remember { LastTouched() }, page = { PayPage(tokenAt) }) {}
+            Shell(rememberScreens(), tab, onTab = {}, made = emptyList(), touched = remember { LastTouched() }, tabs = tabs, page = { TabPage(it) }) {}
         }
     }
 
     @Test @Config(qualifiers = YOURS)
-    fun payTabInApp() = payInApp("20-pay-tab-in-app-dark", dark = true)
+    fun payTabInApp() = inApp("20-pay-tab-in-app-dark", Tab.PAY, dark = true)
 
     @Test @Config(qualifiers = "w360dp-h592dp-xhdpi")
-    fun payTabSmall() = payInApp("20-pay-tab-small")
+    fun payTabSmall() = inApp("20-pay-tab-small", Tab.PAY)
 
     @Test @Config(qualifiers = "w846dp-h387dp-420dpi")
-    fun payTabLow() = payInApp("20-pay-tab-low-dark", dark = true)
+    fun payTabLow() = inApp("20-pay-tab-low-dark", Tab.PAY, dark = true)
 
     @Test @Config(qualifiers = YOURS)
-    fun payTabLargerText() = payInApp("20-pay-tab-text-1.3", textSize = 1.3f)
+    fun payTabLargerText() = inApp("20-pay-tab-text-1.3", Tab.PAY, textSize = 1.3f)
 
     @Test @Config(qualifiers = "w360dp-h780dp-xhdpi")
-    fun payTabLargestText() = payInApp("20-pay-tab-text-2.0-dark", dark = true, textSize = 2f)
+    fun payTabLargestText() = inApp("20-pay-tab-text-2.0-dark", Tab.PAY, dark = true, textSize = 2f)
+
+    // Every tab in the app's frame.
+
+    @Test @Config(qualifiers = YOURS)
+    fun inAppHome() = inApp("28-in-app-1-home", Tab.HOME)
+
+    @Test @Config(qualifiers = YOURS)
+    fun inAppHomeDark() = inApp("28-in-app-1-home-dark", Tab.HOME, dark = true)
+
+    @Test @Config(qualifiers = YOURS)
+    fun inAppActivity() = inApp("28-in-app-2-activity", Tab.ACTIVITY)
+
+    @Test @Config(qualifiers = YOURS)
+    fun inAppActivityDark() = inApp("28-in-app-2-activity-dark", Tab.ACTIVITY, dark = true)
+
+    @Test @Config(qualifiers = YOURS)
+    fun inAppPay() = inApp("28-in-app-3-pay", Tab.PAY)
+
+    @Test @Config(qualifiers = YOURS)
+    fun inAppInsights() = inApp("28-in-app-4-insights", Tab.INSIGHTS)
+
+    @Test @Config(qualifiers = YOURS)
+    fun inAppInsightsDark() = inApp("28-in-app-4-insights-dark", Tab.INSIGHTS, dark = true)
+
+    @Test @Config(qualifiers = YOURS)
+    fun inAppBudgets() = inApp("28-in-app-5-budgets", Tab.BUDGETS)
+
+    @Test @Config(qualifiers = YOURS)
+    fun inAppBudgetsDark() = inApp("28-in-app-5-budgets-dark", Tab.BUDGETS, dark = true)
+
+    /** Without MoMo there is no Pay. */
+    @Test @Config(qualifiers = YOURS)
+    fun inAppWithoutPay() = inApp("28-in-app-without-pay", Tab.INSIGHTS, tabs = Tab.entries - Tab.PAY)
+
+    @Test @Config(qualifiers = "w360dp-h592dp-xhdpi")
+    fun inAppSmall() = inApp("28-in-app-small-text-1.3", Tab.ACTIVITY, textSize = 1.3f)
+
+    @Test @Config(qualifiers = "w846dp-h387dp-420dpi")
+    fun inAppLow() = inApp("28-in-app-low", Tab.HOME)
+
+    @Test @Config(qualifiers = "w360dp-h592dp-xhdpi")
+    fun inAppLargestText() = inApp("28-in-app-small-text-2.0-dark", Tab.BUDGETS, dark = true, textSize = 2f)
 
     @Test @Config(qualifiers = "w360dp-h780dp-xhdpi")
     fun tokensLargestText() = still("20-tokens-text-2.0") {

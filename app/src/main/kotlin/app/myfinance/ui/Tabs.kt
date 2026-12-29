@@ -1,31 +1,11 @@
 package app.myfinance.ui
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -41,29 +21,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import app.myfinance.ui.components.ScreenPadding
-import app.myfinance.ui.components.rememberFitting
-import app.myfinance.ui.components.roomBeside
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.land.LandAhead
 import app.myfinance.ui.land.LandBetween
@@ -75,21 +41,20 @@ import app.myfinance.ui.land.Turning
 import app.myfinance.ui.motion.LocalLastTouched
 import app.myfinance.ui.motion.LocalOnScreen
 import app.myfinance.ui.motion.Motion
-import app.myfinance.ui.motion.Sinks
-import app.myfinance.ui.motion.raises
-import app.myfinance.ui.motion.rememberSliding
-import app.myfinance.ui.theme.AppTheme
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.collectLatest
 
-/** The places along the bottom of the app. What moves money is in the middle, between what moved and what it tells you. */
-enum class Tab(val label: String, val icon: ImageVector) {
-    HOME("Home", AppIcons.House),
-    ACTIVITY("Activity", AppIcons.List),
-    PAY("Pay", AppIcons.PaperPlane),
-    INSIGHTS("Insights", AppIcons.ChartBar),
-    BUDGETS("Budgets", AppIcons.PiggyBank),
+/**
+ * The places along the bottom of the app, each with its icon, and the same in [lines] while it isn't open. What moves money is
+ * in the middle, between what moved and what it tells you.
+ */
+enum class Tab(val label: String, val icon: ImageVector, val lines: ImageVector) {
+    HOME("Home", AppIcons.House, AppIcons.HouseLines),
+    ACTIVITY("Activity", AppIcons.Receipt, AppIcons.ReceiptLines),
+    PAY("Pay", AppIcons.PaperPlane, AppIcons.PaperPlaneLines),
+    INSIGHTS("Insights", AppIcons.ChartBar, AppIcons.ChartBarLines),
+    BUDGETS("Budgets", AppIcons.PiggyBank, AppIcons.PiggyBankLines),
 }
 
 /**
@@ -240,98 +205,7 @@ fun rememberTabListState(tab: Tab): LazyListState {
     return list
 }
 
-/** How much of the bottom of a tab lies under the floating bar: what is there last must be able to scroll out above it. */
-val LocalBarRoom = staticCompositionLocalOf { 0.dp }
-
-/** The room the bar takes, without what the system has below it. Its names grow with the text size set on the phone. */
-@Composable
-internal fun barRoom(): Dp = barHeight() + BAR_MARGIN
-
-@Composable
-private fun barHeight(): Dp = with(LocalDensity.current) { maxOf(BAR_HEIGHT, 44.dp + MaterialTheme.typography.labelSmall.lineHeight.toDp()) }
-
-/**
- * The bar along the bottom with [tabs], floating over the page and dark in both modes: what scrolls under it fades
- * out. The chosen tab stands on a raised pill, which slides over to the next one and stretches on the way.
- */
-@Composable
-fun TabBar(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier, tabs: List<Tab> = Tab.entries) {
-    val haptics = LocalHapticFeedback.current
-    val colors = AppTheme.colors
-    val fade = colors.page
-    Box(
-        modifier
-            .fillMaxWidth()
-            .drawBehind { drawRect(Brush.verticalGradient(0f to fade.copy(alpha = 0f), 0.45f to fade.copy(alpha = 0.86f), 1f to fade)) }
-            .padding(top = 28.dp)
-            .navigationBarsPadding()
-            .padding(start = ScreenPadding, end = ScreenPadding, bottom = BAR_MARGIN),
-        contentAlignment = Alignment.Center,
-    ) {
-        val room = roomBeside(tabs.size, BAR_WIDTH, apart = 10.dp)
-        val names = rememberFitting(tabs.map { it.label }, MaterialTheme.typography.labelSmall, room)
-        Row(
-            Modifier
-                .widthIn(max = BAR_WIDTH)
-                .shadow(8.dp, CircleShape)
-                .background(colors.bar)
-                .height(barHeight())
-                .raises(rememberSliding(tabs.indexOf(current)), tabs.size, colors.barChosen, inset = 6.dp)
-                .selectableGroup(),
-        ) {
-            tabs.forEach { tab ->
-                TabItem(
-                    tab,
-                    selected = tab == current,
-                    style = names,
-                    onClick = {
-                        if (tab != current) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        onSelect(tab)
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun TabItem(tab: Tab, selected: Boolean, style: TextStyle, onClick: () -> Unit, modifier: Modifier) {
-    val colors = AppTheme.colors
-    val color by animateColorAsState(if (selected) colors.barInk else colors.barMuted, tween(180), label = "tab colour")
-    val icon by animateColorAsState(if (selected) colors.land.sun else colors.barMuted, tween(180), label = "icon colour")
-    // The icon hops when it is chosen: it starts a little smaller and springs to size.
-    val hop = remember { Animatable(1f) }
-    LaunchedEffect(selected) {
-        if (selected) hop.animateTo(1f, Motion.lively(stiffness = 380f)) else hop.snapTo(0.8f)
-    }
-    val press = remember { MutableInteractionSource() }
-    Column(
-        modifier
-            .fillMaxHeight()
-            .indication(press, Sinks)
-            .selectable(selected, press, indication = null, role = Role.Tab, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-    ) {
-        Icon(
-            tab.icon,
-            contentDescription = null,
-            tint = icon,
-            modifier = Modifier.size(24.dp).graphicsLayer {
-                val size = if (selected) hop.value else 1f
-                scaleX = size
-                scaleY = size
-            },
-        )
-        Text(tab.label, style = style, color = color, maxLines = 1)
-    }
-}
-
 /** Work that can wait does so until the screen hasn't been touched for this long. */
 internal const val QUIET_MS = 700L
 private val SHIFT = 36.dp
-private val BAR_HEIGHT = 66.dp
-private val BAR_WIDTH = 460.dp
-private val BAR_MARGIN = 10.dp
 private const val SLICES = 10
