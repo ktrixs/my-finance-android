@@ -39,6 +39,8 @@ import androidx.lifecycle.viewModelScope
 import app.myfinance.data.LedgerRepository
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.example.FirstDay
+import app.myfinance.ingest.AccountsCheck
+import app.myfinance.ingest.AccountsNews
 import app.myfinance.insights.Hue
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
@@ -46,6 +48,7 @@ import app.myfinance.ui.LocalBarRoom
 import app.myfinance.ui.Tab
 import app.myfinance.ui.components.AppTextField
 import app.myfinance.ui.components.ArrivingList
+import app.myfinance.ui.components.CheckWords
 import app.myfinance.ui.components.ChoicePill
 import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.Company
@@ -58,6 +61,7 @@ import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.RowName
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.TabTopBar
+import app.myfinance.ui.components.canCheck
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.components.rememberBarOver
@@ -65,8 +69,13 @@ import app.myfinance.ui.components.rememberLabels
 import app.myfinance.ui.components.transactionDays
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.land.LandPart
+import app.myfinance.ui.land.rememberSunRise
+import app.myfinance.ui.motion.PullDown
 import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.motion.opensNext
+import app.myfinance.ui.motion.pullsDown
+import app.myfinance.ui.motion.rememberPullDown
+import app.myfinance.ui.motion.under
 import app.myfinance.ui.payee.PayeeLink
 import app.myfinance.ui.rememberTabListState
 import app.myfinance.ui.sort.Sorter
@@ -96,7 +105,14 @@ class ActivityViewModel @Inject constructor(
     ledger: LedgerRepository,
     private val sorter: Sorter,
     private val settings: SettingsRepository,
+    private val accounts: AccountsCheck,
 ) : ViewModel() {
+    /** What there is to say about [check]. */
+    val news: StateFlow<AccountsNews?> = accounts.news
+
+    /** Asks every account for what is new there. */
+    fun check() = accounts.ask()
+
     private val _query = MutableStateFlow("")
 
     /** What is typed in the search box, as typed. The list follows it a moment later. */
@@ -159,6 +175,7 @@ fun ActivityScreen(
     val state by viewModel.state.collectWhenSeen { it.loading }
     val query by viewModel.query.collectAsStateWithLifecycle()
     val asks by viewModel.asks.collectAsStateWithLifecycle()
+    val news by viewModel.news.collectAsStateWithLifecycle()
     val notify = rememberNotifyAccess {}
     ActivityContent(
         state = state,
@@ -171,6 +188,8 @@ fun ActivityScreen(
         onAddBinance = onAddBinance,
         onLetAsk = if (asks && !notify.can) ({ notify.ask() }) else null,
         onDontAsk = viewModel::dontAsk,
+        onCheck = viewModel::check,
+        news = news,
     )
 }
 
@@ -188,8 +207,12 @@ fun ActivityContent(
     /** Lets the app ask in a notification what a payment was for; null once it may, or when it isn't to. */
     onLetAsk: (() -> Unit)? = null,
     onDontAsk: () -> Unit = {},
+    /** Asks every account for what is new there, and what there is to say about that. */
+    onCheck: () -> Unit = {},
+    news: AccountsNews? = null,
 ) {
     val list = rememberTabListState(Tab.ACTIVITY)
+    val pull = rememberPullDown(list, busy = news != null, onLetGo = onCheck)
     val scroll = rememberBarOver(list)
     val scope = rememberCoroutineScope()
     // Another account or another kind of money, chosen on Home, is another list: it starts at its top.
@@ -200,7 +223,7 @@ fun ActivityContent(
         listed = chosen
     }
     Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        modifier = Modifier.pullsDown(pull).nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             TabTopBar("Activity", scroll, list, actions = {
                 if (state.example) ExamplePill()
@@ -212,13 +235,16 @@ fun ActivityContent(
         ArrivingList(
             ready = !state.loading,
             list = list,
-            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + LocalBarRoom.current + 24.dp),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + LocalBarRoom.current + 24.dp).under(pull),
             gap = 0.dp,
         ) {
             item("days") {
                 LastDaysPart(
                     state,
                     above = padding.calculateTopPadding(),
+                    pull,
+                    news,
+                    onCheck,
                     onDay = { day ->
                         val before = state.days.indexOfFirst { it.date == day.date }
                         if (before >= 0) scope.launch {
@@ -278,9 +304,20 @@ fun ActivityContent(
     }
 }
 
-/** What to look for, on the sky over the last two weeks as peaks. A tap on one of them goes to its day in the list. */
+/**
+ * What to look for, on the sky over the last two weeks as peaks. A tap on one of them goes to its day in the list. As on
+ * Home, a finger that draws the page down brings the sun up, and has every account asked for what is new.
+ */
 @Composable
-private fun LastDaysPart(state: ActivityUiState, above: Dp, onDay: (DaySum) -> Unit, looksFor: @Composable () -> Unit) {
+private fun LastDaysPart(
+    state: ActivityUiState,
+    above: Dp,
+    pull: PullDown,
+    news: AccountsNews?,
+    onCheck: () -> Unit,
+    onDay: (DaySum) -> Unit,
+    looksFor: @Composable () -> Unit,
+) {
     val peaks = rememberDayPeaks(state.lastDays)
     val colors = AppTheme.colors
     val labels = rememberLabels()
@@ -290,14 +327,17 @@ private fun LastDaysPart(state: ActivityUiState, above: Dp, onDay: (DaySum) -> U
         else -> "Out in"
     } + " the last ${ActivityStateBuilder.LAST_DAYS} days"
     val sum = state.lastDays.sumOf { it.minor }
+    val rise = rememberSunRise(pull, goesOn = news is AccountsNews.Asking)
     LandPart(
         above,
         PeaksLand.HIGH,
-        scenery = { density, size, top -> PeaksLand(density, size, top, peaks, colors, labels) },
+        scenery = { density, size, top -> PeaksLand(density, size, top, peaks, colors, labels, rise) },
         hills = if (state.lastDays.isEmpty()) Modifier else with(peaks) { Modifier.goesTo("$what, ${moneyText(sum, "RWF")}, day by day", onDay) },
+        pull = pull,
+        between = { CheckWords(pull, news) },
     ) {
         looksFor()
-        Row(Modifier.fillMaxWidth().padding(horizontal = PageEdge).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = PageEdge).padding(top = 4.dp).canCheck(onCheck), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 peaks.read?.let { Format.dayHeader(it.date, state.lastDays.last().date) } ?: what,
                 style = MaterialTheme.typography.titleSmall,

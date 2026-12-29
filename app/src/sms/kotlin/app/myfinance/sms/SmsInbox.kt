@@ -14,12 +14,13 @@ import app.myfinance.parser.RawMessage
 import app.myfinance.parser.SourceChannel
 import app.myfinance.pay.MomoSim
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Reads messages from MoMo and MoKash in the SMS inbox. Messages from anyone else are skipped without being read. */
 @Singleton
@@ -31,11 +32,28 @@ class SmsInbox @Inject constructor(
     override val available = true
     override val permissions = listOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
 
+    override val allowed: Boolean
+        get() = permissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
+
     override suspend fun importInbox(): IngestSummary = import(NotificationText::isReadSender)
+
+    override suspend fun readLatest(): Boolean {
+        if (!allowed) return false
+        return try {
+            val messages = withContext(Dispatchers.IO) { readMessages(NotificationText::isReadSender, sinceMs = System.currentTimeMillis() - LATEST_MS) }
+            ingestor.ingestAll(messages, again = true)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Can't read the latest messages", e)
+            false
+        }
+    }
 
     override suspend fun catchUp() {
         if (settings.current().smsUpToDate) return
-        if (permissions.any { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }) return
+        if (!allowed) return
         try {
             // Only what is new to the app: a MoMo message you took out of the review list must not come back.
             import(NotificationText::isMokashSender)
@@ -76,11 +94,11 @@ class SmsInbox @Inject constructor(
         }
     }
 
-    private fun readMessages(from: (String?) -> Boolean): List<RawMessage> {
+    private fun readMessages(from: (String?) -> Boolean, sinceMs: Long = 0): List<RawMessage> {
         val zone = ZoneId.of("Africa/Kigali")
         val projection = arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE)
         val cursor = context.contentResolver.query(
-            Telephony.Sms.Inbox.CONTENT_URI, projection, null, null, "${Telephony.Sms.DATE} ASC",
+            Telephony.Sms.Inbox.CONTENT_URI, projection, "${Telephony.Sms.DATE} > ?", arrayOf(sinceMs.toString()), "${Telephony.Sms.DATE} ASC",
         ) ?: return emptyList()
         return cursor.use {
             val address = it.getColumnIndexOrThrow(Telephony.Sms.ADDRESS)
@@ -109,5 +127,8 @@ class SmsInbox @Inject constructor(
 
         /** Enough messages to tell by, whatever a stray one says. */
         const val LAST = 20
+
+        /** Longer than a phone goes without the app being opened, for someone who uses it. */
+        const val LATEST_MS = 5 * 24 * 60 * 60 * 1000L
     }
 }

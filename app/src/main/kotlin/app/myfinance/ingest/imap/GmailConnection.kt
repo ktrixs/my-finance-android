@@ -2,9 +2,9 @@ package app.myfinance.ingest.imap
 
 import app.myfinance.data.security.SecretStore
 import app.myfinance.data.settings.SettingsRepository
-import kotlinx.coroutines.flow.StateFlow
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.StateFlow
 
 /** Connects and disconnects the Gmail account that receives the I&M alerts. */
 @Singleton
@@ -45,6 +45,9 @@ class GmailConnection @Inject constructor(
     val state: StateFlow<GmailState> get() = watch.state
 
     fun lookNow() = watch.lookNow()
+
+    /** Reads what is new and waits for it. False when Gmail can't be reached or doesn't let the app in. */
+    suspend fun look(): Boolean = watch.look()
 
     /** Reads every alert again, as far back as the app reads. */
     suspend fun readAllAgain() {

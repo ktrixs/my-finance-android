@@ -11,11 +11,14 @@ import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.Plot
 import app.myfinance.ui.components.lineStroke
 import app.myfinance.ui.land.DAY_SUN
+import app.myfinance.ui.land.RISEN_ASIDE
+import app.myfinance.ui.land.RISEN_UNDER
 import app.myfinance.ui.land.Ridge
 import app.myfinance.ui.land.Scenery
 import app.myfinance.ui.land.Standing
 import app.myfinance.ui.land.SunAt
 import app.myfinance.ui.land.SunLine
+import app.myfinance.ui.land.SunRise
 import app.myfinance.ui.land.TODAY_ASIDE
 import app.myfinance.ui.land.UNDER_WORDS
 import app.myfinance.ui.land.drawDay
@@ -35,6 +38,7 @@ internal class BalanceHills(
     private val first: String,
     private val colors: AppColors,
     private val labels: Labels,
+    private val rise: SunRise,
 ) : Scenery, Density by density {
     private val plot = Plot(right = size.width - TODAY_ASIDE.toPx(), top = top + UNDER_WORDS.toPx(), bottom = size.height - 46.dp.toPx())
     private val plain = zigzags(size.width, wave = 210.dp.toPx(), rise = 42.dp.toPx(), shift = 100.dp.toPx(), top = plot.top + 4.dp.toPx())
@@ -56,11 +60,16 @@ internal class BalanceHills(
 
     private fun sunOn(edge: Ridge): Offset = (plot.right * if (days.known) days.sun else 1f).let { Offset(it, edge.at(it)) }
 
-    override fun standing() = Standing(SunAt(sunOn(whole.edge), DAY_SUN.toPx()), whole.edge)
+    private val risen = Offset(size.width - RISEN_ASIDE.toPx(), top + RISEN_UNDER.toPx())
 
-    override fun DrawScope.sun() = SunAt(sunOn(now().edge), DAY_SUN.toPx())
+    private fun sunOver(edge: Ridge) = rise.raised(SunAt(sunOn(edge), DAY_SUN.toPx()), to = risen)
 
-    override fun DrawScope.behind() {
+    override fun standing() = Standing(sunOver(whole.edge), whole.edge)
+
+    override fun DrawScope.sun() = sunOver(now().edge)
+
+    /** Being further away, it doesn't go down as far as the rest when the land is drawn down. */
+    override fun DrawScope.behind() = translate(top = -FAR_LAGS * rise.pull.down) {
         drawPath(farGround, colors.land.far)
         repeat(FAR_BANDS) { translate(top = 2 * BAND.toPx() * it) { drawPath(farBand, colors.land.farPrint) } }
     }
@@ -85,5 +94,6 @@ internal class BalanceHills(
         private val BAND = 10.dp
         private const val BANDS = 3
         private const val FAR_BANDS = 3
+        private const val FAR_LAGS = 0.25f
     }
 }

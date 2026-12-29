@@ -7,7 +7,11 @@ import app.myfinance.ingest.IngestSummary
 class StandInSms(override val available: Boolean) : SmsFeature {
     override val permissions = listOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)
 
+    override val allowed: Boolean get() = error("not asked here")
+
     override suspend fun importInbox(): IngestSummary = error("not read here")
+
+    override suspend fun readLatest(): Boolean = error("not read here")
 
     override suspend fun catchUp() = error("not read here")
 

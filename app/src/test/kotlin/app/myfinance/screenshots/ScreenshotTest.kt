@@ -71,6 +71,7 @@ import app.myfinance.data.db.CategoryRuleEntity
 import app.myfinance.data.db.PaymentStatus
 import app.myfinance.data.settings.AppSettings
 import app.myfinance.data.settings.Appearance
+import app.myfinance.ingest.AccountsNews
 import app.myfinance.ingest.imap.GmailState
 import app.myfinance.insights.Budget
 import app.myfinance.insights.Categories
@@ -376,6 +377,37 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "w360dp-h780dp-xhdpi")
     fun homeCheckingLargestText() = still("01-home-checking-text-2.0") { HomeWhileChecking(textSize = 2f) }
+
+    /** Drawn down, while the accounts are asked and once they were. */
+    @Composable
+    private fun HomeDown(news: AccountsNews, textSize: Float = 1f) = CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textSize)) {
+        HomeContent(homeState(), momoAlertsOff = false, actions = HomeActions(), news = news)
+    }
+
+    private val everyone = listOf("MoMo", "I&M", "Binance")
+
+    @Test @Config(qualifiers = YOURS)
+    fun activityAsking() = still("02-activity-asking") { ActivityContent(activityState(), query = "", news = AccountsNews.Asking(everyone)) }
+
+    @Test @Config(qualifiers = "w360dp-h592dp-xhdpi")
+    fun activityAskedSmall() = still("02-activity-asked-small-dark", dark = true) {
+        ActivityContent(activityState(), query = "", news = AccountsNews.Told(everyone, new = 1, silent = listOf("Binance")))
+    }
+
+    @Test @Config(qualifiers = YOURS)
+    fun homeAsking() = still("01-home-asking") { HomeDown(AccountsNews.Asking(everyone)) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun homeAskingDark() = still("01-home-asking-dark", dark = true) { HomeDown(AccountsNews.Asking(everyone)) }
+
+    @Test @Config(qualifiers = "w360dp-h592dp-xhdpi")
+    fun homeAskedSmall() = still("01-home-asked-small") { HomeDown(AccountsNews.Told(everyone, new = 2, silent = listOf("I&M", "Binance"))) }
+
+    @Test @Config(qualifiers = "w846dp-h387dp-420dpi")
+    fun homeAskedLow() = still("01-home-asked-low-dark", dark = true) { HomeDown(AccountsNews.Told(everyone, new = 0, silent = emptyList())) }
+
+    @Test @Config(qualifiers = "w360dp-h780dp-xhdpi")
+    fun homeAskedLargestText() = still("01-home-asked-text-2.0") { HomeDown(AccountsNews.Told(everyone, new = 2, silent = listOf("I&M")), textSize = 2f) }
 
     @Test @Config(qualifiers = YOURS)
     fun homeYours() = shoot("01-home-yours") { HomeContent(homeState(data.summariesWithMokash), momoAlertsOff = false, actions = HomeActions()) }

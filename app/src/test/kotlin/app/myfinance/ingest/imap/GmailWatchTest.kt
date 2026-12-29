@@ -5,6 +5,12 @@ import app.myfinance.data.TestLedger
 import app.myfinance.data.settings.AppSettings
 import app.myfinance.parser.BinanceCardEmail
 import app.myfinance.parser.Wallet
+import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -16,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -24,12 +31,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.time.Instant
-import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 
 /** Keeping up with a small mail server while the app is open. Names, references and amounts are made up. */
 @RunWith(RobolectricTestRunner::class)
@@ -133,6 +134,33 @@ class GmailWatchTest {
             watch.gets(GmailState.WATCHING)
             mailbox.deliver(alert(2, "80,000"))
             balanceIs(80_000, within = 5.seconds)
+        }
+    }
+
+    @Test
+    fun `asked to look, it says so once everything there is has been read`() {
+        val mailbox = FakeMailbox(listOf(alert(1, "90,000")))
+        // It would hear of nothing by itself before a minute is over.
+        mailbox.tells = false
+        mailbox.answerMs = 20
+        watching(mailbox) { watch ->
+            inFront.value = true
+            watch.gets(GmailState.WATCHING)
+            mailbox.deliver(alert(2, "80,000"))
+            assertTrue(watch.look())
+            balanceIs(80_000, within = 1.seconds)
+        }
+    }
+
+    @Test
+    fun `asked to look where it can't, it says that as well`() {
+        val soon = GmailWatch.Pace(look = 1.minutes, retry = listOf(10.milliseconds), starts = 200.milliseconds)
+        watching(FakeMailbox(listOf(alert(1, "90,000"))), pace = soon) { watch ->
+            inFront.value = true
+            watch.gets(GmailState.WATCHING)
+            network.value = null
+            watch.gets(GmailState.OFFLINE)
+            assertFalse(watch.look())
         }
     }
 

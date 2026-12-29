@@ -275,14 +275,16 @@ internal fun DrawScope.drawRays(middle: Offset, ray: Path, color: Color, out: Fl
     }
 }
 
-/** The sun, whose points come out from behind it as it begins to [shine]. */
+/** The sun, whose points come out from behind it as it begins to [shine], and get longer the more it does after that. */
 internal fun DrawScope.drawSun(middle: Offset, radius: Float, point: Path, land: LandColors, shine: Float = 1f, turned: Float = 0f) {
-    val far = radius * lerp(0.78f, 1f, shine)
+    val far = radius * lerp(0.78f, 1f, minOf(shine, 1f))
+    val long = maxOf(shine, 1f)
     if (shine > 0f) repeat(SUN_POINTS) { i ->
         withTransform({
             translate(middle.x, middle.y)
             rotate(turned + i * 360f / SUN_POINTS, Offset.Zero)
             scale(far, far, Offset.Zero)
+            scale(long, 1f, Offset(SUN_FOOT, 0f))
         }) { drawPath(point, land.sun) }
     }
     drawCircle(land.sun, radius, middle)

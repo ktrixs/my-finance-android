@@ -17,13 +17,16 @@ Everything stays on the phone, in an SQLCipher-encrypted database, behind a PIN.
 | Source | How | Code |
 |---|---|---|
 | MoMo and MoKash SMS | Notification access: the SMS app's notifications, only from the `M-Money` and `MoKash` senders | `app/.../ingest/MomoNotificationListener.kt` |
-| MoMo and MoKash SMS (`sms` build only) | `RECEIVE_SMS` broadcast and a one-off inbox import, `READ_SMS` | `app/src/sms/` |
+| MoMo and MoKash SMS (`sms` build only) | `RECEIVE_SMS` broadcast and a one-off inbox import, `READ_SMS`; each time the app is opened the last five days are read once more, as a phone that has stopped the app to save its battery doesn't hand messages over | `app/src/sms/` |
 | I&M alerts | Gmail over IMAP with an app password: at once when the app is opened and as they come in while it is open, otherwise every 15 minutes; only mail from `imbank.co.rw` is fetched, and the card emails below once they are turned on | `app/.../ingest/imap/` |
 | Binance: balance, P2P orders, deposits, withdrawals and Binance Pay | Its API every 6 hours, with a read-only key (a key that can trade, withdraw or transfer is refused); or typed in by hand | `app/.../ingest/binance/` |
 | Binance: card payments | Binance's emails about them, in the same Gmail, off until turned on: the API doesn't tell a read-only key about the card | `CardEmailSync` |
 
 Every source goes through `MessageIngestor`: parse, find or create the wallet, save once (a unique
 dedup key per transaction). Alerts from MoMo, MoKash or I&M in an unknown layout go to a review list.
+
+All of it comes in by itself. Whoever wants to be sure draws Home or Activity down: `AccountsCheck` then asks every source
+that can be asked at the same time, and says how many entries are new and who didn't answer.
 
 ### Keeping up with I&M's alerts
 
@@ -193,6 +196,9 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
   the next one has it and the closest hill becomes the next figures, with the page coming through it (`TabMoves`, `LandAhead`,
   `Turning`). For that a land can say how it stands once nothing moves any more (`Scenery.standing`). A tab that is scrolled
   away from its beginning has none to turn, and then the next tab comes in over it from its own side.
+- **Home and Activity drawn down are a sunrise** (`PullDown`, `SunRise`). The land goes down with the finger while the words over it stay,
+  and the sun comes up from behind the hill. Let go far enough down, it turns for as long as your accounts are asked, what
+  came of it stands beside it, and the hills come up again. A finger on its way up closes it before the page is scrolled.
 - **Things change where you can see it.** While a page lies over Home, Home keeps what it showed (`collectWhenSeen`). So a
   payment comes off the balance and lands in the list once you are back.
 - **One large button says what comes next** (`MainButton`): grey while something is missing, in words that name it. Beside

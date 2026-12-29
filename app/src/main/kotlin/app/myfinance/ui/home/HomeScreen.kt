@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.myfinance.ingest.AccountsNews
 import app.myfinance.insights.Hue
 import app.myfinance.insights.LeftToday
 import app.myfinance.parser.Wallet
@@ -51,6 +52,7 @@ import app.myfinance.ui.Tab
 import app.myfinance.ui.components.AmountLine
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.ArrivingList
+import app.myfinance.ui.components.CheckWords
 import app.myfinance.ui.components.CircleIconButton
 import app.myfinance.ui.components.EmptyState
 import app.myfinance.ui.components.ExamplePill
@@ -67,6 +69,7 @@ import app.myfinance.ui.components.Shrinking
 import app.myfinance.ui.components.SlidesOn
 import app.myfinance.ui.components.TabTopBar
 import app.myfinance.ui.components.TxItem
+import app.myfinance.ui.components.canCheck
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.components.rememberBarOver
@@ -79,9 +82,14 @@ import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.land.LandPart
 import app.myfinance.ui.land.SunGauge
 import app.myfinance.ui.land.rememberSunLine
+import app.myfinance.ui.land.rememberSunRise
+import app.myfinance.ui.motion.PullDown
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.motion.lightsUp
+import app.myfinance.ui.motion.pullsDown
+import app.myfinance.ui.motion.rememberPullDown
+import app.myfinance.ui.motion.under
 import app.myfinance.ui.plan.MaybePaid
 import app.myfinance.ui.plan.MaybePaidCard
 import app.myfinance.ui.rememberTabListState
@@ -118,6 +126,8 @@ data class HomeActions(
     val onOpenBinance: () -> Unit = {},
     /** Whether a payment from Binance was the payment to make it looks like. */
     val onMaybePaid: (MaybePaid, yes: Boolean) -> Unit = { _, _ -> },
+    /** Asks every account for what is new there. */
+    val onCheck: () -> Unit = {},
     /** The day the next salary comes, and the budget for a month: what someone new can say already. Null takes it back. */
     val onSetPayday: (LocalDate?) -> Unit = {},
     val onSetBudget: (Long?) -> Unit = {},
@@ -128,6 +138,7 @@ fun HomeScreen(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel())
     val state by viewModel.state.collectWhenSeen { it.loading }
     val toTop by viewModel.toTop.collectAsStateWithLifecycle()
     val budgetAlerts by viewModel.budgetAlerts.collectAsStateWithLifecycle()
+    val news by viewModel.news.collectAsStateWithLifecycle()
     val notify = rememberNotifyAccess(viewModel::setBudgetAlerts)
     val sms = viewModel.sms
     val momo = rememberMomoAccess(sms)
@@ -140,6 +151,7 @@ fun HomeScreen(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel())
         actions = actions.copy(
             onTurnOnMomo = { if (sms.available) askForSms() else SystemSettings.openNotificationAccess(context) },
             onMaybePaid = viewModel::answer,
+            onCheck = viewModel::check,
             onSetPayday = viewModel::setPayday,
             onSetBudget = { limit ->
                 viewModel.setBudget(limit)
@@ -149,6 +161,7 @@ fun HomeScreen(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel())
         ),
         toTop = toTop,
         onTop = viewModel::atTop,
+        news = news,
     )
 }
 
@@ -167,8 +180,11 @@ fun HomeContent(
     /** Whether the page has to go back to its top by itself, until [onTop]. */
     toTop: Boolean = false,
     onTop: () -> Unit = {},
+    /** What there is to say about [HomeActions.onCheck]. */
+    news: AccountsNews? = null,
 ) {
     val list = rememberTabListState(Tab.HOME)
+    val pull = rememberPullDown(list, busy = news != null, onLetGo = actions.onCheck)
     val scroll = rememberBarOver(list)
     val totalGone by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
     val hidden = LocalHideAmounts.current
@@ -179,7 +195,7 @@ fun HomeContent(
         }
     }
     Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        modifier = Modifier.pullsDown(pull).nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             TabTopBar(
                 scroll,
@@ -212,10 +228,10 @@ fun HomeContent(
             contentPadding = PaddingValues(
                 top = padding.calculateTopPadding(),
                 bottom = padding.calculateBottomPadding() + LocalBarRoom.current + 24.dp,
-            ),
+            ).under(pull),
             gap = 0.dp,
         ) {
-            item("total") { TotalPart(state, padding.calculateTopPadding(), actions) }
+            item("total") { TotalPart(state, padding.calculateTopPadding(), actions, pull, news) }
             state.firstSteps?.let { steps ->
                 item("steps") {
                     FirstStepsCard(steps, momoAlertsOff, state.today, actions, Modifier.animateItem().padding(horizontal = ScreenPadding).padding(top = 8.dp))
@@ -276,23 +292,26 @@ private fun LazyListScope.box(key: String, content: @Composable () -> Unit) =
 /**
  * Everything you have, as large as the screen allows, and what is left of it for today, on the sky over the hill that the
  * last 30 days make. The sun stands over today. A finger drawn along the hill takes it back, and with it the figure to what
- * it was on each of those days.
+ * it was on each of those days. One that draws the page down brings the sun up, and has every account asked for what is new.
  */
 @Composable
-private fun TotalPart(state: HomeUiState, above: Dp, actions: HomeActions) {
+private fun TotalPart(state: HomeUiState, above: Dp, actions: HomeActions, pull: PullDown, news: AccountsNews?) {
     val trend = if (state.loading) emptyList() else state.trend
     var read by remember(trend) { mutableStateOf<Int?>(null) }
     val days = rememberSunLine(rememberTrend(trend) { read = it })
     val colors = AppTheme.colors
     val labels = rememberLabels()
     val first = Format.dayMonth(state.today.minusDays(trend.lastIndex.coerceAtLeast(0).toLong()))
+    val rise = rememberSunRise(pull, goesOn = news is AccountsNews.Asking)
     LandPart(
         above,
         BalanceHills.HIGH,
-        scenery = { density, size, top -> BalanceHills(density, size, top, days, first, colors, labels) },
+        scenery = { density, size, top -> BalanceHills(density, size, top, days, first, colors, labels, rise) },
         hills = if (days.known) with(days) { Modifier.readsDays("Your total on each of the last ${trend.size} days") } else Modifier,
+        pull = pull,
+        between = { CheckWords(pull, news) },
     ) {
-        Column(Modifier.padding(horizontal = PageEdge)) {
+        Column(Modifier.padding(horizontal = PageEdge).canCheck(actions.onCheck)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(read?.let { dayRead(it, state.trend, state.today) } ?: "Total balance", style = MaterialTheme.typography.titleMedium)
                 if (state.example) ExamplePill()

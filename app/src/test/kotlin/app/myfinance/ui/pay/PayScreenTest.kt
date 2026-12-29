@@ -111,7 +111,11 @@ class PayScreenTest {
         override val available = true
         override val permissions = emptyList<String>()
 
+        override val allowed = true
+
         override suspend fun importInbox(): IngestSummary = error("Nothing is imported here")
+
+        override suspend fun readLatest(): Boolean = error("Nothing is imported here")
 
         override suspend fun catchUp() = Unit
 

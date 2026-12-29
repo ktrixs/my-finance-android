@@ -40,6 +40,7 @@ import androidx.navigation.navArgument
 import app.myfinance.data.db.PaymentStatus
 import app.myfinance.data.settings.AppSettings
 import app.myfinance.data.settings.Appearance
+import app.myfinance.ingest.AccountsNews
 import app.myfinance.insights.Budget
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Categorized
@@ -173,6 +174,7 @@ class MotionFilm {
         onUndo = { id -> filed.value += id to filed.value.getValue(id).copy(takenBack = true) },
     )
     private var hidden by mutableStateOf(false)
+    private var news by mutableStateOf<AccountsNews?>(null)
     private var appearance by mutableStateOf(Appearance.LIGHT)
 
     @Test
@@ -581,6 +583,53 @@ class MotionFilm {
         roll(700)
     }
 
+    @Test
+    @Config(qualifiers = PHONE)
+    fun checking() = checking("checking", dark = false)
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun checkingDark() = checking("checking-dark", dark = true)
+
+    /** Home is drawn down: first not far enough, then until the accounts are asked. A payment comes in, and the next time none. */
+    private fun checking(name: String, dark: Boolean) = film(name, dark) {
+        scene("a little")
+        swipe(Offset(180f, 330f), Offset(186f, 420f), 300)
+        roll(600)
+        scene("far enough")
+        swipe(Offset(180f, 330f), Offset(190f, 540f), 560, rests = 160)
+        roll(1_200)
+        scene("a payment")
+        home.value = paidHome(home.value)
+        roll(250)
+        news = AccountsNews.Told(news!!.let { it as AccountsNews.Asking }.accounts, new = 1, silent = emptyList())
+        roll(2_300)
+        news = null
+        roll(1_000)
+        scene("nothing")
+        swipe(Offset(180f, 330f), Offset(190f, 540f), 400)
+        roll(900)
+        news = AccountsNews.Told(listOf("MoMo", "I&M"), new = 0, silent = listOf("I&M"))
+        roll(500)
+        scene("scrolled on")
+        swipe(Offset(200f, 700f), Offset(200f, 420f), 260)
+        roll(700)
+        news = null
+        roll(400)
+        scene("in Activity")
+        tap(tab(Tab.ACTIVITY))
+        roll(900)
+        swipe(Offset(180f, 380f), Offset(190f, 590f), 480, rests = 100)
+        roll(1_100)
+        scene("another tab meanwhile")
+        tap(tab(Tab.HOME))
+        roll(1_000)
+        news = AccountsNews.Told(listOf("MoMo", "I&M", "Binance"), new = 0, silent = emptyList())
+        roll(1_500)
+        news = null
+        roll(700)
+    }
+
     /** The app from the moment Android hands over to it until the PIN has opened it on Home, and what comes [then]. */
     private fun opens(name: String, dark: Boolean, season: Season, then: Camera.() -> Unit = {}) {
         home.value = loadedHome()
@@ -795,6 +844,10 @@ class MotionFilm {
         )
     }
 
+    private fun check() {
+        news = AccountsNews.Asking(listOf("MoMo", "I&M", "Binance"))
+    }
+
     private fun loadedHome() = HomeStateBuilder.build(
         data.summaries, data.binanceLedger, data.budgets, 0, data.today, zone = data.offset,
         bank = BankLink("sample.owner@example.com", lastSyncMs = 0, error = null), binance = data.binanceState,
@@ -827,10 +880,19 @@ class MotionFilm {
                                     onOpenSettings = { screens.open(Routes.SETTINGS) },
                                     onOpenAccount = { screens.open(Routes.account(it)) },
                                     onOpenToday = { screens.open(Routes.TODAY) },
+                                    onCheck = ::check,
                                 ),
+                                news = news,
                             )
                         }
-                        Tab.ACTIVITY -> ActivityContent(activity, query = "", onFlow = { flow = it }, onOpenTransaction = { screens.open(Routes.transaction(it)) })
+                        Tab.ACTIVITY -> ActivityContent(
+                            activity,
+                            query = "",
+                            onFlow = { flow = it },
+                            onOpenTransaction = { screens.open(Routes.transaction(it)) },
+                            onCheck = ::check,
+                            news = news,
+                        )
                         Tab.PAY -> {
                             val shown by payTab.collectWhenSeen { it.loading }
                             fun open(from: PayForm) {

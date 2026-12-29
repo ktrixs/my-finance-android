@@ -158,6 +158,6 @@ internal fun lineOf(vararg points: Float, scale: Float = 1f, closed: Boolean = t
 internal const val SUN_POINTS = 24
 
 /** From where, and how far out, the points of a sun of 1 go. */
-private const val SUN_FOOT = 1.075f
+internal const val SUN_FOOT = 1.075f
 internal const val SUN_REACH = 1.24f
 internal const val RAYS = 20

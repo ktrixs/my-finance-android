@@ -37,15 +37,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import app.myfinance.ui.motion.LocalCovered
+import app.myfinance.ui.motion.PullDown
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.theme.AppColors
 import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.OnSky
 import kotlin.math.hypot
 
-/** The sun over a tab: where its middle is, and how far out it goes. */
+/**
+ * The sun over a tab: where its middle is, and how far out it goes. It can have [turned] a little and [shine] more than it
+ * does, with the rays across the sky [leaning] that way.
+ */
 @Immutable
-internal data class SunAt(val middle: Offset, val radius: Float)
+internal data class SunAt(val middle: Offset, val radius: Float, val turned: Float = 0f, val shine: Float = 1f, val leaning: Float = 0f)
 
 /** What a tab has under its words. It is made for a size, and drawn again for whatever moves in it. */
 internal interface Scenery {
@@ -116,16 +120,20 @@ internal fun LandPart(
     modifier: Modifier = Modifier,
     /** For the hills alone: what they say to a screen reader, and what a finger on them does. */
     hills: Modifier = Modifier,
+    /** Has the hills go down with the page while the words stay where they are. What is [between] them shows up then. */
+    pull: PullDown? = null,
+    between: @Composable () -> Unit = {},
     words: @Composable ColumnScope.() -> Unit,
 ) {
     val land = AppTheme.colors.land
     val tab = LocalLandHere.current
     val turns = { tab?.turns?.invoke() == true }
     val place = rememberLandPlace(high, scenery)
+    val sky = if (pull == null) above else above + PullDown.MOST
     Box(
         modifier.fillMaxWidth().onPlaced { place.at = it }.drawBehind {
             // Nor is there anything of the page behind the sky.
-            val up = above.toPx()
+            val up = sky.toPx()
             if (turns()) drawRect(Color.Black, Offset(0f, -up), Size(size.width, size.height + up), blendMode = BlendMode.Clear)
         },
     ) {
@@ -133,14 +141,14 @@ internal fun LandPart(
             Modifier
                 .matchParentSize()
                 .layout { measurable, constraints ->
-                    val up = above.roundToPx()
+                    val up = sky.roundToPx()
                     val all = measurable.measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight + up))
                     layout(constraints.maxWidth, constraints.maxHeight) { all.place(0, -up) }
                 }
                 // Once drawn it is a picture that Android only moves as the page is scrolled, or as one tab comes over another.
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithCache {
-                    val up = above.roundToPx().toFloat()
+                    val up = sky.roundToPx().toFloat()
                     val here = Size(size.width, size.height - up).let { scenery(this, it, it.height - high.toPx()) }
                     val ray = ray(hypot(size.width, size.height))
                     val point = sunPoint()
@@ -149,20 +157,26 @@ internal fun LandPart(
                         if (!open) drawRect(land.sky)
                         inset(0f, up, 0f, 0f) {
                             val sun = with(here) { sun() }
-                            if (!open) drawRays(sun.middle, ray, land.ray, turned = LEVEL)
+                            if (!open) drawRays(sun.middle, ray, land.ray, turned = LEVEL + sun.leaning)
                             with(here) { behind() }
-                            if (!open) drawSun(sun.middle, sun.radius, point, land)
+                            if (!open) drawSun(sun.middle, sun.radius, point, land, sun.shine, sun.turned)
                             with(here) { hills() }
                         }
                     }
                 },
         )
         Column(Modifier.fillMaxWidth()) {
-            OnSky { Column(Modifier.fillMaxWidth().arrives(), content = words) }
-            Spacer(hills.fillMaxWidth().height(high))
+            OnSky { Column(Modifier.fillMaxWidth().staysUp(pull).arrives(), content = words) }
+            Box(Modifier.fillMaxWidth().height(high)) {
+                Spacer(hills.matchParentSize())
+                OnSky { Box(Modifier.staysUp(pull)) { between() } }
+            }
         }
     }
 }
+
+/** Where it is while the land around it is drawn down. */
+private fun Modifier.staysUp(pull: PullDown?): Modifier = if (pull == null) this else graphicsLayer { translationY = -pull.down }
 
 /** Where a [LandPart] is on the screen. */
 private class LandPlace {
