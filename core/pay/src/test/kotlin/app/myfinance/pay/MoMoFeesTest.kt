@@ -51,6 +51,22 @@ class MoMoFeesTest {
     }
 
     @Test
+    fun `a payment that cost nothing doesn't make the next one free`() {
+        fun paid(days: Long, fee: Long) = byEkash("SANDRINE UWERA", "AIRTEL", 9_000, NOW.minusDays(days), fee = fee)
+        fun next(vararg fees: Long) = MoMoFees.estimate(PayRoute.EKASH_ACCOUNT, 9_000, fees.mapIndexed { i, fee -> paid(i + 1L, fee) }, today)
+        assertEquals(20, next(0, 20, 20), "the newest was to a company's account")
+        assertEquals(20, next(0, 0, 0, 20, 0), "nor were four of the newest five")
+        assertEquals(0, next(0, 0, 0, 0, 0, 20), "free for good")
+        assertEquals(20, next(40, 20, 20), "the newest paid for USSD as well")
+        assertEquals(30, next(30, 30, 30, 20, 20, 20, 20), "a new fee, three payments in")
+        assertEquals(30, next(30, 20), "a draw goes to the newest")
+
+        fun inShop(days: Long, fee: Long) = payment(Template.MOMO_MERCHANT_PAYMENT, "HILLVIEW MARKET", 9_000, NOW.minusDays(days), fee = fee)
+        val shops = listOf(inShop(1, 40), inShop(2, 0), inShop(3, 0))
+        assertEquals(0, MoMoFees.estimate(PayRoute.MOMO_PAY, 9_000, shops, today), "MoMoPay is free, but for once")
+    }
+
+    @Test
     fun `leaves out messages too old to trust`() {
         val history = listOf(byEkash("SANDRINE UWERA", "AIRTEL", 9_000, NOW.minusDays(120), fee = 600))
         assertEquals(20, MoMoFees.estimate(PayRoute.EKASH_NUMBER, 9_000, history, today))
