@@ -996,12 +996,16 @@ class MotionFilm {
 
     private fun tab(tab: Tab): DpRect = compose.onAllNodesWithText(tab.label).onLast().getBoundsInRoot()
 
-    /** The last [text] that can be tapped: on the page in front, as those of the closed tabs are found too, and above the bar. */
+    /** The last [text] that can be tapped: on the page in front, as those of the closed tabs are found too, and not under the bar, where there is one. */
     private fun text(text: String): DpRect {
+        val under = compose.onRoot().getBoundsInRoot().bottom - UNDER_THE_BAR
+        val bar = placed(Tab.HOME.label).any { it.bottom > under }
+        return placed(text).last { !bar || it.bottom < under }
+    }
+
+    private fun placed(text: String): List<DpRect> {
         val texts = compose.onAllNodesWithText(text)
-        val bar = compose.onRoot().getBoundsInRoot().bottom - UNDER_THE_BAR
-        val shown = texts.fetchSemanticsNodes().withIndex().filter { it.value.layoutInfo.isPlaced }
-        return shown.map { texts[it.index].getBoundsInRoot() }.last { it.bottom < bar }
+        return texts.fetchSemanticsNodes().withIndex().filter { it.value.layoutInfo.isPlaced }.map { texts[it.index].getBoundsInRoot() }
     }
 
     private fun back(): DpRect = compose.onNodeWithContentDescription("Back").getBoundsInRoot()
