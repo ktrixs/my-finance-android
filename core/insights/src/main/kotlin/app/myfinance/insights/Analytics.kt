@@ -38,7 +38,7 @@ data class MonthFlow(val month: YearMonth, val incomeMinor: Long, val spentMinor
     val netMinor: Long get() = incomeMinor - spentMinor
 }
 
-/** What a category costs more in a month than in the one before by the same day, or less. */
+/** What a category came to in a month and in the one before by the same day, and so what it costs more, or less. */
 data class CategoryChange(val category: Category, val nowMinor: Long, val beforeMinor: Long) {
     val minor: Long get() = nowMinor - beforeMinor
 }
@@ -210,10 +210,14 @@ object Analytics {
         )
     }
 
+    /**
+     * Every category with what it came to in both, the largest difference first. What cost the same is there too, last:
+     * it is no reason, but without it the lines wouldn't add up to what either month came to.
+     */
     private fun changes(now: Map<Category, Pair<Long, Int>>, before: Map<Category, Pair<Long, Int>>): List<CategoryChange> =
         (now.keys + before.keys)
             .map { CategoryChange(it, now[it]?.first ?: 0, before[it]?.first ?: 0) }
-            .filter { it.minor != 0L }
+            .filter { it.nowMinor != 0L || it.beforeMinor != 0L }
             .sortedByDescending { abs(it.minor) }
 
     /** Spending per category (fees folded into "Fees & charges") with how many transactions made it. */

@@ -96,6 +96,9 @@ internal class PagesAddUp(
         same("$at, its fees", m.categories.firstOrNull { it.category == Categories.FEES }?.amountMinor ?: 0, m.fees.sumOf { it.amountMinor })
         page.difference?.let { d ->
             same("$at, what made the difference", d.minor, d.shown.sumOf { it.minor } + d.restMinor)
+            same("$at, the lines of the month", m.spentMinor, d.shown.sumOf { it.nowMinor } + d.restNowMinor)
+            same("$at, the lines of the month before", m.previousSpentSameDayMinor, d.shown.sumOf { it.beforeMinor } + d.restBeforeMinor)
+            same("$at, the line for all spending", m.spentMinor - m.previousSpentSameDayMinor, d.nowMinor - d.beforeMinor)
             same("$at, the difference", d.minor, m.spentMinor - m.previousSpentSameDayMinor)
         }
         for ((name, flow) in listOf("the list of months" to page.months.first { it.month == month }, "six months" to page.flows.last())) {
@@ -136,6 +139,13 @@ internal class PagesAddUp(
         val items = page.days.flatMap { it.items }
         val betting = page.betting
         same("$at, in Insights", page.totalMinor, total)
+        // The line that leads here from what made the difference has the same two amounts as this page.
+        m.changes.firstOrNull { it.category.key == key }?.let { line ->
+            // Where nothing was spent the page's figure is what came in, as with betting in a month that ended ahead.
+            same("$at, on its line of what made the difference", line.nowMinor, if (m.categories.any { it.category.key == key }) page.totalMinor else 0)
+            same("$at, the month before on its line of what made the difference", line.beforeMinor, page.previousByThenMinor)
+            if (month != thisMonth) same("$at, all of the month before on its line", line.beforeMinor, page.previousMinor)
+        }
         if (betting != null) {
             same("$at, put in", betting.month.putInMinor, items.sumOf { (-counted(it, currency)).coerceAtLeast(0) })
             same("$at, came back", betting.month.cameBackMinor, items.sumOf { counted(it, currency).coerceAtLeast(0) })

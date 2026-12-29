@@ -45,6 +45,11 @@ data class CategoryUiState(
     val totalMinor: Long = 0,
     /** All of the month before. */
     val previousMinor: Long = 0,
+    /**
+     * The month before by the same day, which is what Insights holds a month that isn't over against. All of it once the
+     * month is over.
+     */
+    val previousByThenMinor: Long = 0,
     /** How many payments made it. One that came back whole is none. */
     val count: Int = 0,
     /** What came back of the month's payments, already taken off [totalMinor]. */
@@ -99,6 +104,7 @@ object CategoryStateBuilder {
         val asks = ledger.asks(listed, today)
         val cameIn = if (spending && category != Categories.BETTING) rows.sumOf { Analytics.earned(it.countedIn(currency)) } else 0
         val onlyCameIn = cameIn > 0 && summary.categories.none { it.category.key == key }
+        val previous = Analytics.total(all, category, month.minusMonths(1), currency)
         return CategoryUiState(
             loading = false,
             today = today,
@@ -107,7 +113,9 @@ object CategoryStateBuilder {
             currentMonth = current,
             currency = currency,
             totalMinor = total?.amountMinor ?: 0L,
-            previousMinor = Analytics.total(all, category, month.minusMonths(1), currency),
+            previousMinor = previous,
+            // Insights has no line for what comes in: there the month before is all of it.
+            previousByThenMinor = if (spending) summary.changes.firstOrNull { it.category.key == key }?.beforeMinor ?: 0L else previous,
             // Of the fees, and of what came in, each line is one.
             count = if (spending && !isFees && !onlyCameIn) paid.count { it.countsMinor > 0 } else rows.count { Analytics.counts(it.countedIn(currency)) || it.feeMinor > 0 },
             backMinor = paid.sumOf { it.backMinor },

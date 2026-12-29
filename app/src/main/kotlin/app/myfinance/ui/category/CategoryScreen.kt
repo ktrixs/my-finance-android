@@ -30,8 +30,8 @@ import app.myfinance.example.FirstDay
 import app.myfinance.insights.BudgetState
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Category
-import app.myfinance.insights.Change
 import app.myfinance.insights.Hue
+import app.myfinance.insights.Rhythm
 import app.myfinance.ui.budgets.BudgetEditorSheet
 import app.myfinance.ui.budgets.BudgetStateLabel
 import app.myfinance.ui.components.AppTopBar
@@ -62,6 +62,7 @@ import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 import javax.inject.Inject
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -284,7 +285,11 @@ private fun BudgetPart(category: Category, state: CategoryUiState, onEdit: (() -
     }
 }
 
-/** "2 payments · 96% less than October". A month that isn't over, or without any, is only told what the one before came to. */
+/**
+ * "2 payments · 160,000 RWF less than October's 200,000 RWF": the amounts that Insights has on its line for this category,
+ * so that the two pages say the same. A month that isn't over is told what the one before had come to by the same day,
+ * which is what Insights holds it against, and what it came to in the end. A month without any is only told the one before.
+ */
 @Composable
 private fun comparisonText(state: CategoryUiState): String {
     val one = if (state.category == Categories.FEES) "charge" else "payment"
@@ -294,11 +299,18 @@ private fun comparisonText(state: CategoryUiState): String {
         else -> "${state.count} ${one}s"
     }
     if (state.previousMinor <= 0 || state.onlyCameIn) return count
-    val name = state.month.minusMonths(1).month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+    val before = state.month.minusMonths(1)
+    val name = before.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
     val previous = moneyText(state.previousMinor, state.currency)
-    return "$count · " + when {
+    val byThen = if (state.previousByThenMinor > 0) moneyText(state.previousByThenMinor, state.currency) else "nothing"
+    val apart = moneyText(abs(state.totalMinor - state.previousMinor), state.currency)
+    // The dot stays with what stands before it when the line is full.
+    return "$count\u00A0· " + when {
+        state.month == state.currentMonth && state.previousByThenMinor != state.previousMinor && state.today.dayOfMonth < before.lengthOfMonth() ->
+            "$name: $byThen by the ${Rhythm.ordinal(state.today.dayOfMonth)}, $previous in all"
         state.month == state.currentMonth -> "$previous in all of $name"
         state.totalMinor <= 0 -> "$previous in $name"
-        else -> Change(state.totalMinor, state.previousMinor).than(name).replaceFirstChar { it.lowercase() }
+        state.totalMinor == state.previousMinor -> "as much as in $name"
+        else -> "$apart ${if (state.totalMinor < state.previousMinor) "less" else "more"} than $name's $previous"
     }
 }
