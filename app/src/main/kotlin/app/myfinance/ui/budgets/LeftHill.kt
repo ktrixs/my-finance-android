@@ -58,8 +58,8 @@ internal class LeftHill(density: Density, private val size: Size, top: Float, pr
         if (left.known) {
             clipRect(right = if (left.come == 1f) size.width else plot.right * left.end * left.come) { drawPath(line, colors.ink, style = stroke) }
             drawDay(at(), colors.ink)
+            drawMonthDays(labels, days, plot.right)
         }
-        drawMonthDays(labels, days, plot.right)
     }
 
     companion object {

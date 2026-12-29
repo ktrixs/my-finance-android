@@ -439,8 +439,9 @@ internal class Trend(
 ) {
     val size: Int get() = across.size
 
-    /** How far from the left the value at [place] is, which may be between two. */
+    /** How far from the left the value at [place] is, which may be between two. While there are none, that is the left itself. */
     fun at(place: Float): Float {
+        if (across.isEmpty()) return 0f
         val left = place.toInt().coerceIn(0, across.lastIndex)
         return lerp(across[left], across[minOf(left + 1, across.lastIndex)], place - left)
     }

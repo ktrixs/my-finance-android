@@ -23,6 +23,7 @@ import app.myfinance.pay.PaymentsRepository
 import app.myfinance.widget.WidgetUpdater
 import java.security.MessageDigest
 import java.time.Instant
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.util.Locale
@@ -98,10 +99,11 @@ class MessageIngestor @Inject constructor(
     // Lazy: the widget reads the ledger, which uses this class.
     private val widgets: dagger.Lazy<WidgetUpdater>,
 ) {
-    private companion object {
+    companion object {
+        /** How many messages of a longer import are saved together. */
         const val BATCH = 50
-        const val IMBANK = "IMBANK"
-        val BANK_TEMPLATES = setOf(Template.MOMO_BANK_TRANSFER, Template.MOMO_BANK_DEPOSIT)
+        private const val IMBANK = "IMBANK"
+        private val BANK_TEMPLATES = setOf(Template.MOMO_BANK_TRANSFER, Template.MOMO_BANK_DEPOSIT)
     }
 
     /**
@@ -113,6 +115,15 @@ class MessageIngestor @Inject constructor(
         nowMs: Long = System.currentTimeMillis(),
         checkBudgets: Boolean = true,
         again: Boolean = false,
+    ): IngestOutcome = take(message, nowMs, checkBudgets, again) { keepForReview(message, it, nowMs) }
+
+    /** Saves what [message] says. When the app can't read it, [onUnread] hears why. */
+    private suspend fun take(
+        message: RawMessage,
+        nowMs: Long,
+        checkBudgets: Boolean,
+        again: Boolean,
+        onUnread: suspend (String) -> Unit,
     ): IngestOutcome {
         val current = settings.current()
         val context = ParserContext(ownerName = current.ownerName.ifBlank { current.learnedNames.firstOrNull() })
@@ -148,7 +159,7 @@ class MessageIngestor @Inject constructor(
                 IngestOutcome.Skipped(result.reason)
             }
             is ParseResult.Unrecognized -> {
-                keepForReview(message, result.hint, nowMs)
+                onUnread(result.hint)
                 IngestOutcome.NeedsReview
             }
         }
@@ -156,19 +167,22 @@ class MessageIngestor @Inject constructor(
 
     /** Keeps a message the app can't count for the review screen, with the [reason]. Once you dismissed it, it doesn't come back. */
     suspend fun keepForReview(message: RawMessage, reason: String, nowMs: Long = System.currentTimeMillis()) {
-        val fingerprint = fingerprint(message)
-        if (!settings.keepForReview(fingerprint, Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate())) return
-        reviewItems.insert(
-            ReviewItemEntity(
-                rawText = reviewText(message),
-                channel = message.channel,
-                sender = message.sender,
-                receivedAt = message.receivedAt?.toInstant()?.toEpochMilli() ?: nowMs,
-                reason = reason,
-                fingerprint = fingerprint,
-            ),
-        )
+        val item = reviewItem(message, reason, nowMs)
+        if (item.fingerprint in settings.keptForReview(day(nowMs))) return
+        reviewItems.insert(item)
+        settings.recordKeptForReview(listOf(item.fingerprint), day(nowMs))
     }
+
+    private fun reviewItem(message: RawMessage, reason: String, nowMs: Long) = ReviewItemEntity(
+        rawText = reviewText(message),
+        channel = message.channel,
+        sender = message.sender,
+        receivedAt = message.receivedAt?.toInstant()?.toEpochMilli() ?: nowMs,
+        reason = reason,
+        fingerprint = fingerprint(message),
+    )
+
+    private fun day(nowMs: Long): LocalDate = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault()).toLocalDate()
 
     private suspend fun save(entity: TransactionEntity): IngestOutcome {
         val id = transactions.insert(entity)
@@ -188,9 +202,33 @@ class MessageIngestor @Inject constructor(
         return summary
     }
 
-    /** Saves a part of a longer import in one write. Whoever imports calls [finish] at the end. */
-    suspend fun ingestSome(messages: List<RawMessage>, again: Boolean = false): IngestSummary = db.withTransaction {
-        messages.fold(IngestSummary()) { summary, message -> summary + ingest(message, checkBudgets = false, again = again) }
+    /**
+     * Saves a part of a longer import in one write. Whoever imports calls [finish] at the end. [again] as for [ingest].
+     *
+     * What the app can't read is kept for review. If the app may have [seen] these messages before, you may have dismissed one
+     * long ago, which the app doesn't remember. Then one is only kept next to a payment that is new: nobody read that part.
+     */
+    suspend fun ingestSome(messages: List<RawMessage>, again: Boolean = false, seen: Boolean = false): IngestSummary {
+        val nowMs = System.currentTimeMillis()
+        val outcomes = mutableListOf<IngestOutcome>()
+        val unread = mutableMapOf<Int, ReviewItemEntity>()
+        db.withTransaction {
+            messages.forEachIndexed { i, message ->
+                outcomes += take(message, nowMs, checkBudgets = false, again) { unread[i] = reviewItem(message, it, nowMs) }
+            }
+            // With the payments, so that an app closed right here doesn't leave them out.
+            val kept = settings.keptForReview(day(nowMs))
+            unread.entries.removeAll { (i, item) -> item.fingerprint in kept || seen && !outcomes.newBeside(i) }
+            unread.values.forEach { reviewItems.insert(it) }
+        }
+        if (unread.isNotEmpty()) settings.recordKeptForReview(unread.values.map { it.fingerprint }, day(nowMs))
+        return outcomes.fold(IngestSummary(), IngestSummary::plus)
+    }
+
+    /** Whether the payment right before the message at [i], or the one right after it, is new to the app. */
+    private fun List<IngestOutcome>.newBeside(i: Int): Boolean {
+        fun isPayment(outcome: IngestOutcome) = outcome !is IngestOutcome.Skipped && outcome != IngestOutcome.NeedsReview
+        return subList(0, i).lastOrNull(::isPayment) is IngestOutcome.Saved || subList(i + 1, size).firstOrNull(::isPayment) is IngestOutcome.Saved
     }
 
     /** Checks the budgets and the widget after an import that changed something. */

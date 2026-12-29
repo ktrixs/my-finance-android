@@ -185,7 +185,8 @@ fun InsightsContent(state: InsightsUiState, actions: InsightsActions = InsightsA
             }
         }
     }
-    if (picking) {
+    // Left open and come back to, it waits for the months it lists.
+    if (picking && state.months.isNotEmpty()) {
         MonthsSheet(
             state.months, state.month, state.currentMonth, state.currency,
             onPick = {

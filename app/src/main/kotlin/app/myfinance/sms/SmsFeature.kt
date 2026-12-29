@@ -16,7 +16,10 @@ interface SmsFeature {
     /** Whether you have let the app read SMS. */
     val allowed: Boolean
 
-    /** Reads every SMS from MoMo and MoKash already in the inbox, oldest first, and saves the new ones. */
+    /**
+     * Reads every SMS from MoMo and MoKash already in the inbox, oldest first, and saves the new ones. That goes on when
+     * whoever asked for it has gone. If the app is closed before the end, [catchUp] does the rest.
+     */
     suspend fun importInbox(): IngestSummary
 
     /**
@@ -25,7 +28,10 @@ interface SmsFeature {
      */
     suspend fun readLatest(): Boolean
 
-    /** After an update that reads SMS earlier versions left out: reads those in the inbox, once, if it is allowed to. */
+    /**
+     * Reads what no reading of the whole inbox got to: the rest of one that was cut short, or all of it once more after an
+     * update that reads SMS earlier versions left out. Does nothing when there is no such thing, or it isn't allowed to.
+     */
     suspend fun catchUp()
 
     /** Which of the SIM [cards] MoMo's messages come in on, by Android's numbers for them; null when that can't be seen. */

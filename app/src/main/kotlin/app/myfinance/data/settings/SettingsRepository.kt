@@ -61,8 +61,10 @@ data class AppSettings(
     val imapRead: ReadEmails = ReadEmails.NONE,
     /** Which way of reading alerts everything in Gmail was last read with; see [ALERT_READING]. */
     val alertReading: Int = 0,
-    /** Whose SMS the inbox was last read for; see [SMS_READING]. */
+    /** Whose SMS the inbox was last read for, to the end; see [SMS_READING]. 0 while the first reading, or one you asked for, isn't. */
     val smsReading: Int = 0,
+    /** When the newest SMS came that a reading of the whole inbox got to, while it isn't at the end: the next one goes on from there. */
+    val smsReachedMs: Long? = null,
     /** Notify when a budget reaches 80% and 100%. */
     val budgetAlerts: Boolean = true,
     /** A morning reminder the day before a regular payment is due. */
@@ -102,6 +104,8 @@ data class AppSettings(
     /** The end of your read-only Binance API key ("…7Q2x") while one is saved; null when Binance isn't connected. */
     val binanceKeyHint: String? = null,
     val binanceLastSyncMs: Long? = null,
+    /** Payments from long ago came in, so the next sync looks for the orders they belong to as far back as Binance keeps them. */
+    val binanceAllOrders: Boolean = false,
     val binanceLastError: String? = null,
     /**
      * Everything on Binance as the syncs read it, in USDT's smallest unit: the last sync of each of the last
@@ -165,8 +169,11 @@ data class AppSettings(
          */
         const val ALERT_READING = 2
 
-        /** Goes up when a version reads SMS that earlier ones left out, so that the inbox is read for them once. 1: MoKash's (v0.5.4). */
-        const val SMS_READING = 1
+        /**
+         * Goes up when a version reads SMS that earlier ones left out, so that the whole inbox is read once more. 1: MoKash's
+         * (v0.5.4). 2: MoMo's that a first reading didn't get to because the app was closed meanwhile (v0.17.2).
+         */
+        const val SMS_READING = 2
     }
 }
 
@@ -192,6 +199,9 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val IMAP_READ = stringPreferencesKey("imap_read")
         val ALERT_READING = intPreferencesKey("alert_reading")
         val SMS_READING = intPreferencesKey("sms_reading")
+
+        /** Of this reading only: the next one begins at the beginning. */
+        val SMS_REACHED = longPreferencesKey("sms_reached_ms_${AppSettings.SMS_READING}")
 
         val CARD_EMAILS = booleanPreferencesKey("card_emails")
         val CARD_EMAILS_LAST = longPreferencesKey("card_emails_last_ms")
@@ -229,6 +239,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val USDT_RATE_P2P = booleanPreferencesKey("usdt_rate_p2p")
         val BINANCE_KEY_HINT = stringPreferencesKey("binance_key_hint")
         val BINANCE_LAST_SYNC = longPreferencesKey("binance_last_sync_ms")
+        val BINANCE_ALL_ORDERS = booleanPreferencesKey("binance_all_orders")
         val BINANCE_LAST_ERROR = stringPreferencesKey("binance_last_error")
         val BINANCE_BALANCES = stringPreferencesKey("binance_balances")
         val BINANCE_WALLETS = stringPreferencesKey("binance_wallets")
@@ -248,7 +259,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val CODE_WAYS_SIM = intPreferencesKey("code_ways_sim")
         val BINANCE_ALL = listOf(
             BINANCE_KEY_HINT, BINANCE_LAST_SYNC, BINANCE_LAST_ERROR, BINANCE_BALANCES, BINANCE_WALLETS,
-            BINANCE_LAST_ORDERS, BINANCE_LAST_MATCHED, BINANCE_MOVES, BINANCE_MOVES_ERROR,
+            BINANCE_LAST_ORDERS, BINANCE_LAST_MATCHED, BINANCE_MOVES, BINANCE_MOVES_ERROR, BINANCE_ALL_ORDERS,
         )
     }
 
@@ -357,7 +368,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         }
     }
 
-    /** A Binance sync that worked, with what it read. */
+    /** A Binance sync that worked, with what it read; [allOrders] if it went as far back as Binance keeps them. */
     suspend fun recordBinanceSync(
         atMs: Long,
         balanceMinor: Long,
@@ -365,8 +376,10 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         orders: Int,
         matched: Int,
         zone: ZoneId = ZoneId.systemDefault(),
+        allOrders: Boolean = false,
     ) = edit { prefs ->
         prefs[Keys.BINANCE_LAST_SYNC] = atMs
+        if (allOrders) prefs.remove(Keys.BINANCE_ALL_ORDERS)
         prefs.remove(Keys.BINANCE_LAST_ERROR)
         val balances = SyncedBalance.add(SyncedBalance.parse(prefs[Keys.BINANCE_BALANCES]), SyncedBalance(atMs, balanceMinor), zone)
         prefs[Keys.BINANCE_BALANCES] = SyncedBalance.format(balances)
@@ -462,21 +475,38 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     suspend fun recordCardEmailsError(error: String) = edit { it[Keys.CARD_EMAILS_ERROR] = error }
 
     /**
-     * Notes that a message is kept for review; false when it was already, in the last days. Checks read those days
-     * again, and one you dismissed shouldn't come back with each of them.
+     * The messages that were kept for review in the last days. Checks read those days again, and one you dismissed shouldn't
+     * come back with each of them.
      */
-    suspend fun keepForReview(fingerprint: String, today: LocalDate): Boolean {
-        var first = false
-        edit { prefs ->
-            val kept = prefs[Keys.KEPT_FOR_REVIEW].orEmpty().filter { it.substringBefore('|').toLong() > today.toEpochDay() - REVIEW_DAYS }
-            first = kept.none { it.substringAfter('|') == fingerprint }
-            if (first) prefs[Keys.KEPT_FOR_REVIEW] = (kept + "${today.toEpochDay()}|$fingerprint").toSet()
-        }
-        return first
+    suspend fun keptForReview(today: LocalDate): Set<String> =
+        store.data.first()[Keys.KEPT_FOR_REVIEW].orEmpty().filter { it.isRecent(today) }.map { it.substringAfter('|') }.toSet()
+
+    /** Notes that messages were kept for review, once they are. */
+    suspend fun recordKeptForReview(fingerprints: List<String>, today: LocalDate) = edit { prefs ->
+        val kept = prefs[Keys.KEPT_FOR_REVIEW].orEmpty().filter { it.isRecent(today) }
+        val known = kept.map { it.substringAfter('|') }
+        prefs[Keys.KEPT_FOR_REVIEW] = (kept + (fingerprints - known.toSet()).map { "${today.toEpochDay()}|$it" }).toSet()
     }
 
-    /** The SMS inbox was read for everyone this version reads. */
-    suspend fun recordSmsRead() = edit { it[Keys.SMS_READING] = AppSettings.SMS_READING }
+    private fun String.isRecent(today: LocalDate) = substringBefore('|').toLong() > today.toEpochDay() - REVIEW_DAYS
+
+    /** You asked for the whole SMS inbox to be read, whether it was before or not. */
+    suspend fun recordSmsUnread() = edit {
+        it.remove(Keys.SMS_READING)
+        it.remove(Keys.SMS_REACHED)
+    }
+
+    /** The SMS inbox was read for everyone this version reads, to the end. */
+    suspend fun recordSmsRead() = edit {
+        it[Keys.SMS_READING] = AppSettings.SMS_READING
+        it.remove(Keys.SMS_REACHED)
+    }
+
+    /** A reading of the whole inbox got to the SMS of [atMs], and has [saved] any since it last said so. */
+    suspend fun recordSmsReached(atMs: Long, saved: Boolean) = edit {
+        it[Keys.SMS_REACHED] = atMs
+        if (saved) it[Keys.BINANCE_ALL_ORDERS] = true
+    }
 
     suspend fun setBudgetAlerts(enabled: Boolean) = edit { it[Keys.BUDGET_ALERTS] = enabled }
 
@@ -557,6 +587,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         imapRead = ReadEmails.of(this[Keys.IMAP_READ]),
         alertReading = this[Keys.ALERT_READING] ?: 0,
         smsReading = this[Keys.SMS_READING] ?: 0,
+        smsReachedMs = this[Keys.SMS_REACHED],
         budgetAlerts = this[Keys.BUDGET_ALERTS] ?: true,
         billReminders = this[Keys.BILL_REMINDERS] ?: true,
         monthReview = this[Keys.MONTH_REVIEW] ?: true,
@@ -579,6 +610,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         usdtRateFromP2p = this[Keys.USDT_RATE_P2P] ?: false,
         binanceKeyHint = this[Keys.BINANCE_KEY_HINT],
         binanceLastSyncMs = this[Keys.BINANCE_LAST_SYNC],
+        binanceAllOrders = this[Keys.BINANCE_ALL_ORDERS] ?: false,
         binanceLastError = this[Keys.BINANCE_LAST_ERROR],
         binanceBalances = SyncedBalance.parse(this[Keys.BINANCE_BALANCES]),
         binanceWallets = walletsOf(this[Keys.BINANCE_WALLETS]),
