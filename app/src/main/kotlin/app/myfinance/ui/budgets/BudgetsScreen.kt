@@ -35,12 +35,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -497,54 +496,34 @@ private fun NoBudgetPart(averageMinor: Long?, above: Dp, onSet: () -> Unit) {
     }
 }
 
-/**
- * A category's budget as a field that fills up with its colour. Its words are in the ink of that colour as far as it goes,
- * and in the page's ink from there on. What is over the limit is said in red as well.
- */
+/** A category's budget as a field that fills up with a breath of its colour. What is over the limit is red. */
 @Composable
 private fun CategoryBudget(status: BudgetStatus, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val category = status.category ?: return
     val colors = AppTheme.colors
-    val fill = colors.hue(category.hue)
+    val hue = colors.hue(category.hue)
     val part by grownTo(status.used.coerceIn(0.0, 1.0).toFloat())
     val press = remember { MutableInteractionSource() }
-    Box(
+    Row(
         modifier
             .fillMaxWidth()
             .indication(press, Sinks)
             .clip(BudgetShape)
             .background(colors.box)
-            .clickable(press, indication = null, onClickLabel = "Change the ${category.name} budget", onClick = onClick),
-    ) {
-        BudgetWords(status, category, colors.ink)
-        BudgetWords(
-            status,
-            category,
-            fill.ink,
-            Modifier.matchParentSize().clearAndSetSemantics {}.drawWithContent {
-                clipRect(right = size.width * part) {
-                    drawRect(fill.field)
-                    this@drawWithContent.drawContent()
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun BudgetWords(status: BudgetStatus, category: Category, ink: Color, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().heightIn(min = 68.dp).padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+            .drawBehind { drawRect(hue.printed, size = Size(size.width * part, size.height)) }
+            .clickable(press, indication = null, onClickLabel = "Change the ${category.name} budget", onClick = onClick)
+            .heightIn(min = 68.dp)
+            .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(categoryIcon(category), contentDescription = null, tint = ink, modifier = Modifier.size(24.dp))
+        Icon(categoryIcon(category), contentDescription = null, tint = hue.icon, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(14.dp))
-        WordsAndEnd(end = { LeftOfBudget(status, ink) }) {
-            RowName(category.name, color = ink)
+        WordsAndEnd(end = { LeftOfBudget(status) }) {
+            RowName(category.name)
             Text(
                 "${moneyNumber(status.spentMinor)} of ${moneyNumber(status.limitMinor)}",
                 style = MaterialTheme.typography.bodySmall,
-                color = ink.copy(alpha = 0.8f),
+                color = colors.ink.copy(alpha = 0.8f),
             )
         }
     }
@@ -552,26 +531,24 @@ private fun BudgetWords(status: BudgetStatus, category: Category, ink: Color, mo
 
 /** What there still is of a category's budget, or in red how far it is over. */
 @Composable
-private fun LeftOfBudget(status: BudgetStatus, ink: Color) {
+private fun LeftOfBudget(status: BudgetStatus) {
     val colors = AppTheme.colors
     if (status.leftMinor < 0) {
-        // It stands on the whole colour of its category, which is bright: red words at night, as red isn't dark enough there.
-        val (paper, words) = if (colors.dark) colors.page to colors.bad else colors.bad to colors.page
         Text(
             "${moneyNumber(-status.leftMinor)} over",
             style = MaterialTheme.typography.labelLarge,
-            color = words,
+            color = colors.page,
             maxLines = 1,
-            modifier = Modifier.background(paper, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.background(colors.bad, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
         )
         return
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (status.state == BudgetState.WATCH) {
-            Icon(AppIcons.Warning, contentDescription = "Nearly used up", tint = ink, modifier = Modifier.size(18.dp))
+            Icon(AppIcons.Warning, contentDescription = "Nearly used up", tint = colors.ink, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text("${moneyNumber(status.leftMinor)} left", style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, modifier = Modifier.padding(end = 4.dp))
+        Text("${moneyNumber(status.leftMinor)} left", style = MaterialTheme.typography.labelLarge, color = colors.ink, maxLines = 1, modifier = Modifier.padding(end = 4.dp))
     }
 }
 

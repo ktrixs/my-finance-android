@@ -191,7 +191,7 @@ private fun LikelyTile(category: Category, style: TextStyle, modifier: Modifier 
             .padding(horizontal = LIKELY_EDGE, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(categoryIcon(category), contentDescription = null, tint = hue.ink, modifier = Modifier.size(28.dp))
+        Icon(categoryIcon(category), contentDescription = null, tint = hue.icon, modifier = Modifier.size(28.dp))
         Spacer(Modifier.height(8.dp))
         Text(category.name, style = style, color = hue.ink, textAlign = TextAlign.Center, maxLines = 2)
     }

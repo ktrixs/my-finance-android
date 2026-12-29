@@ -179,7 +179,7 @@ private fun Field(part: MapPart, place: Rect, currency: String, onClick: () -> U
     ) {
         val room = with(LocalDensity.current) { Room(place.width.toDp() / fontScale, place.height.toDp() / fontScale) }
         // What stands for the category: its icon, or how many the others are.
-        val mark = @Composable { Mark(category, part.others, paint.ink) }
+        val mark = @Composable { Mark(category, part.others, paint.icon) }
         val share = @Composable { Text(percent, style = Figures.row, color = paint.ink, maxLines = 1, softWrap = false) }
         when {
             room.wide >= 124.dp && room.high >= 82.dp -> Column(Modifier.fillMaxSize().padding(FIELD_EDGE)) {

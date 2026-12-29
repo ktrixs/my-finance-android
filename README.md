@@ -159,13 +159,16 @@ for it.
 
 ## How it looks and moves
 
-The app is a land of straight lines, and money in it is drawn as printed notes. The land has a blue sky with wide rays, a
-yellow sun with 24 points, pink hills far away, yellow ones closer by, and the closest hill is the page itself. Where the
-app's logo stands, in the sun that the app opens with, the hills are yellow and green: with the sky over them they are in the
-colours of the flag of Rwanda, like the logo ([The logo](#the-logo)). Light is the day and dark is the night over the same
-land. Each was chosen for itself (`ui/theme/Theme.kt`): neither is the other one turned around. At night the notes, hills and
-tiles are a little deeper than by day, so that they don't dazzle, but as lively and still with dark ink on them. Yellow and
-orange turned down to the darkness of the page would be brown.
+The app is a land of straight lines, and money in it is drawn as printed notes. The land has a pale sky with wide rays, a
+yellow sun with 24 points, hills in the blue of the distance, and the closest hill is the page itself. Where the app's logo
+stands, in the sun that the app opens with, the hills are yellow and green: with the sky over them they are in the colours of
+the flag of Rwanda, like the logo ([The logo](#the-logo)). Light is the day and dark is the night over the same land. Each
+was chosen for itself (`ui/theme/Theme.kt`): neither is the other one turned around.
+
+Nearly all of a page is quiet, and bright colour is kept for what is small and says something: it takes about a tenth of the
+first screen of a tab, by day and at night. The sky, the notes and the tiles have a breath of their colour, enough to be told
+apart by. The full colour is for the sun, for this month's hill, and for a bar, a dot or an icon (`HueColors.mark`, `icon`).
+Ask of anything bright on a new page what it says there; if it only decorates, it is too bright.
 
 A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/land`, `ui/motion`):
 
@@ -176,7 +179,7 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
 - **A tab begins with its land, and the hills are your figures** (`LandPart`, `Scenery`). On Home the page itself rises and
   falls with the balance of the last 30 days, with the first of them and today named under it; where the days hardly differ
   it stays low, since a few percent are no cliff. Activity has a peak for each of the last 14 days, in Insights this month's
-  spending is the yellow hill in front of last month's pink one, and in Budgets what is left goes downhill to the end of the
+  spending is the yellow hill in front of last month's blue one, and in Budgets what is left goes downhill to the end of the
   month. The sun always stands over today. A finger along the hills takes it to another day, and the figure above goes with
   it (`SunLine`). Pages that open over the tabs have no land: they are about one thing, which is on a note at the top.
 - **The tabs stand on the ground** (`TabBar`), which is white by day and dark at night. It rises to a hill under the open tab,
@@ -185,7 +188,7 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
 - **Every colour has one job.** Words are ink, and so is what can be pressed and what is chosen. Green is money that came
   in, red is trouble. An account has the colour of its note, a category that of its tile, and nothing you spend on is green.
   Everything reads at 4.5:1 or more on what it is printed on (`ContrastTest`), and no colour says something alone: there is a
-  sign, an icon or a word with it. What stands over the end of a filled bar is written in two inks, one on each side of it.
+  sign, an icon or a word with it.
 - **A note stands for money** (`PrintedNote`): the accounts on Home, a payment that went through, an electricity token, and
   what the page of a payment, a category or your loans begins with, in the colour of its category (`PageLead`). Its print is
   after [imigongo](https://en.wikipedia.org/wiki/Imigongo), Rwanda's art of zigzags, diamonds and spirals in raised bands, a
