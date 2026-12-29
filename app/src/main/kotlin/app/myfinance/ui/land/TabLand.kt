@@ -72,12 +72,12 @@ internal interface Scenery {
  */
 internal class OpenLand(density: Density, private val size: Size, top: Float, private val colors: AppColors, low: Boolean = false) :
     Scenery, Density by density {
-    private val land = LandHills(this, size, colors.land, colors.page, colors.print)
+    private val land = LandHills(this, size, colors.land.hills, colors.page, colors.print)
     private val stand = if (low) {
         Stand(
             sun = Offset(size.width - SUN_ASIDE.toPx(), 34.dp.toPx()),
             radius = 30.dp.toPx(),
-            note = 0f,
+            face = 0f,
             hills = size.height - 34.dp.toPx(),
             apart = 24.dp.toPx(),
             steep = 0.5f,
@@ -86,7 +86,7 @@ internal class OpenLand(density: Density, private val size: Size, top: Float, pr
         Stand(
             sun = Offset(size.width - SUN_ASIDE.toPx(), top + 4.dp.toPx()),
             radius = 34.dp.toPx(),
-            note = 0f,
+            face = 0f,
             hills = size.height - 52.dp.toPx(),
             apart = 32.dp.toPx(),
             steep = 0.72f,

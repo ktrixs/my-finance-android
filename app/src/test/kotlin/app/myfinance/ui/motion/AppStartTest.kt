@@ -124,7 +124,7 @@ class AppStartTest {
     }
 
     @Test
-    fun `Android 12 and later start the app with its logo and the app draws the same`() {
+    fun `Android 12 and later start the app with its logo in the sun and the app draws the same`() {
         assertEquals(R.drawable.start_logo, attribute(android.R.attr.windowSplashScreenAnimatedIcon))
         assertEquals(R.color.start_sky, attribute(android.R.attr.windowSplashScreenBackground))
         // Android takes 288dp for it.
@@ -140,12 +140,12 @@ class AppStartTest {
 
     @Test
     fun `everything waits until Android's own screen is away and then the land comes with the app's name`() {
-        val logoOnly = androidDraws(R.drawable.start_logo, 288)
+        val sunOnly = androidDraws(R.drawable.start_logo, 288)
         show()
         passes(480)
         assertEquals(0f, start.came)
-        val before = logoOnly.apartFrom(picture())
-        assertTrue("nothing but the logo, where Android had it: $before dots are different", before < 90)
+        val before = sunOnly.apartFrom(picture())
+        assertTrue("nothing but the sun, where Android had it: $before dots are different", before < 90)
 
         start.seen()
         passes(700)

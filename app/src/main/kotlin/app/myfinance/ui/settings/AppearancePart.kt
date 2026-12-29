@@ -193,7 +193,7 @@ private fun SmallHome(modifier: Modifier) {
             onDrawBehind {
                 drawRect(land.sky)
                 drawRays(sun, ray, land.ray, turned = LEVEL)
-                drawPath(far, land.far)
+                drawPath(far, land.hills.far)
                 drawSun(sun, 0.085f * w, point, land)
                 drawPath(hills, colors.page)
 

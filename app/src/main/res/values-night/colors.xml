@@ -1,6 +1,5 @@
 <resources>
     <color name="start_sky">#0D1F3E</color>
-    <color name="logo_shade">#74A5E0</color>
 
     <color name="widget_ray">#132A50</color>
     <color name="widget_ray_gone">#00132A50</color>

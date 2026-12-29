@@ -293,7 +293,7 @@ private fun KeyToTheHills(summary: MonthSummary) {
     if (summary.previousDailySpent.none { it > 0 }) return
     val colors = AppTheme.colors
     LegendRow(
-        listOf(Key(colors.land.nearPrint, monthName(summary.month)), Key(colors.land.farPrint, monthName(summary.month.minusMonths(1)))),
+        listOf(Key(colors.land.hills.nearPrint, monthName(summary.month)), Key(colors.land.hills.farPrint, monthName(summary.month.minusMonths(1)))),
         Modifier.arrives().padding(horizontal = PageEdge).padding(top = 4.dp),
         line = false,
     )

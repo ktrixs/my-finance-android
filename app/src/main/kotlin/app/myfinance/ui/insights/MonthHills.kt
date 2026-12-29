@@ -85,8 +85,8 @@ internal class MonthHills(density: Density, private val size: Size, top: Float, 
     private val stroke = lineStroke()
     private val past = size.width + stroke.width
     private val edge = if (months.now.known) months.now.trend.line.ridge(plot, end = if (months.isOver) past else plot.right * months.now.end) else level()
-    private val now = Hill(edge, colors.land.near, colors.land.nearPrint)
-    private val before = Hill(if (months.before.size > 1) months.last.ridge(plot, end = past) else level(), colors.land.far, colors.land.farPrint)
+    private val now = Hill(edge, colors.land.hills.near, colors.land.hills.nearPrint)
+    private val before = Hill(if (months.before.size > 1) months.last.ridge(plot, end = past) else level(), colors.land.hills.far, colors.land.hills.farPrint)
     private val line = edge.line()
     private val hem = zigzags(size.width, wave = 52.dp.toPx(), rise = 13.dp.toPx(), shift = 0f, top = size.height - room - 16.dp.toPx())
     private val page = hem.ground(size.height)

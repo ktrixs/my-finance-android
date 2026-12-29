@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import app.myfinance.ui.components.FLAG
 import app.myfinance.ui.theme.AppColors
 import kotlin.math.PI
 import kotlin.math.abs
@@ -141,7 +142,7 @@ internal fun Density.faces(colors: AppColors): Map<Hung, Face> {
             Hung.BAUBLE -> {
                 val ball = Path().apply { addOval(Rect(Offset(0f, 1.06f * r), r)) }
                 val bands = zigzags(r, -1.6f..1.6f, wave = 0.8f, rise = 0.34f, high = 0.17f, 0.6f, 1.06f, 1.52f)
-                Face(listOf(lineOf(-0.19f, -0.12f, 0.19f, -0.12f, 0.19f, 0.12f, -0.19f, 0.12f, scale = r) to print, ball to PINK, inside(ball, bands) to print))
+                Face(listOf(lineOf(-0.19f, -0.12f, 0.19f, -0.12f, 0.19f, 0.12f, -0.19f, 0.12f, scale = r) to print, ball to land.flag.near, inside(ball, bands) to Color.White))
             }
             Hung.COIN -> {
                 val whole = Path().apply { addOval(Rect(Offset(0f, r), r)) }
@@ -152,10 +153,9 @@ internal fun Density.faces(colors: AppColors): Map<Hung, Face> {
                         PathOperation.Difference,
                     )
                 }
-                // It is the logo's sun, with the note on it.
-                fun side(end: Float, peak: Float) = lineOf(end, 0.98f, peak, 0.57f, peak, 1.03f, lerp(peak, end, 0.76f), 1.34f, end, 1.34f, scale = r)
-                val note = Path().apply { listOf(side(-0.54f, -0.27f), side(0f, -0.27f), side(0f, 0.27f), side(0.54f, 0.27f)).forEach { addPath(it) } }
-                Face(listOf(whole to land.sun, rim to COIN_RIM, note to Color.White, side(0f, -0.27f) to print, side(0.54f, 0.27f) to print))
+                // The logo is stamped on it.
+                val mark = zigzags(r, -0.44f..0.44f, wave = 0.44f, rise = 0.28f, high = 0.17f, 0.7f, 1f, 1.3f)
+                Face(listOf(whole to land.sun, rim to COIN_RIM, mark to print))
             }
             Hung.BASKET -> {
                 val lid = Path().apply {
@@ -204,7 +204,7 @@ internal class Garlands(density: Density, private val width: Float, private val 
     )
     private val paths = strings.map { line -> Path().apply { repeat(41) { i -> line.at(i / 40f).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } } } }
     private val pennant = lineOf(-0.5f, 0f, 0.5f, 0f, 0f, 1.12f, scale = PENNANT.dp.toPx())
-    private val hues = if (colors.dark) listOf(colors.land.sun, PINK, Color.White, BLUE) else listOf(colors.land.ink, PINK, colors.land.sun, Color.White)
+    private val hues = if (colors.dark) listOf(colors.land.sun, GREEN_LIGHT, Color.White, BLUE_LIGHT) else listOf(colors.land.flag.near, Color.White, colors.land.sun, FLAG.first())
 
     /** [letDown] is how far each of the two has come down from above the screen. They hang higher for a sun that is closer to the top than they are. */
     fun DrawScope.draw(seconds: Float, topOfSun: Float, letDown: (Int) -> Float) = strings.forEachIndexed { s, line ->
@@ -257,7 +257,7 @@ internal class Garlands(density: Density, private val width: Float, private val 
     }
 }
 
-/** The pink and the blue of the notes by day, for what hangs there by day and at night. */
-internal val PINK = Color(0xFFFFB8DA)
-internal val BLUE = Color(0xFFAFD6FF)
+/** What hangs and flies there has the colours of the flag, like the hills. These are its green and its blue as lights at night. */
+internal val GREEN_LIGHT = Color(0xFF7FE0A6)
+internal val BLUE_LIGHT = Color(0xFFAFD6FF)
 private val COIN_RIM = Color(0xFFE9B300)

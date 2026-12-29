@@ -26,9 +26,10 @@ internal class Fireworks(density: Density, private val size: Size, private val t
     private val spark = lineOf(-1f, 0f, 0f, -0.32f, 1f, 0f, 0f, 0.32f)
     private val white = Color.White
     private val hues = if (colors.dark) {
-        listOf(colors.land.sun to PINK, PINK to white, white to colors.land.sun, BLUE to colors.land.sun)
+        listOf(colors.land.sun to GREEN_LIGHT, GREEN_LIGHT to white, white to colors.land.sun, BLUE_LIGHT to colors.land.sun)
     } else {
-        listOf(white to PINK, colors.land.sun to white, PINK to colors.land.sun, white to colors.land.ink)
+        val green = colors.land.flag.near
+        listOf(white to colors.land.sun, colors.land.sun to white, green to colors.land.sun, white to green)
     }
 
     fun DrawScope.draw(seconds: Float, there: Float) = BURSTS.forEachIndexed { i, burst ->
@@ -83,8 +84,8 @@ internal class FairSky(density: Density, private val size: Size, private val top
     // Folded from one of the notes.
     private val plane = listOf(
         lineOf(-26f, -15f, 30f, 0f, -14f, 5f, scale = 1.dp.toPx()) to Color.White,
-        lineOf(-14f, 5f, 30f, 0f, -8f, 17f, scale = 1.dp.toPx()) to PINK,
-        lineOf(-14f, 5f, -8f, 17f, -4f, 8.4f, scale = 1.dp.toPx()) to Color(0xFFE884B8),
+        lineOf(-14f, 5f, 30f, 0f, -8f, 17f, scale = 1.dp.toPx()) to colors.land.sun,
+        lineOf(-14f, 5f, -8f, 17f, -4f, 8.4f, scale = 1.dp.toPx()) to Color(0xFFE3A700),
     )
     private val way = PathMeasure().apply {
         val w = size.width

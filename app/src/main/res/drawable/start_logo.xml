@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- What Android shows while the app starts. StartScreen draws the same where the app takes over. Written by tools/draw_logo.py. -->
+<!-- What Android shows while the app starts: the logo in the sun. StartScreen draws the same where the app takes over. Written by tools/draw_logo.py. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:width="288dp"
@@ -9,20 +9,17 @@
     tools:ignore="VectorRaster">
     <path
         android:fillColor="#FFD233"
-        android:pathData="M144,82.81 A36.54,36.54 0 0 1 144,155.89 A36.54,36.54 0 0 1 144,82.81 Z" />
+        android:pathData="M144,52 A92,92 0 0 1 144,236 A92,92 0 0 1 144,52 Z" />
     <path
-        android:fillColor="@color/logo_light"
-        android:pathData="M106.59,102.82 L108.91,102.82 L108.91,161.4 L106.59,161.4 Z M142.84,155.6 L145.16,155.6 L145.16,203.45 L142.84,203.45 Z M179.09,102.82 L181.41,102.82 L181.41,161.4 L179.09,161.4 Z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M144,66 A78,78 0 0 1 144,222 A78,78 0 0 1 144,66 Z" />
     <path
-        android:fillColor="@color/logo_light"
-        android:pathData="M71.5,155.6 L107.75,100.5 L107.75,161.4 L80.09,203.45 L71.5,203.45 Z" />
+        android:fillColor="#00A1DE"
+        android:pathData="M93.3,121.57 L118.65,92.97 L144,121.57 L169.35,92.97 L194.7,121.57 L194.7,141.72 L169.35,113.12 L144,141.72 L118.65,113.12 L93.3,141.72 Z" />
     <path
-        android:fillColor="@color/logo_shade"
-        android:pathData="M144,155.6 L107.75,100.5 L107.75,161.4 L135.41,203.45 L144,203.45 Z" />
+        android:fillColor="#FAD201"
+        android:pathData="M93.3,146.92 L118.65,118.32 L144,146.92 L169.35,118.32 L194.7,146.92 L194.7,167.07 L169.35,138.47 L144,167.07 L118.65,138.47 L93.3,167.07 Z" />
     <path
-        android:fillColor="@color/logo_light"
-        android:pathData="M144,155.6 L180.25,100.5 L180.25,161.4 L152.59,203.45 L144,203.45 Z" />
-    <path
-        android:fillColor="@color/logo_shade"
-        android:pathData="M216.5,155.6 L180.25,100.5 L180.25,161.4 L207.91,203.45 L216.5,203.45 Z" />
+        android:fillColor="#20603D"
+        android:pathData="M93.3,172.27 L118.65,143.67 L144,172.27 L169.35,143.67 L194.7,172.27 L194.7,192.42 L169.35,163.82 L144,192.42 L118.65,163.82 L93.3,192.42 Z" />
 </vector>

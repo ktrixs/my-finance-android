@@ -42,10 +42,13 @@ data class NoteColors(val paper: Color, val pattern: Color, val ink: Color) {
     fun quietInk(): Color = ink.copy(alpha = 0.78f)
 }
 
+/** Two rows of hills, those far away and those closer by, each with the zigzags printed on it. What is closest is the page itself. */
+@Immutable
+data class HillColors(val far: Color, val farPrint: Color, val near: Color, val nearPrint: Color)
+
 /**
- * The land that the app opens on and that every tab begins with: its sky, its sun, which is the one in the logo, and its
- * hills. Light is that land by day, dark is it at night. What is written on the sky is always ink: neither green nor
- * red reads well on it.
+ * The land that the app opens on and that every tab begins with: its sky, its sun and its hills. Light is that land by day,
+ * dark is it at night. What is written on the sky is always ink: neither green nor red reads well on it.
  */
 @Immutable
 data class LandColors(
@@ -58,11 +61,9 @@ data class LandColors(
     val ink: Color,
     val muted: Color,
     val sun: Color,
-    /** The hills far away and those closer by, each with the zigzags printed on it. What is closest is the page itself. */
-    val far: Color,
-    val farPrint: Color,
-    val near: Color,
-    val nearPrint: Color,
+    val hills: HillColors,
+    /** The hills where the app's logo stands. Under the blue sky they are the rest of the flag of Rwanda: yellow, then green. */
+    val flag: HillColors,
     val cloud: Color,
     /** What hangs in the sky hangs on this. */
     val thread: Color,
@@ -146,10 +147,8 @@ private val LightAppColors = AppColors(
         ink = Color(0xFF0F1211),
         muted = Color(0xFF12304F),
         sun = Color(0xFFFFD233),
-        far = Color(0xFFFFB8DA),
-        farPrint = Color(0xFFFF9FCB),
-        near = Color(0xFFFFD233),
-        nearPrint = Color(0xFFFFC21A),
+        hills = HillColors(Color(0xFFFFB8DA), Color(0xFFFF9FCB), Color(0xFFFFD233), Color(0xFFFFC21A)),
+        flag = HillColors(Color(0xFFFFD61F), Color(0xFFFFC814), Color(0xFF23754A), Color(0xFF2D8457)),
         cloud = Color(0xFFE9F5FF),
         thread = Color(0xFF0F1211),
     ),
@@ -198,10 +197,8 @@ private val DarkAppColors = AppColors(
         ink = Color.White,
         muted = Color(0xFFC6D9F2),
         sun = Color(0xFFFFD233),
-        far = Color(0xFFBF4884),
-        farPrint = Color(0xFFD05893),
-        near = Color(0xFFDEA00E),
-        nearPrint = Color(0xFFEAAD20),
+        hills = HillColors(Color(0xFFBF4884), Color(0xFFD05893), Color(0xFFDEA00E), Color(0xFFEAAD20)),
+        flag = HillColors(Color(0xFFDEA00E), Color(0xFFEAAD20), Color(0xFF1C6640), Color(0xFF25764C)),
         cloud = Color(0xFF223F72),
         thread = Color(0xFF7090C0),
     ),

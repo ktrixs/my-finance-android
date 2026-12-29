@@ -69,8 +69,9 @@ import app.myfinance.ui.components.WalletSwitchRow
 import app.myfinance.ui.components.keysWithin
 import app.myfinance.ui.icons.AppIcons
 import app.myfinance.ui.land.AppNameComes
-import app.myfinance.ui.land.LOGO_AND_NAME
+import app.myfinance.ui.land.LOGO_FACE
 import app.myfinance.ui.land.LandScape
+import app.myfinance.ui.land.SUN_AND_NAME
 import app.myfinance.ui.land.SUN_REACH
 import app.myfinance.ui.land.Season
 import app.myfinance.ui.land.Stand
@@ -215,15 +216,15 @@ internal fun OnboardingContent(
     }
 }
 
-/** On the first page: the logo and the app's name have what is left of the screen above its words. */
+/** On the first page: the sun and the app's name have what is left of the screen above its words. */
 private fun Density.standsOverWords(size: Size, from: Float, clock: Float): Stand {
     val steep = 0.72f
     val apart = 38.dp.toPx()
     val hills = from - 26.dp.toPx() - 70.dp.toPx() * steep
     val room = hills - 2 * apart - clock
-    val radius = (room / LOGO_AND_NAME).coerceIn(14.dp.toPx(), 62.dp.toPx())
-    val sun = clock + (room - radius * LOGO_AND_NAME) / 2 + radius * SUN_REACH
-    return Stand(Offset(size.width / 2, sun), radius, note = 1f, hills, apart, steep)
+    val radius = (room / SUN_AND_NAME).coerceIn(20.dp.toPx(), 100.dp.toPx())
+    val sun = clock + (room - radius * SUN_AND_NAME) / 2 + radius * SUN_REACH
+    return Stand(Offset(size.width / 2, sun), radius, LOGO_FACE, hills, apart, steep)
 }
 
 /** On the pages after it: a small sun, further up on its way over the strip of sky the further [along] the setup is. */
@@ -233,7 +234,7 @@ private fun Density.standsOverPages(size: Size, clock: Float, along: Float): Sta
     val hills = clock + STRIP.toPx() - 18.dp.toPx() - 70.dp.toPx() * steep
     val radius = 15.dp.toPx()
     val sun = Offset(lerp(0.1f, 0.88f, along) * size.width, lerp(hills - apart * 2, clock + radius * SUN_REACH + 2.dp.toPx(), along))
-    return Stand(sun, radius, note = 0f, hills, apart, steep)
+    return Stand(sun, radius, face = 0f, hills, apart, steep)
 }
 
 /** What the app is, for whoever sees it for the first time. It tells from where on the screen its words [begin], and how much of the page there is [above] them. */
