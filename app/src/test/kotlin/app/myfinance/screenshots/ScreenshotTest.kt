@@ -1148,7 +1148,16 @@ class ScreenshotTest {
         ActivityContent(ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.MOVES, data.today), query = "")
     }
 
-    @Test fun sort() = shoot("07-sort") { SortContent(SortStateBuilder.build(data.ledger)) }
+    @Test fun sort() = shoot("07-sort") { SortContent(SortStateBuilder.build(data.ledger, data.today)) }
+
+    @Test fun sortWithoutAName() = shoot("07-sort-without-a-name") { OnlyNameless() }
+
+    @Test fun sortWithoutANameDark() = shoot("07-sort-without-a-name-dark", dark = true) { OnlyNameless() }
+
+    /** Nothing is left to sort but what left the bank without an alert, and one of the payees. */
+    @Composable
+    private fun OnlyNameless() =
+        SortContent(SortStateBuilder.build(data.untoldLedger(data.countedByYou), data.today).let { it.copy(payees = it.payees.take(1)) })
 
     @Test fun categoryOther() = shoot("05-category-other") { CategoryContent(categoryState("other")) }
 

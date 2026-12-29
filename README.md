@@ -114,7 +114,8 @@ in Activity, under Other spending and on its own page (`PaymentRow`, `SortHere`)
   the amount and the time of day, and from what you filed yourself before. The rest are behind the round button, with the
   likely ones on top there too. In a list the newest payment to a payee asks, since one answer goes for all of them.
 - **One tap files every payment to that payee**, those before and those to come, and says so in the same place, with "Undo"
-  (`Sorter`). A payment that names no one is filed alone. What you picked a category for by hand keeps it.
+  (`Sorter`). A payment that names no one is filed alone, and has a place of its own on the page that sorts everything
+  (`SortScreen`). What you picked a category for by hand keeps it.
 - **Nothing moves under your finger.** What was filed stays where it was, and can be taken back, until you go to another
   page. So the payments under Activity's "To sort" can be done one after the other.
 - **The question also comes to you** (`PaymentQuestions`). When MoMo's message about such a payment comes in and the app

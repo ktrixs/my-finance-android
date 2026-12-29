@@ -65,9 +65,10 @@ data class MonthSummary(
     val previousSpentSameDayMinor: Long,
     val previousSpentMinor: Long,
     val previousIncomeMinor: Long,
-    /** Spending the app couldn't sort, and how many payees it went to. */
+    /** Spending the app couldn't sort, how many payees it went to, and in how many payments that name nobody. */
     val unsortedMinor: Long,
     val unsortedPayees: Int,
+    val unsortedNameless: Int,
     val overdraftUses: Int,
     /** What the overdraft cost: the fee for each use, and interest. */
     val overdraftFeesMinor: Long,
@@ -198,7 +199,8 @@ object Analytics {
             previousSpentMinor = previousByCategory.values.sumOf { it.first },
             previousIncomeMinor = previous.sumOf { effect(it).income },
             unsortedMinor = unsorted.sumOf { it.countsMinor },
-            unsortedPayees = unsorted.map { it.matchKey ?: "#${it.txn.id}" }.distinct().size,
+            unsortedPayees = unsorted.mapNotNull { it.matchKey }.distinct().size,
+            unsortedNameless = unsorted.count { it.matchKey == null },
             overdraftUses = overdraftUses,
             overdraftFeesMinor = overdraftFees,
             transactionCount = current.size,

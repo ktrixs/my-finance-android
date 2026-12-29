@@ -466,7 +466,7 @@ private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenAc
         AccountSettingsScreen(wallet(), onBack, onConnectBinance = { screens.open(Routes.BINANCE_CONNECT) })
     }
     screen(Routes.REVIEW) { onBack -> ReviewScreen(onBack = onBack) }
-    screen(Routes.SORT) { onBack -> SortScreen(onBack = onBack) }
+    screen(Routes.SORT) { onBack -> SortScreen(onBack, onOpenTransaction = screens::openPayment) }
     screen(Routes.RULES) { onBack -> RulesScreen(onBack = onBack) }
     screen(Routes.PLAN) { onBack ->
         PlanScreen(

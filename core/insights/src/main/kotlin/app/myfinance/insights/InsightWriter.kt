@@ -39,14 +39,7 @@ class InsightWriter(private val money: (Long) -> String) {
     fun write(summary: MonthSummary, budgets: List<BudgetStatus> = emptyList()): List<Insight> = buildList {
         budgetInsight(budgets, summary)?.let(::add)
         if (summary.unsortedMinor > 0 && summary.unsortedMinor * 20 >= summary.spentMinor.coerceAtLeast(1)) {
-            val payees = if (summary.unsortedPayees == 1) "one payee" else "${summary.unsortedPayees} payees"
-            add(
-                Insight(
-                    InsightKind.UNSORTED,
-                    "Help sort ${money(summary.unsortedMinor)}",
-                    "This went to $payees the app doesn't know yet. Give each a category once and the app remembers.",
-                ),
-            )
+            add(Insight(InsightKind.UNSORTED, "Help sort ${money(summary.unsortedMinor)}", unsorted(summary.unsortedPayees, summary.unsortedNameless)))
         }
         if (summary.overdraftUses > 0) {
             val times = if (summary.overdraftUses == 1) "once" else "${summary.overdraftUses} times"
@@ -59,6 +52,15 @@ class InsightWriter(private val money: (Long) -> String) {
                 ),
             )
         }
+    }
+
+    /** Where it went, and what to do about it. A payment without a name, such as one the bank sent no alert for, has no payee to remember. */
+    private fun unsorted(payees: Int, nameless: Int): String {
+        val payments = if (nameless == 1) "one payment" else "$nameless payments"
+        if (payees == 0) return "This was $payments without a name, so only you can say what ${if (nameless == 1) "it was" else "they were"} for."
+        val known = if (payees == 1) "one payee" else "$payees payees"
+        val also = if (nameless > 0) ", and $payments without a name" else ""
+        return "This went to $known the app doesn't know yet$also. Give each a category once and the app remembers."
     }
 
     private fun budgetInsight(budgets: List<BudgetStatus>, summary: MonthSummary): Insight? {

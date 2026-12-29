@@ -122,6 +122,7 @@ class AnalyticsTest {
     fun `spending the app couldn't sort is reported`() {
         assertEquals(7_000L, summary.unsortedMinor)
         assertEquals(1, summary.unsortedPayees)
+        assertEquals(0, summary.unsortedNameless)
     }
 
     @Test

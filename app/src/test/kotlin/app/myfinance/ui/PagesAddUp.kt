@@ -32,6 +32,7 @@ import app.myfinance.ui.loans.LoansStateBuilder
 import app.myfinance.ui.payee.PayeeStateBuilder
 import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanStateBuilder
+import app.myfinance.ui.sort.SortStateBuilder
 import app.myfinance.widget.WidgetContent
 import java.time.LocalDate
 import java.time.YearMonth
@@ -64,6 +65,7 @@ internal class PagesAddUp(
             generateSequence(first) { it.plusMonths(1) }.takeWhile { it <= thisMonth }.forEach { insights(it, currency) }
         }
         payees()
+        sorting()
         activity()
         home()
         loans()
@@ -176,6 +178,17 @@ internal class PagesAddUp(
             val shop = PayeeStateBuilder.build(ledger, place.matchKey ?: return@forEach, today, asked = month, currency = currency)
             if (shop.shown.minor < place.amountMinor) wrong += "$at, ${place.name} on its own page: says ${shop.shown.minor}, here ${place.amountMinor}"
         }
+    }
+
+    /** What Insights has still to be sorted is what the page for it lists. */
+    private fun sorting() {
+        val page = SortStateBuilder.build(ledger, today)
+        val first = ledger.rows.minOfOrNull { YearMonth.from(it.categorized.txn.date) } ?: thisMonth
+        val months = generateSequence(first) { it.plusMonths(1) }.takeWhile { it <= thisMonth }
+        val inInsights = months.sumOf { InsightsStateBuilder.build(ledger, budgets, it, LedgerRow.RWF, today).summary!!.unsortedMinor }
+        val byItself = page.nameless.map { it.id }.toSet()
+        val alone = ledger.rows.filter { it.id in byItself }.map { it.inRwf }.filter { it.txn.currency == LedgerRow.RWF }.sumOf { it.countsMinor }
+        same("Sort your spending, against Insights", page.payees.filter { it.currency == LedgerRow.RWF }.sumOf { it.totalMinor } + alone, inInsights)
     }
 
     private fun payees() {

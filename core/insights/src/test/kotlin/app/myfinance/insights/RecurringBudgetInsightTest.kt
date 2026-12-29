@@ -3,6 +3,7 @@ package app.myfinance.insights
 import app.myfinance.insights.TestTxns.categorize
 import app.myfinance.insights.TestTxns.txn
 import app.myfinance.parser.Direction
+import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import java.time.LocalDate
@@ -189,6 +190,22 @@ class InsightWriterTest {
         val insight = writer.write(summary).single()
         assertEquals(InsightKind.UNSORTED, insight.kind)
         assertEquals("Help sort 40,000 RWF", insight.title)
+    }
+
+    @Test
+    fun `what names nobody has no payee to remember`() {
+        val today = LocalDate.of(2026, 12, 20)
+        fun help(vararg txns: Txn) = writer.write(Analytics.month(categorize(*txns), YearMonth.of(2026, 12), "RWF", today)).single().text
+        val nameless = txn(LocalDate.of(2026, 12, 2), 86_000, template = null, source = SourceChannel.MANUAL)
+        val another = txn(LocalDate.of(2026, 12, 3), 4_000, template = null, source = SourceChannel.MANUAL)
+        val shop = txn(LocalDate.of(2026, 12, 10), 40_000, counterparty = "ZEBRA TRADING LTD")
+        assertEquals("This was one payment without a name, so only you can say what it was for.", help(nameless))
+        assertEquals("This was 2 payments without a name, so only you can say what they were for.", help(nameless, another))
+        assertEquals("This went to one payee the app doesn't know yet. Give each a category once and the app remembers.", help(shop))
+        assertEquals(
+            "This went to one payee the app doesn't know yet, and one payment without a name. Give each a category once and the app remembers.",
+            help(shop, nameless),
+        )
     }
 
     @Test
