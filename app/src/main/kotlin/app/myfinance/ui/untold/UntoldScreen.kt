@@ -114,7 +114,7 @@ private fun MonthTitle(month: YearMonth, those: List<Untold>) {
 @Composable
 private fun UntoldRow(untold: Untold, onCount: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(start = PageEdge, end = PageEdge, top = 10.dp, bottom = 4.dp)) {
-        val name = @Composable { at: Modifier -> RowName(UntoldText.title(untold), at) }
+        val name = @Composable { at: Modifier -> RowName(UntoldText.title(untold), at, lines = 2) }
         // It is in no sum, so it is grey like all that isn't.
         val amount = @Composable { AmountText(untold.minor, "RWF", style = Figures.row, signed = true, showCurrency = false, color = AppTheme.colors.muted) }
         if (tightRows()) {
