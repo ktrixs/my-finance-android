@@ -1,10 +1,19 @@
 package app.myfinance.insights
 
+import java.time.YearMonth
 import kotlin.math.ceil
 import kotlin.math.roundToLong
 
 /** A monthly limit for one category, or for all spending when [categoryKey] is null. */
-data class Budget(val categoryKey: String?, val limitMinor: Long, val currency: String = "RWF")
+data class Budget(
+    val categoryKey: String?,
+    val limitMinor: Long,
+    val currency: String = "RWF",
+    /** The month you set it in. What the months before that cost, no one had planned. Null counts for every month. */
+    val since: YearMonth? = null,
+) {
+    fun countsIn(month: YearMonth): Boolean = since == null || !month.isBefore(since)
+}
 
 enum class BudgetState {
     ON_TRACK,
@@ -27,7 +36,10 @@ data class BudgetStatus(
     val leftMinor: Long,
     val daysLeft: Int,
     val state: BudgetState,
-)
+) {
+    /** How much of it is used, never rounded up: only one that is used up says 100. */
+    val percentUsed: Int get() = (used * 100).toInt()
+}
 
 object BudgetMath {
     const val WATCH_AT = 0.8
@@ -66,17 +78,17 @@ object BudgetMath {
         )
     }
 
-    /** A round number a little above the recent average, to start a budget from. */
-    fun suggest(averageMinor: Long?): Long? {
-        if (averageMinor == null || averageMinor <= 0) return null
+    /** A round number a little above what a month [usually][Analytics.usual] costs, to start a budget from. */
+    fun suggest(usualMinor: Long?): Long? {
+        if (usualMinor == null || usualMinor <= 0) return null
         val step = when {
-            averageMinor < 20_000 -> 1_000.0
-            averageMinor < 200_000 -> 5_000.0
+            usualMinor < 20_000 -> 1_000.0
+            usualMinor < 200_000 -> 5_000.0
             else -> 10_000.0
         }
-        return (ceil(averageMinor * 1.05 / step) * step).roundToLong()
+        return (ceil(usualMinor * 1.05 / step) * step).roundToLong()
     }
 
     /** [suggest] for one category. How much betting would suit you isn't for the app to say. */
-    fun suggestFor(category: Category, averageMinor: Long?): Long? = if (category == Categories.BETTING) null else suggest(averageMinor)
+    fun suggestFor(category: Category, usualMinor: Long?): Long? = if (category == Categories.BETTING) null else suggest(usualMinor)
 }

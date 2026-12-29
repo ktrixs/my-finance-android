@@ -84,11 +84,14 @@ object BinanceMonth {
             }
             MoveKind.PAID -> {
                 val total = inRwf?.let { rows.sumOf { Analytics.spent(it.inRwf) } }
-                count("payment", "payments") + when {
-                    total == null -> ". Set the rate to count it as spending"
-                    total > 0 -> ", ${rwf(total)} of this month's spending"
-                    // More came back than was paid.
-                    else -> ", taken off this month's spending"
+                val payments = rows.count { it.entity.direction == Direction.DEBIT && it.categorized.countsMinor > 0 }
+                val paid = if (payments == 1) "1 payment" else "$payments payments"
+                when {
+                    payments == 0 -> "Came back, so it isn't spending"
+                    total == null -> "$paid. Set the rate to count it as spending"
+                    total > 0 -> "$paid, ${rwf(total)} of this month's spending"
+                    // A betting company gave back more than it got.
+                    else -> "$paid, nothing of this month's spending"
                 }
             }
             MoveKind.RECEIVED -> inRwf?.let { all -> "${rwf(all.sumOf { it.amountMinor })} of this month's income" } ?: "Set the rate to count it as income"

@@ -183,7 +183,7 @@ class ExamplePagesTest {
         compose.onNodeWithText("A limit for all your spending each month").assertExists()
         compose.onNodeWithText("Remove this budget").assertDoesNotExist()
         compose.onAllNodesWithText("Suggested", substring = true).assertCountEquals(0)
-        compose.onAllNodesWithText("Your average", substring = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Usual month", substring = true).assertCountEquals(0)
     }
 
     @Test

@@ -188,7 +188,14 @@ class UsdtRates(known: List<UsdtRate>) {
             feeMinor = BinanceBook.toRwf(c.txn.feeMinor, rate),
             currency = "RWF",
         )
-        return c.copy(txn = inRwf)
+        // Part by part of the whole, so that what came back whole in USDT comes back whole in RWF as well.
+        var inUsdt = 0L
+        val back = c.back.map { part ->
+            val before = BinanceBook.toRwf(inUsdt, rate)
+            inUsdt += part.minor
+            part.copy(minor = BinanceBook.toRwf(inUsdt, rate) - before)
+        }
+        return c.copy(txn = inRwf, back = back)
     }
 
     private val UsdtRate.since: LocalDateTime get() = at ?: LocalDateTime.MIN

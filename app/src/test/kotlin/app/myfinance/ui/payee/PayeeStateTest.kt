@@ -165,10 +165,10 @@ class PayeeStateTest {
     @Test
     fun `a betting company costs what it kept, and asks for the money itself`() {
         val bets = page("n:KIVU BET LTD", data.bettingLedger)
-        assertEquals("December: 24,000 in, 2,000 back", PayeeSum(22_000, 2, 2_000), bets.shown)
+        assertEquals("December: 24,000 in, 2,000 back", PayeeSum(22_000, 2, backMinor = 2_000), bets.shown)
         val november = page("n:KIVU BET LTD", data.bettingLedger, picked = YearMonth.of(2026, 11))
         assertEquals(-43_000L, november.shown.minor)
-        assertEquals("no bar goes below the ground", 0L, november.months.first { it.first == november.month }.second)
+        assertEquals("the bars have it as it is", -43_000L, november.months.first { it.first == november.month }.second)
         assertNull(bets.payAgain)
     }
 

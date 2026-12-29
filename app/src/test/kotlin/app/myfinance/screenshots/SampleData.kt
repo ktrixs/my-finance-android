@@ -390,9 +390,9 @@ object SampleData {
         dedupKey = "sample:${400_000 + id}",
     )
 
-    /** The half year with some betting: every month costs something, except November, which ends 43,000 ahead. */
-    val bettingLedger: Ledger by lazy {
-        val bets = listOf(
+    /** Some betting: every month costs something, except November, which ends 43,000 ahead. */
+    private val bets: List<TransactionEntity> by lazy {
+        listOf(
             bet(1, 7, 4, 15, 4_000), bet(2, 7, 18, 16, 8_000),
             bet(3, 8, 8, 14, 12_000), bet(4, 8, 15, 14, 8_000), bet(5, 8, 16, 9, -5_000),
             bet(6, 9, 12, 17, 15_000),
@@ -401,9 +401,70 @@ object SampleData {
             bet(14, 12, 5, 15, 14_000), bet(15, 12, 12, 15, 6_000, "LAKE CASINO Ltd"), bet(16, 12, 13, 9, -7_500, "LAKE CASINO Ltd"),
             bet(17, 12, 19, 14, 10_000), bet(18, 12, 19, 21, -2_000),
         )
+    }
+
+    /** The half year with it. */
+    val bettingLedger: Ledger by lazy {
         val all = (transactions + bets).sortedWith(compareByDescending<TransactionEntity> { it.occurredAt }.thenByDescending { it.id })
         AnalyticsRepository.build(all, wallets, rules, settings = settings)
     }
+
+    /** [amount] put on MTN's virtual card, or what came back from it when that is below 0. */
+    private fun card(id: Long, month: Int, day: Int, amount: Long) = bet(1_000 + id, month, day, 10, amount, "MOBILE MONEY RWANDA Limited").copy(
+        kind = if (amount > 0) TxKind.EXPENSE else TxKind.REFUND,
+        description = if (amount > 0) null else "Card offload",
+    )
+
+    /**
+     * Money that came back, in every way it does: from MTN's virtual card in the same month, the next one, whole, in part, and
+     * once more than was ever put on it; from I&M, which cuts the name of who it was for short; from a shop; and from one that
+     * the app knows no payment to.
+     */
+    val cameBack: List<TransactionEntity> by lazy {
+        val lessons = schoolFees.copy(
+            id = 420_001, amountMinor = 50_000, occurredAt = LocalDateTime.of(2026, 10, 12, 9, 30).toInstant(offset).toEpochMilli(),
+            counterparty = "LAKESIDE DRIVING LESSONS", description = "MB EKASH TO LAKESIDE DRIVING LESSONS PAY", externalId = "S420001", dedupKey = "sample:420001",
+        )
+        val fan = schoolFees.copy(
+            id = 420_003, walletId = 1, amountMinor = 32_000, occurredAt = LocalDateTime.of(2026, 11, 20, 12, 0).toInstant(offset).toEpochMilli(),
+            counterparty = "KIVU BOOKS", description = null, source = SourceChannel.SMS, template = Template.MOMO_MERCHANT_PAYMENT, externalId = "S420003", dedupKey = "sample:420003",
+        )
+        listOf(
+            card(0, 7, 2, -5_000),
+            card(1, 7, 10, 90_000), card(2, 7, 14, 120_000), card(3, 7, 16, -120_000), card(4, 8, 9, -40_000),
+            card(5, 10, 5, 60_000), card(6, 10, 6, -60_000), card(7, 10, 26, 200_000),
+            card(8, 11, 3, 28_000), card(9, 11, 10, 8_000),
+            lessons,
+            lessons.copy(
+                id = 420_002, direction = Direction.CREDIT, kind = TxKind.REFUND, occurredAt = lessons.occurredAt + 60_000,
+                description = "REVERSED : MB EKASH TO LAKESIDE DRIVING LE", counterparty = "LAKESIDE DRIVING LE", externalId = "S420002", dedupKey = "sample:420002",
+            ),
+            fan,
+            fan.copy(
+                id = 420_004, direction = Direction.CREDIT, kind = TxKind.REFUND, amountMinor = 12_000, occurredAt = fan.occurredAt + 26 * 3_600_000L,
+                template = Template.MOMO_RECEIVED, externalId = "S420004", dedupKey = "sample:420004",
+            ),
+            fan.copy(
+                id = 420_005, direction = Direction.CREDIT, kind = TxKind.REFUND, amountMinor = 4_000, occurredAt = LocalDateTime.of(2026, 8, 20, 11, 0).toInstant(offset).toEpochMilli(),
+                counterparty = "HILLTOP HOMES", template = Template.MOMO_RECEIVED, externalId = "S420005", dedupKey = "sample:420005",
+            ),
+        )
+    }
+
+    /** The half year with the money that [cameBack], and nothing else on top. */
+    val backLedger: Ledger by lazy {
+        AnalyticsRepository.build(newestFirst(transactions + cameBack), wallets, rules, settings = settings)
+    }
+
+    /** All of it at once: betting, what came back, Binance with its card, payments to make, loans and savings. */
+    val everythingLedger: Ledger by lazy {
+        val linked = transactions.map { if (it.id == decemberUsdt.id) it.copy(conversionId = usdtPayment.id) else it }
+        val rate = UsdtRate(binanceSync.rate!!, RateSource.P2P, inDecember(19, 17, 45))
+        val all = linked + bets + cameBack + schoolFees + savingsMove + usdtPayment + syncedBuy + besidesP2p
+        AnalyticsRepository.build(newestFirst(all), wallets, rules, settings = settings, planned = plannedPayments, usdtRate = rate)
+    }
+
+    private fun newestFirst(all: List<TransactionEntity>) = all.sortedWith(compareByDescending<TransactionEntity> { it.occurredAt }.thenByDescending { it.id })
 
     /** December's USDT, typed in on 10 December. */
     private val decemberUsdt: TransactionEntity by lazy {
@@ -647,9 +708,12 @@ object SampleData {
         summaries.flatMap { if (it.wallet.type == Wallet.IM_BANK) listOf(it, mokash) else listOf(it) }
     }
 
-    val summaries: List<WalletSummary> by lazy {
+    val summaries: List<WalletSummary> by lazy { summariesOf(transactions) }
+
+    /** What each account holds after [payments], the newest first. */
+    fun summariesOf(payments: List<TransactionEntity>): List<WalletSummary> =
         wallets.map { wallet ->
-            val mine = transactions.filter { it.walletId == wallet.id }
+            val mine = payments.filter { it.walletId == wallet.id }
             val latestBalance = mine.firstOrNull { it.balanceAfterMinor != null }
             val latestOverdraft = mine.firstOrNull { it.overdraftAvailableMinor != null }
             WalletSummary(
@@ -665,7 +729,6 @@ object SampleData {
                 overdraftAt = latestOverdraft?.occurredAt,
             )
         }
-    }
 
     /** Someone who has just set the app up with nothing but MoMo, before its first message comes in. */
     object Newcomer {

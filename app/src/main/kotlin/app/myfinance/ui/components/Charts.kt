@@ -251,15 +251,14 @@ fun LegendRow(items: List<Key>, modifier: Modifier = Modifier, line: Boolean = t
     }
 }
 
-/** Spending per day as columns, with the daily average as a dashed line. Tap a column, or draw a finger along them, to read a day. */
+/** What went out per day as columns, with the [average] day as a dashed line. Tap a column, or draw a finger along them, to read a day. */
 @Composable
-fun DailyBars(daily: List<Long>, daysElapsed: Int, currency: String, modifier: Modifier = Modifier, height: Dp = 160.dp) {
+fun DailyBars(daily: List<Long>, daysElapsed: Int, average: Long, currency: String, modifier: Modifier = Modifier, height: Dp = 160.dp) {
     val colors = AppTheme.colors
     val hide = LocalHideAmounts.current
     val labels = rememberLabels()
     val days = daily.size.coerceAtLeast(1)
     val shown = remember(daily, daysElapsed) { daily.take(daysElapsed) }
-    val average = if (shown.isEmpty()) 0L else shown.sum() / shown.size
     val top = niceCeil((shown.maxOrNull() ?: 0).toDouble())
     val heights = rememberColumns(remember(shown, top) { shown.partsOf(top) })
     val averageAt by animateFloatAsState((average / top).toFloat(), Motion.draw(), label = "average")
@@ -359,8 +358,9 @@ private fun compactOrHidden(hide: Boolean, minor: Long, currency: String): Strin
 fun monthShort(month: YearMonth): String = month.month.getDisplayName(JavaTextStyle.SHORT, Locale.ENGLISH)
 
 /**
- * One series over several months as columns, the [chosen] one in ink with its value on its column and the others in
- * grey. Without a choice that is the last (current) month. With [onPick] a tap on another month chooses that one.
+ * One series over several months as columns, the [chosen] one in ink and the others in grey, each with its value on it.
+ * Without a choice that is the last (current) month. With [onPick] a tap on another month chooses that one. Below 0 more
+ * came back than went out, which has no column but is told with a plus.
  */
 @Composable
 fun MonthBars(
@@ -374,6 +374,7 @@ fun MonthBars(
     val colors = AppTheme.colors
     val hide = LocalHideAmounts.current
     val labels = rememberLabels()
+    val amounts = remember(values, currency) { values.map { (_, value) -> if (value < 0) "+" + Money.compact(-value, currency) else Money.compact(value, currency) } }
     val top = niceCeil((values.maxOfOrNull { it.second } ?: 0).toDouble() * 1.15)
     val heights = rememberColumns(remember(values, top) { values.map { it.second }.partsOf(top) })
     // The light slides from the month that was chosen to the next one.
@@ -383,7 +384,9 @@ fun MonthBars(
     Spacer(
         modifier.fillMaxWidth().height(height)
             .semantics {
-                contentDescription = if (hide) "Month by month. $HIDDEN" else values.joinToString(". ") { "${monthShort(it.first)}: ${Money.format(it.second, currency)}" }
+                contentDescription = if (hide) "Month by month. $HIDDEN" else values.joinToString(". ") { (month, value) ->
+                    "${monthShort(month)}: " + if (value < 0) "${Money.format(-value, currency)} ahead" else Money.format(value, currency)
+                }
                 if (onPick != null) {
                     customActions = values.mapIndexed { i, (month, _) ->
                         CustomAccessibilityAction("Show ${monthShort(month)}") {
@@ -405,8 +408,10 @@ fun MonthBars(
                 val plot = Plot(right = size.width, top = 4.dp.toPx(), bottom = size.height - 20.dp.toPx() * labels.grown)
                 val slot = plot.right / values.size
                 val half = minOf(24.dp.toPx(), slot * 0.5f) / 2
+                // All of them, as long as they don't run into each other: what a sentence under them adds up can be read off.
+                val all = !hide && amounts.all { labels.widthOf(it) <= slot - 2.dp.toPx() }
                 drawLine(colors.line, Offset(0f, plot.bottom), Offset(plot.right, plot.bottom), strokeWidth = 1.dp.toPx())
-                values.forEachIndexed { i, (month, value) ->
+                values.forEachIndexed { i, (month, _) ->
                     val middle = slot * i + slot / 2
                     val y = plot.y(heights[i])
                     val color = when (val light = (1f - abs(i - lit)).coerceIn(0f, 1f)) {
@@ -416,7 +421,7 @@ fun MonthBars(
                     }
                     column(middle - half, middle + half, y, plot.bottom, color)
                     with(labels) {
-                        if (i == chosen && value > 0) write(compactOrHidden(hide, value, currency), middle, y - 20.dp.toPx() * grown, strongest, Labels.Align.CENTER)
+                        if (all || i == chosen) write(if (hide) "•••" else amounts[i], middle, y - 20.dp.toPx() * grown, if (i == chosen) strongest else quiet, Labels.Align.CENTER)
                         write(monthShort(month), middle, plot.bottom + 4.dp.toPx(), if (i == chosen) strongest else quiet, Labels.Align.CENTER)
                     }
                 }

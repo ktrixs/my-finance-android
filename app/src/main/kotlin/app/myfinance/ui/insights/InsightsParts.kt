@@ -143,7 +143,7 @@ internal fun InAndOut(page: MonthPage) {
         page.Line("Came in", summary.incomeMinor)
         page.Line("Spent", summary.spentMinor)
         if (page.state.paymentsSpentMinor > 0) {
-            Said("${moneyText(page.state.paymentsSpentMinor, page.currency)} of it is payments to make, which your budget leaves out.")
+            Said("${moneyText(page.state.paymentsSpentMinor, page.currency)} of it is payments to make" + if (page.state.overallBudget != null) ", which your budget leaves out." else ".")
         }
         if (summary.incomeMinor > 0) {
             RowLine()
@@ -162,9 +162,16 @@ internal fun InAndOut(page: MonthPage) {
 internal fun LazyListScope.lines(page: MonthPage) {
     val state = page.state
     val summary = page.summary
-    line(page, Folded.DAYS, "Day by day", { "${page.roughly(summary.spentMinor / summary.daysElapsed.coerceAtLeast(1))} ${"a day".unbroken()}" }, { Tile(AppIcons.ChartBar) }) {
-        Said("Tap a day to see what it cost.")
-        DailyBars(summary.dailySpent, summary.daysElapsed, page.currency, Modifier.padding(horizontal = PageEdge))
+    val aDay = summary.spentMinor / summary.daysElapsed.coerceAtLeast(1)
+    line(page, Folded.DAYS, "Day by day", { "${page.roughly(aDay)} ${"a day".unbroken()}" }, { Tile(AppIcons.ChartBar) }) {
+        Said(
+            if (summary.betBackMinor > 0) {
+                "Tap a day to see what went out. ${moneyText(summary.betBackMinor, page.currency)} of it came back from betting, which the month and its average leave out."
+            } else {
+                "Tap a day to see what it cost."
+            },
+        )
+        DailyBars(summary.dailyOut, summary.daysElapsed, aDay, page.currency, Modifier.padding(horizontal = PageEdge))
     }
     if (state.recurring.isNotEmpty()) {
         line(page, Folded.REGULAR, "Regular payments", { "${page.roughly(state.recurringMonthlyMinor)} ${"a month".unbroken()}" }, { Tile(AppIcons.Repeat) }) {

@@ -75,7 +75,7 @@ class OwnTransferTotalsTest {
             val state = activity(ledger)
             assertEquals(how, 43_000L, state.days.first().spentMinor)
             assertEquals(how, today, state.days.first().date)
-            assertEquals(how, listOf("From your I&M", "To your MoMo"), state.days.first().items.filter { it.transfer }.map { it.title }.sorted())
+            assertEquals(how, listOf("From your I&M", "To your MoMo"), state.days.first().items.filter { !it.counts }.map { it.title }.sorted())
         }
         val without = data.ledgerWithToday()
         val spent = Analytics.month(without.categorized, december, "RWF", today).spentMinor

@@ -134,6 +134,23 @@ class BettingTest {
     }
 
     @Test
+    fun `a day's payments add up to what went out that day, and the month says what came back of it`() {
+        val all = settled(bet(d(2), 20_000), payout(d(4), 15_000), groceries(d(4), 3_000), bet(d(5), 1_000, fee = 100), payout(d(6), 30_000))
+        val month = Analytics.month(all, dec, "RWF", today)
+        assertEquals(listOf(0L, 20_000L, 0L, 3_000L, 1_100L, 0L), month.dailyOut.take(6))
+        assertEquals(24_100L, month.dailyOut.sum())
+        // 21,000 went into betting and all of it came back, so the month cost the groceries and the fee.
+        assertEquals(3_100L, month.spentMinor)
+        assertEquals(21_000L, month.betBackMinor)
+        assertEquals(24_000L, month.incomeMinor)
+        assertEquals(45_000L, all.sumOf(Analytics::cameIn))
+        // Without betting the two are the same.
+        val without = Analytics.month(settled(groceries(d(4), 3_000)), dec, "RWF", today)
+        assertEquals(without.dailySpent, without.dailyOut)
+        assertEquals(0L, without.betBackMinor)
+    }
+
+    @Test
     fun `a budget for betting counts what it cost`() {
         val month = Analytics.month(settled(bet(d(2), 30_000), payout(d(9), 12_000)), dec, "RWF", today)
         val status = BudgetMath.status(Budget(Categories.BETTING.key, 20_000), month)

@@ -181,11 +181,13 @@ class LeftTodayTest {
     fun `money that comes in is shared by all of the days, and what comes back from a shop by today`() {
         val gift = txn(today, 40_000, Template.MOMO_RECEIVED, "GRACE INGABIRE", Direction.CREDIT)
         assertEquals(60_000, left(gift, onAccounts = 240_000)!!.leftMinor)
-        val refund = txn(today, 3_000, counterparty = "BLUE LAKE CAFE", direction = Direction.CREDIT, override = Categories.EATING_OUT.key)
+        val refund = txn(
+            today, 3_000, counterparty = "BLUE LAKE CAFE", direction = Direction.CREDIT, override = Categories.EATING_OUT.key, time = LocalTime.of(14, 0),
+        )
         val some = left(lunch(12_000), refund, onAccounts = 191_000)!!
         assertEquals(9_000, some.spentMinor)
         assertEquals(41_000, some.leftMinor)
-        // Only a refund: today cost nothing, not less than that.
+        // Of something from before today: today cost nothing, not less than that.
         val only = left(refund, onAccounts = 203_000)!!
         assertEquals(0, only.spentMinor)
         assertEquals(50_700, only.leftMinor)

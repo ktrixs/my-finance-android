@@ -30,6 +30,7 @@ import app.myfinance.insights.LoanBook
 import app.myfinance.insights.LoanSettlement
 import app.myfinance.insights.Loans
 import app.myfinance.insights.MatchKeys
+import app.myfinance.insights.MoneyBack
 import app.myfinance.insights.MonthSummary
 import app.myfinance.insights.Names
 import app.myfinance.insights.OverdraftState
@@ -51,6 +52,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.ZoneOffset
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -80,8 +82,8 @@ data class LedgerRow(
     /** What it cost on top, also where no message says so. */
     val feeMinor: Long get() = categorized.txn.feeMinor
 
-    /** The app can't tell what this was for and asks you: a payment to someone it knows nothing about. */
-    val unsorted: Boolean get() = categorized.source == CategorySource.UNSORTED && entity.direction == Direction.DEBIT
+    /** The app can't tell what this was for and asks you: a payment to someone it knows nothing about, unless it came back. */
+    val unsorted: Boolean get() = categorized.source == CategorySource.UNSORTED && entity.direction == Direction.DEBIT && categorized.countsMinor > 0
 
     /** Its amounts as they add up in [currency]: everything counts in RWF, and Binance on its own in USDT. */
     fun countedIn(currency: String): Categorized = if (currency == RWF) inRwf else categorized
@@ -103,6 +105,7 @@ data class Ledger(
     val planned: PlannedBook = PlannedBook.EMPTY,
     /** Set while none of this is yours: it shows someone new what a month looks like. */
     val example: Example? = null,
+    private val knownPeople: SamePeople? = null,
 ) {
     val categorized: List<Categorized> by lazy { rows.map { it.categorized } }
 
@@ -119,7 +122,7 @@ data class Ledger(
     val likely: Likely by lazy { Likely(inRwf) }
 
     /** Which spellings of a name are one and the same person. */
-    val people: SamePeople by lazy { SamePeople.among(categorized.map { it.txn }) }
+    val people: SamePeople by lazy { knownPeople ?: SamePeople.among(categorized.map { it.txn }) }
 
     /**
      * The shop or person [row] is with, by the key that all of its payments share: for a loan who that is with, and for
@@ -392,6 +395,7 @@ class AnalyticsRepository @Inject constructor(
         categoryKey = entity.categoryKey.takeIf { it != BudgetEntity.ALL },
         limitMinor = entity.limitMinor,
         currency = entity.currency,
+        since = YearMonth.from(Instant.ofEpochMilli(entity.createdAt).atZone(ZoneId.systemDefault())),
     )
 
     companion object {
@@ -425,9 +429,11 @@ class AnalyticsRepository @Inject constructor(
             val loans = Loans.build(first.map { it.categorized }, settlements.map(::toSettlement))
             val withLoans = first.mapIndexed { i, row -> row.copy(categorized = loans.categorized[i]) }
             val rates = UsdtRates.of(read.map { it.third }, usdtRate)
+            val people = SamePeople.among(withLoans.map { it.categorized.txn })
+            val settled = MoneyBack.settle(withLoans.map { it.categorized }, people)
             // What was won at betting depends on what it is counted with: one account's currency, or everything in RWF.
-            val own = Betting.settle(withLoans.map { it.categorized })
-            val valued = Betting.settle(withLoans.map { rates.inRwf(it.categorized) })
+            val own = Betting.settle(settled)
+            val valued = Betting.settle(settled.map(rates::inRwf))
             // Payments to make are matched last, so an own transfer or a loan is already known as one.
             val book = PlannedPayments.match(planned.map(::toPlanned), valued)
             val rows = withLoans.mapIndexed { i, row -> row.copy(categorized = own[i], planned = book.paymentFor(row.id), inRwf = valued[i]) }
@@ -437,7 +443,7 @@ class AnalyticsRepository @Inject constructor(
                 val change = if (row.entity.direction == Direction.CREDIT) row.entity.amountMinor else -(row.entity.amountMinor + row.feeMinor)
                 BalancePoint(row.wallet.id, row.categorized.txn.at, balance, change, row.id)
             }
-            return Ledger(rows, balances, loans, overdraft, book)
+            return Ledger(rows, balances, loans, overdraft, book, knownPeople = people)
         }
 
         private fun toPlanned(e: PlannedPaymentEntity) = PlannedPayment(

@@ -43,7 +43,8 @@ fun BudgetEditorSheet(
     category: Category?,
     currentMinor: Long?,
     suggestedMinor: Long?,
-    averageMinor: Long?,
+    /** What a usual month costs. */
+    usualMinor: Long?,
     onSave: (Long) -> Unit,
     onRemove: (() -> Unit)?,
     onDismiss: () -> Unit,
@@ -79,19 +80,19 @@ fun BudgetEditorSheet(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
             )
-            if (suggestedMinor != null || averageMinor != null) {
+            if (suggestedMinor != null || usualMinor != null) {
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     suggestedMinor?.let { s ->
                         ChoicePill("Suggested ${Money.compact(s, "RWF")}", value == s, onClick = { text = s.toString() })
                     }
-                    averageMinor?.takeIf { it > 0 }?.let { a ->
-                        ChoicePill("Your average ${Money.compact(a, "RWF")}", value == a, onClick = { text = a.toString() })
+                    usualMinor?.takeIf { it > 0 }?.let { u ->
+                        ChoicePill("Usual month ${Money.compact(u, "RWF")}", value == u, onClick = { text = u.toString() })
                     }
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "The suggestion is your average over the last three months, plus a little room.",
+                    "The suggestion is what a usual month costs you, plus a little room.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppTheme.colors.muted,
                     modifier = Modifier.padding(horizontal = PageEdge - ScreenPadding),

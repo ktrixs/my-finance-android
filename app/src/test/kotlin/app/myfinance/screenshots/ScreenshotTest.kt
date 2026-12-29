@@ -1951,10 +1951,10 @@ class ScreenshotTest {
     /** The figure that comes first in a row is the one that puts it there, so the figures go down with the list. */
     @Test fun budgetCategoriesSayWhyTheyComeFirst() {
         val candidates = listOf(
-            BudgetCandidate(Categories.TRANSPORT, averageMinor = 23_812, suggestedMinor = 24_000, spentMinor = 81_600),
-            BudgetCandidate(Categories.EATING_OUT, averageMinor = 64_380, suggestedMinor = 65_000, spentMinor = 1_200),
-            BudgetCandidate(Categories.HEALTH, averageMinor = null, suggestedMinor = null, spentMinor = 8_000),
-            BudgetCandidate(Categories.EDUCATION, averageMinor = 0, suggestedMinor = null, spentMinor = 0),
+            BudgetCandidate(Categories.TRANSPORT, usualMinor = 23_812, suggestedMinor = 24_000, spentMinor = 81_600),
+            BudgetCandidate(Categories.EATING_OUT, usualMinor = 64_380, suggestedMinor = 65_000, spentMinor = 1_200),
+            BudgetCandidate(Categories.HEALTH, usualMinor = null, suggestedMinor = null, spentMinor = 8_000),
+            BudgetCandidate(Categories.EDUCATION, usualMinor = 0, suggestedMinor = null, spentMinor = 0),
         )
         compose.setContent { MyFinanceTheme { CandidateList(candidates, onPick = {}) } }
         compose.onNodeWithText("81,600\u00A0RWF this month, usually 23,800").assertExists()

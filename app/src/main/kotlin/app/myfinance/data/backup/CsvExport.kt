@@ -2,6 +2,7 @@ package app.myfinance.data.backup
 
 import app.myfinance.data.LedgerRow
 import app.myfinance.data.Money
+import app.myfinance.insights.Analytics
 import app.myfinance.insights.CategorySource
 import app.myfinance.insights.Names
 import app.myfinance.parser.Direction
@@ -13,12 +14,13 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Transactions as a spreadsheet (CSV) that Excel and Google Sheets open: one row each, money in as
- * positive amounts and money out as negative, so a column total is what moved.
+ * positive amounts and money out as negative, so a column total is what moved. The last column has what
+ * the app counts of each, so that its total is income less spending, but for the fees.
  */
 object CsvExport {
     val HEADER = listOf(
         "Date", "Time", "Account", "What", "Category", "Counts as", "Payment to make", "Amount", "Fee", "Currency",
-        "Balance after", "Who", "Phone", "Details", "Note", "Sorted by", "Reference", "Amount in RWF",
+        "Balance after", "Who", "Phone", "Details", "Note", "Sorted by", "Reference", "Amount in RWF", "Counted in RWF",
     )
 
     private val DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd")
@@ -54,6 +56,9 @@ object CsvExport {
             text(e.externalId),
             // Binance at the rate of the day; empty while the app knows no rate.
             row.inRwf.txn.takeIf { it.currency == LedgerRow.RWF }?.let { number(signed(it.amountMinor, it.currency, it.direction)) }.orEmpty(),
+            // Nothing for your own money moving, a loan, or what came back.
+            row.inRwf.takeIf { it.txn.currency == LedgerRow.RWF }
+                ?.let { number(signed(if (Analytics.counts(it)) it.countsMinor else 0, it.txn.currency, it.txn.direction)) }.orEmpty(),
         )
     }
 

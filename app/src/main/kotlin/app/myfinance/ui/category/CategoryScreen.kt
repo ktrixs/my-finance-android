@@ -28,7 +28,9 @@ import androidx.lifecycle.viewModelScope
 import app.myfinance.data.AnalyticsRepository
 import app.myfinance.example.FirstDay
 import app.myfinance.insights.BudgetState
+import app.myfinance.insights.Categories
 import app.myfinance.insights.Category
+import app.myfinance.insights.Change
 import app.myfinance.insights.Hue
 import app.myfinance.ui.budgets.BudgetEditorSheet
 import app.myfinance.ui.budgets.BudgetStateLabel
@@ -60,7 +62,6 @@ import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 import javax.inject.Inject
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -140,8 +141,8 @@ fun CategoryContent(
             if (category == null) return@ArrivingList
             val betting = state.betting
             if (betting != null) bettingParts(betting, state) else item("month") { MonthPart(category, state) }
-            // One of your own isn't set from an example.
-            val edit = { editing = true }.takeIf { !state.example }
+            // One of your own isn't set from an example, nor from a month that is over: it would say nothing about that one.
+            val edit = { editing = true }.takeIf { !state.example && state.month == state.currentMonth }
             if (state.canBudget && (edit != null || state.budget != null)) item("budget") { BudgetPart(category, state, edit) }
             if (state.places.isNotEmpty()) {
                 item("places") {
@@ -172,7 +173,7 @@ fun CategoryContent(
             category = category,
             currentMinor = state.budget?.limitMinor,
             suggestedMinor = state.suggestedBudgetMinor,
-            averageMinor = state.averageMinor,
+            usualMinor = state.usualMinor,
             onSave = {
                 onSetBudget(it)
                 editing = false
@@ -200,18 +201,33 @@ private fun MonthPart(category: Category, state: CategoryUiState) {
     ) {
         val muted = AppTheme.colors.muted
         Text(comparisonText(state), style = MaterialTheme.typography.bodyLarge, color = muted)
+        val back = listOfNotNull(
+            state.backMinor.takeIf { it > 0 }?.let { "${moneyText(it, state.currency)} of what you paid came back and is taken off." },
+            state.cameInMinor.takeIf { it > 0 }?.let {
+                (if (state.onlyCameIn) "It came back" else "Another ${moneyText(it, state.currency)} came back") + " from payments the app doesn't know, so it counts as money in."
+            },
+        )
+        if (back.isNotEmpty()) Text(back.joinToString(" "), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = muted)
         if (state.history.any { it.second > 0 }) {
             Spacer(Modifier.height(22.dp))
             MonthBars(state.history, state.currency)
         }
-        state.averageMinor?.takeIf { it > 0 }?.let { average ->
+        val average = state.averageMinor?.takeIf { it > 0 }
+        val months = averageOf(state.averageOf)
+        if (average != null && months != null) {
             Spacer(Modifier.height(12.dp))
-            Text(
-                "On average ${moneyText(average, state.currency)} a month over the last three months.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = muted,
-            )
+            Text("On average ${moneyText(average, state.currency)} a month $months.", style = MaterialTheme.typography.bodyMedium, color = muted)
         }
+    }
+}
+
+/** "from September to November", "in October and November". One month alone has no average. */
+private fun averageOf(months: List<YearMonth>): String? {
+    fun name(month: YearMonth) = month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+    return when (months.size) {
+        0, 1 -> null
+        2 -> "in ${name(months.first())} and ${name(months.last())}"
+        else -> "from ${name(months.first())} to ${name(months.last())}"
     }
 }
 
@@ -256,21 +272,33 @@ private fun BudgetPart(category: Category, state: CategoryUiState, onEdit: (() -
                     Text(", ${budget.daysLeft} days to go", style = MaterialTheme.typography.bodyMedium, color = colors.muted)
                 }
             }
+            if (state.plannedMinor > 0) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "The budget leaves out ${moneyText(state.plannedMinor, "RWF")} that went to payments to make.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                )
+            }
         }
     }
 }
 
+/** "2 payments · 96% less than October". A month that isn't over, or without any, is only told what the one before came to. */
 @Composable
 private fun comparisonText(state: CategoryUiState): String {
-    val count = if (state.count == 1) "1 payment" else "${state.count} payments"
-    val previousName = state.month.minusMonths(1).month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-    if (state.previousMinor <= 0) return count
+    val one = if (state.category == Categories.FEES) "charge" else "payment"
+    val count = when (state.count) {
+        0 -> "No ${one}s"
+        1 -> "1 $one"
+        else -> "${state.count} ${one}s"
+    }
+    if (state.previousMinor <= 0 || state.onlyCameIn) return count
+    val name = state.month.minusMonths(1).month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
     val previous = moneyText(state.previousMinor, state.currency)
-    if (state.month == state.currentMonth) return "$count · $previous in all of $previousName"
-    val percent = ((state.totalMinor - state.previousMinor) * 100.0 / state.previousMinor).roundToInt()
-    return when {
-        kotlin.math.abs(percent) < 3 -> "$count · about the same as $previousName"
-        percent > 0 -> "$count · $percent% more than $previousName"
-        else -> "$count · ${-percent}% less than $previousName"
+    return "$count · " + when {
+        state.month == state.currentMonth -> "$previous in all of $name"
+        state.totalMinor <= 0 -> "$previous in $name"
+        else -> Change(state.totalMinor, state.previousMinor).than(name).replaceFirstChar { it.lowercase() }
     }
 }

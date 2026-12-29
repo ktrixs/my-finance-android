@@ -3,13 +3,13 @@ package app.myfinance.reminders
 import app.myfinance.data.Money
 import app.myfinance.insights.Analytics
 import app.myfinance.insights.Categorized
+import app.myfinance.insights.Change
 import app.myfinance.insights.RecurringPayment
 import app.myfinance.pay.PayRoute
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
  * Where tapping a reminder, or a shortcut on the app's icon, takes you. Reminders are numbered by these, so new ones
@@ -87,16 +87,7 @@ object ReminderText {
         val before = month.minusMonths(1).month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
         val lines = buildList {
             val previous = summary.previousSpentMinor
-            if (previous > 0 && summary.spentMinor > 0) {
-                val change = ((summary.spentMinor - previous) * 100.0 / previous).roundToInt()
-                add(
-                    when {
-                        change > 0 -> "$change% more than $before."
-                        change < 0 -> "${-change}% less than $before."
-                        else -> "The same as $before."
-                    },
-                )
-            }
+            if (previous > 0 && summary.spentMinor > 0) add(Change(summary.spentMinor, previous).than(before) + ".")
             summary.categories.firstOrNull()?.let { add("Most went to ${it.category.name}: ${money(it.amountMinor)}.") }
             if (summary.incomeMinor > 0) add("Money in: ${money(summary.incomeMinor)}.")
             if (saved > 0) add("Saved: ${money(saved)}.")

@@ -65,7 +65,7 @@ object RecurringDetector {
         return all.asSequence()
             .filter {
                 it.txn.currency == currency && it.txn.direction == Direction.DEBIT && it.matchKey != null &&
-                    it.category.type == CategoryType.SPENDING && it.category !in EVERYDAY &&
+                    it.category.type == CategoryType.SPENDING && it.category !in EVERYDAY && it.countsMinor > 0 &&
                     it.txn.template != Template.MOMO_CASH_OUT &&
                     !it.txn.date.isBefore(since) && !it.txn.date.isAfter(today)
             }
@@ -76,7 +76,7 @@ object RecurringDetector {
 
     private fun recurring(key: String, payments: List<Categorized>, today: LocalDate): RecurringPayment? {
         // Several payments on one day (topping up twice) count as one visit.
-        val visits = payments.groupBy { it.txn.date }.toSortedMap().map { (date, list) -> date to list.sumOf { it.txn.amountMinor } }
+        val visits = payments.groupBy { it.txn.date }.toSortedMap().map { (date, list) -> date to list.sumOf { it.countsMinor } }
         if (visits.size < MIN_PAYMENTS) return null
         val gaps = visits.zipWithNext { a, b -> ChronoUnit.DAYS.between(a.first, b.first).toDouble() }
         val gap = median(gaps)

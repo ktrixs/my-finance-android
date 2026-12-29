@@ -10,6 +10,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -138,6 +139,30 @@ class AnalyticsTest {
     }
 
     @Test
+    fun `an average names the months it is of, and the middle one says what is usual`() {
+        val all = categorize(
+            txn(LocalDate.of(2026, 9, 8), 2_000, counterparty = "KIGALI FRESH MARKET LTD"),
+            txn(LocalDate.of(2026, 10, 8), 922_000, counterparty = "CAFE NEZA"),
+            txn(n(3), 30_000, counterparty = "CAFE NEZA"),
+            txn(n(9), 6_000, counterparty = "CAFE NEZA"),
+            txn(d(9), 50_000, counterparty = "CAFE NEZA"),
+        )
+        fun before(month: YearMonth) = Analytics.monthsBefore(all, Categories.EATING_OUT.key, month, 3, "RWF")
+        val three = before(dec)
+        assertEquals(listOf(9 to 0L, 10 to 922_000L, 11 to 36_000L), three.map { it.first.monthValue to it.second })
+        assertEquals(319_333L, Analytics.average(three))
+        // One very large payment says nothing about the next month.
+        assertEquals(36_000L, Analytics.usual(three))
+        // Of two the lower; nothing is known from before September.
+        assertEquals(listOf(9, 10), before(YearMonth.of(2026, 11)).map { it.first.monthValue })
+        assertEquals(0L, Analytics.usual(before(YearMonth.of(2026, 11))))
+        assertNull(Analytics.average(before(YearMonth.of(2026, 9))))
+        assertNull(Analytics.usual(before(YearMonth.of(2026, 9))))
+        // Everything together.
+        assertEquals(listOf(2_000L, 922_000L, 36_000L), Analytics.monthsBefore(all, null, dec, 3, "RWF").map { it.second })
+    }
+
+    @Test
     fun `a past month is compared with all of the month before`() {
         val nov = Analytics.month(sample, YearMonth.of(2026, 11), "RWF", today)
         assertFalse(nov.isCurrent)
@@ -155,14 +180,14 @@ class AnalyticsTest {
             categorize(
                 txn(d(2), 12_000, counterparty = "KIGALI FRESH MARKET LTD"),
                 onBinance(4, 30_000, Template.BINANCE_CARD_PAYMENT),
-                onBinance(6, 5_000, Template.BINANCE_PAY_PURCHASE, Direction.CREDIT, TxKind.REFUND),
+                onBinance(6, 5_000, Template.BINANCE_PAY_PURCHASE, Direction.CREDIT, TxKind.REFUND).copy(counterparty = "KIVU BOOKS"),
                 onBinance(9, 50_000, Template.BINANCE_WITHDRAWAL, kind = TxKind.INTERNAL_TRANSFER, fee = 1_500),
                 onBinance(10, 80_000, Template.BINANCE_DEPOSIT, Direction.CREDIT, TxKind.INTERNAL_TRANSFER),
                 onBinance(11, 7_000, Template.BINANCE_PAY_TRANSFER, Direction.CREDIT, TxKind.INCOME),
             ),
             dec, "RWF", today,
         )
-        // 12,000 + 30,000 + the withdrawal's fee. The refund isn't tied to a purchase, so it is money that came back.
+        // 12,000 + 30,000 + the withdrawal's fee. Nothing was paid to the shop the refund is from, so it is money that came in.
         assertEquals(43_500L, month.spentMinor)
         assertEquals(31_500L, month.fromBinanceMinor)
         assertEquals(listOf(FeeLine("Fees on Binance", 1_500)), month.fees)

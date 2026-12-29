@@ -1,6 +1,7 @@
 package app.myfinance.widget
 
 import app.myfinance.data.Money
+import app.myfinance.insights.Change
 import app.myfinance.ui.home.HomeUiState
 import app.myfinance.ui.home.LeftText
 import app.myfinance.ui.land.pointsLit
@@ -8,7 +9,6 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /** What the home screen widget says: what is left to spend today, everything you have, and this month's spending. */
 data class WidgetContent(
@@ -35,15 +35,9 @@ data class WidgetContent(
             val today = now.toLocalDate()
             val left = home.left
             val summary = home.summary
-            val spentNote = summary?.takeIf { !hideAmounts && it.previousSpentSameDayMinor > 0 }?.let {
-                val before = today.minusMonths(1).month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
-                val change = ((it.spentMinor - it.previousSpentSameDayMinor) * 100.0 / it.previousSpentSameDayMinor).roundToInt()
-                when {
-                    change > 0 -> "$change% more than $before"
-                    change < 0 -> "${-change}% less than $before"
-                    else -> "Same as $before"
-                }
-            } ?: "So far"
+            val spentNote = summary?.takeIf { !hideAmounts && it.previousSpentSameDayMinor > 0 }
+                ?.let { Change(it.spentMinor, it.previousSpentSameDayMinor).than(today.minusMonths(1).month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)) }
+                ?: "So far"
             val accounts = home.wallets.count { it.sharePercent != null }
             return WidgetContent(
                 time = now.format(TIME),

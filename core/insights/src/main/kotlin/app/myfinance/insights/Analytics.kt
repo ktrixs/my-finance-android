@@ -22,11 +22,11 @@ data class PlaceTotal(
     val name: String,
     val matchKey: String?,
     val category: Category,
-    /** What it cost you: at a betting company less what came back, so below 0 when that was more. */
+    /** What it cost you, less what came back: below 0 when a betting company gave back more than it got. */
     val amountMinor: Long,
-    /** How many times you paid it. */
+    /** How many times you paid it. A payment that came back whole is none. */
     val count: Int,
-    /** What came back from a betting company, already taken off [amountMinor]. */
+    /** What came back, already taken off [amountMinor]. */
     val backMinor: Long = 0,
     /** Its MoMoPay code, when another in the same list has the same name. */
     val code: String? = null,
@@ -49,13 +49,13 @@ data class MonthSummary(
     val isCurrent: Boolean,
     /** Days counted so far: today's day for this month, every day for a past one. */
     val daysElapsed: Int,
-    /** Spending, fees included, refunds taken off. */
+    /** Spending, fees included, what came back taken off. */
     val spentMinor: Long,
     val incomeMinor: Long,
     /** Spending categories, largest first; fees are their own row. */
     val categories: List<CategoryTotal>,
     val incomeCategories: List<CategoryTotal>,
-    /** Spending per day, index 0 being the 1st. */
+    /** Spending per day, index 0 being the 1st. They add up to [spentMinor], so a day that betting gave something back can be below 0. */
     val dailySpent: List<Long>,
     val previousDailySpent: List<Long>,
     val places: List<PlaceTotal>,
@@ -76,8 +76,13 @@ data class MonthSummary(
     val fromBinanceMinor: Long = 0,
     /** Why it is more or less than [previousSpentSameDayMinor]: every category's part in the difference, the largest first. */
     val changes: List<CategoryChange> = emptyList(),
+    /** What went out per day, as the lists of payments add it up. */
+    val dailyOut: List<Long> = dailySpent,
 ) {
     val netMinor: Long get() = incomeMinor - spentMinor
+
+    /** What betting gave back of what was put in this month: it is in [dailyOut], and taken off [spentMinor]. */
+    val betBackMinor: Long get() = dailyOut.sum() - spentMinor
     val daysInMonth: Int get() = month.lengthOfMonth()
 }
 
@@ -86,35 +91,45 @@ object Analytics {
     /** What one transaction adds to spending and income. Fees always count as spending. */
     internal data class Effect(val spent: Long, val income: Long, val fee: Long)
 
-    /** What [c] adds to spending, its fee included; below 0 when money came back. */
+    /** What [c] adds to spending, its fee included; below 0 only when betting gave something back. */
     fun spent(c: Categorized): Long = effect(c).let { it.spent + it.fee }
 
     /**
-     * What [c] adds to what a list says went out: the amount for spending (less for a refund) and any fee. What betting
-     * gave back counts as money in there, so that the sums over a list agree with its rows; only a month's figures take
-     * it off what was put in.
+     * What [c] adds to what a list says went out: what it cost and any fee. What betting gave back counts as money in
+     * there, so that the sums over a list agree with its rows; only a month's figures take it off what was put in.
      */
-    fun wentOut(c: Categorized): Long {
-        val t = c.txn
-        val base = when {
-            c.category.type != CategoryType.SPENDING -> 0L
-            t.direction == Direction.DEBIT -> t.amountMinor
-            c.category == Categories.BETTING -> 0L
-            else -> -t.amountMinor
-        }
-        return base + t.feeMinor
+    fun wentOut(c: Categorized): Long = when {
+        c.category != Categories.BETTING -> spent(c)
+        c.txn.direction == Direction.DEBIT -> c.txn.amountMinor + c.txn.feeMinor
+        else -> c.txn.feeMinor
+    }
+
+    /** What [c] adds to what a list says came in, all of what betting gave back included. */
+    fun cameIn(c: Categorized): Long = when {
+        c.category != Categories.BETTING -> earned(c)
+        c.txn.direction == Direction.CREDIT -> c.txn.amountMinor
+        else -> 0
     }
 
     /** What [c] adds to income. */
     fun earned(c: Categorized): Long = effect(c).income
 
+    /**
+     * Whether what a list writes at [c] is in the sums over it. Your own money moving, savings and loans aren't, nor a
+     * payment that came back whole, nor what came back: that is taken off the payment. Its fee is, whatever it is.
+     */
+    fun counts(c: Categorized): Boolean = (c.category.type == CategoryType.SPENDING || c.category.type == CategoryType.INCOME) && c.countsMinor > 0
+
     internal fun effect(c: Categorized): Effect {
         val t = c.txn
-        val signed = if (t.direction == Direction.DEBIT) t.amountMinor else -t.amountMinor
-        return when (c.category.type) {
-            CategoryType.SPENDING -> Effect(spent = signed + c.wonMinor, income = c.wonMinor, fee = t.feeMinor)
-            CategoryType.INCOME -> Effect(spent = 0, income = -signed, fee = t.feeMinor)
-            CategoryType.TRANSFER, CategoryType.LOAN -> Effect(spent = 0, income = 0, fee = t.feeMinor)
+        val debit = t.direction == Direction.DEBIT
+        return when {
+            c.category == Categories.BETTING -> Effect(spent = (if (debit) t.amountMinor else -t.amountMinor) + c.wonMinor, income = c.wonMinor, fee = t.feeMinor)
+            c.category.type == CategoryType.SPENDING && debit -> Effect(spent = c.countsMinor, income = 0, fee = t.feeMinor)
+            // What came back is taken off what was paid; only what there is no payment for came in.
+            c.category.type == CategoryType.SPENDING -> Effect(spent = 0, income = c.countsMinor, fee = t.feeMinor)
+            c.category.type == CategoryType.INCOME -> Effect(spent = 0, income = if (debit) -t.amountMinor else c.countsMinor, fee = t.feeMinor)
+            else -> Effect(spent = 0, income = 0, fee = t.feeMinor)
         }
     }
 
@@ -154,13 +169,13 @@ object Analytics {
         val income = incomeByCategory.values.sumOf { it.first }
         val incomeCategories = totals(incomeByCategory, incomeByCategory(previous).mapValues { it.value.first })
 
-        val daily = daily(current, month)
-        val previousDaily = daily(previous, previousMonth)
+        val daily = daily(current, month, ::spent)
+        val previousDaily = daily(previous, previousMonth, ::spent)
         val sameDay = if (isCurrent) previousDaily.take(minOf(today.dayOfMonth, previousDaily.size)).sum() else previousDaily.sum()
         val byThen = if (isCurrent) spendingByCategory(previous.filter { it.txn.date.dayOfMonth <= today.dayOfMonth }) else previousByCategory
 
         val fees = feeLines(current)
-        val unsorted = current.filter { it.source == CategorySource.UNSORTED && it.txn.direction == Direction.DEBIT }
+        val unsorted = current.filter { it.source == CategorySource.UNSORTED && it.txn.direction == Direction.DEBIT && it.countsMinor > 0 }
         val overdraftUses = current.count { it.txn.template == Template.MOMO_ADVANCE_USED }
         val overdraftFees = current.filter { it.txn.wallet == Wallet.MOMO_ADVANCE }.sumOf { it.txn.feeMinor }
 
@@ -182,13 +197,14 @@ object Analytics {
             previousSpentSameDayMinor = sameDay,
             previousSpentMinor = previousByCategory.values.sumOf { it.first },
             previousIncomeMinor = previous.sumOf { effect(it).income },
-            unsortedMinor = unsorted.sumOf { it.txn.amountMinor },
+            unsortedMinor = unsorted.sumOf { it.countsMinor },
             unsortedPayees = unsorted.map { it.matchKey ?: "#${it.txn.id}" }.distinct().size,
             overdraftUses = overdraftUses,
             overdraftFeesMinor = overdraftFees,
             transactionCount = current.size,
             fromBinanceMinor = current.filter { it.txn.wallet == Wallet.BINANCE }.sumOf(::spent),
             changes = changes(byCategory, byThen),
+            dailyOut = daily(current, month, ::wentOut),
         )
     }
 
@@ -213,16 +229,19 @@ object Analytics {
         return totals
     }
 
-    /** Income per category with how many transactions made it. What was won at betting is under Betting. */
+    /**
+     * Income per category with how many transactions made it. What was won at betting is under Betting, and money back
+     * that the app knows no payment for under what you filed it.
+     */
     private fun incomeByCategory(list: List<Categorized>): Map<Category, Pair<Long, Int>> =
-        list.filter { it.category.type == CategoryType.INCOME || it.wonMinor != 0L }
+        list.filter { if (it.category.type == CategoryType.INCOME) it.backMinor < it.txn.amountMinor else earned(it) != 0L }
             .groupBy { it.category }
             // A bet that took from the winnings isn't one more time money came in.
             .mapValues { (_, group) -> group.sumOf(::earned) to group.count { it.wonMinor >= 0 } }
 
-    private fun daily(list: List<Categorized>, month: YearMonth): List<Long> {
+    private fun daily(list: List<Categorized>, month: YearMonth, what: (Categorized) -> Long): List<Long> {
         val days = LongArray(month.lengthOfMonth())
-        for (c in list) days[c.txn.date.dayOfMonth - 1] += spent(c)
+        for (c in list) days[c.txn.date.dayOfMonth - 1] += what(c)
         return days.toList()
     }
 
@@ -234,14 +253,14 @@ object Analytics {
         }
         .groupBy { people.of(it.matchKey!!) }
         .map { (key, group) ->
-            val (paid, back) = group.partition { it.txn.direction == Direction.DEBIT }
-            val backMinor = back.sumOf { it.txn.amountMinor }
+            val (paid, payouts) = group.partition { it.txn.direction == Direction.DEBIT }
+            val backMinor = payouts.sumOf { it.txn.amountMinor } + paid.sumOf { it.backMinor }
             PlaceTotal(
                 name = Names.payee((group.lastOrNull { it.matchKey == key } ?: group.last()).txn),
                 matchKey = key,
                 category = group.groupingBy { it.category }.eachCount().maxByOrNull { it.value }!!.key,
                 amountMinor = paid.sumOf { it.txn.amountMinor } - backMinor,
-                count = paid.size,
+                count = paid.count { it.countsMinor > 0 },
                 backMinor = backMinor,
             )
         }
@@ -259,10 +278,7 @@ object Analytics {
         for (c in list) {
             val t = c.txn
             add(feeLabel(t), t.feeMinor)
-            if (c.category == Categories.FEES) {
-                val amount = if (t.direction == Direction.DEBIT) t.amountMinor else -t.amountMinor
-                add(if (t.wallet == Wallet.IM_BANK) "Bank charges" else "Other fees", amount)
-            }
+            if (c.category == Categories.FEES) add(if (t.wallet == Wallet.IM_BANK) "Bank charges" else "Other fees", effect(c).spent)
         }
         return lines.map { FeeLine(it.key, it.value) }.filter { it.amountMinor > 0 }.sortedByDescending { it.amountMinor }
     }
@@ -315,6 +331,12 @@ object Analytics {
         else -> -c.txn.amountMinor
     }
 
+    /** What [category] came to in [month], of what is spent or of what comes in. */
+    fun total(all: List<Categorized>, category: Category, month: YearMonth, currency: String): Long {
+        val list = all.filter { it.txn.currency == currency && it.txn.isIn(month) }
+        return ((if (category.type == CategoryType.SPENDING) spendingByCategory(list) else incomeByCategory(list))[category]?.first) ?: 0L
+    }
+
     /** One category's spending for each of the [count] months ending with [end]. */
     fun categoryByMonth(
         all: List<Categorized>,
@@ -332,18 +354,25 @@ object Analytics {
     }
 
     /**
-     * Average monthly spending over the [months] full months before [month], for one category or, with
-     * a null key, everything. Months before your first transaction are not counted.
+     * What each of the [months] full months before [month] cost, the oldest first, for one category or, with a null key,
+     * everything. Months before your first transaction are not among them.
      */
-    fun averageMonthly(all: List<Categorized>, categoryKey: String?, month: YearMonth, months: Int, currency: String): Long? {
+    fun monthsBefore(all: List<Categorized>, categoryKey: String?, month: YearMonth, months: Int, currency: String): List<Pair<YearMonth, Long>> {
         val mine = all.filter { it.txn.currency == currency }
-        val first = mine.minOfOrNull { it.txn.date } ?: return null
-        val counted = (1..months).map { month.minusMonths(it.toLong()) }.filter { !it.isBefore(YearMonth.from(first)) }
-        if (counted.isEmpty()) return null
-        val totals = counted.map { m ->
+        val first = YearMonth.from(mine.minOfOrNull { it.txn.date } ?: return emptyList())
+        return (months downTo 1).map { month.minusMonths(it.toLong()) }.filter { !it.isBefore(first) }.map { m ->
             val byCategory = spendingByCategory(mine.filter { it.txn.isIn(m) })
-            if (categoryKey == null) byCategory.values.sumOf { it.first } else byCategory[Categories.byKey(categoryKey)]?.first ?: 0L
+            m to if (categoryKey == null) byCategory.values.sumOf { it.first } else byCategory[Categories.byKey(categoryKey)]?.first ?: 0L
         }
-        return totals.sum() / counted.size
     }
+
+    /** What an average one of [months] cost; null without any. */
+    fun average(months: List<Pair<YearMonth, Long>>): Long? = if (months.isEmpty()) null else months.sumOf { it.second } / months.size
+
+    /** What the middle one of [months] cost, which one very large payment doesn't change; of an even number the lower of the two. */
+    fun usual(months: List<Pair<YearMonth, Long>>): Long? = months.map { it.second }.sorted().let { it.getOrNull((it.size - 1) / 2) }
+
+    /** The [average] of [monthsBefore]. */
+    fun averageMonthly(all: List<Categorized>, categoryKey: String?, month: YearMonth, months: Int, currency: String): Long? =
+        average(monthsBefore(all, categoryKey, month, months, currency))
 }

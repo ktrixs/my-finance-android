@@ -30,6 +30,20 @@ class PercentsTest {
     }
 
     @Test
+    fun `a change is told in the same words everywhere, and hardly any is none`() {
+        assertEquals("29% more than November", Change(129_000, 100_000).than("November"))
+        assertEquals("4% less than November", Change(96_000, 100_000).than("November"))
+        assertEquals("100% less than November", Change(0, 100_000).than("November"))
+        assertEquals("About the same as November", Change(102_400, 100_000).than("November"))
+        assertEquals("About the same as November", Change(97_600, 100_000).than("November"))
+        assertEquals("3% more" to "than last month", Change(102_500, 100_000).let { it.words to it.against("last month") })
+        assertEquals(-96, Change(36_000, 922_000).percent)
+        assertEquals("240% more than November", Change(340_000, 100_000).than("November"))
+        assertEquals("4 times as much as November", Change(360_000, 100_000).than("November"))
+        assertEquals("18 times as much as November", Change(1_790_000, 100_000).than("November"))
+    }
+
+    @Test
     fun `a part of nothing, or less than nothing, has no share`() {
         assertEquals(listOf(100, 0, 0), wholePercents(listOf(5_000, 0, -1_000)))
         assertEquals(listOf(0, 0), wholePercents(listOf(0, -1_000)))

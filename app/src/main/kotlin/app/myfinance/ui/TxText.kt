@@ -56,6 +56,26 @@ object TxText {
     fun categoryLabel(row: LedgerRow): String =
         row.planned?.name ?: (row.categorized.category.name + if (row.categorized.source == CategorySource.GUESS) " (guess)" else "")
 
+    /** "Transport · MoMo": what it is filed under and which account it is from. */
+    fun filedAndWhere(row: LedgerRow): String = "${categoryLabel(row)} · ${row.wallet.displayName}"
+
+    /**
+     * What a list says of a payment that came back, or of the money that did, in place of the category: the amount of such a
+     * row isn't the one in its message. Null for every other row.
+     */
+    fun cameBack(row: LedgerRow): String? {
+        val c = row.categorized
+        val back = c.back.ifEmpty { return null }
+        val credit = row.entity.direction == Direction.CREDIT
+        return when {
+            !credit && c.countsMinor == 0L -> "All of it came back"
+            !credit -> "${Money.format(c.backMinor, row.entity.currency)} came back"
+            c.countsMinor > 0 -> "The other ${Money.format(c.backMinor, row.entity.currency)} came off what you paid"
+            back.size == 1 -> "Taken off your payment of ${Format.dayMonth(back.first().at.toLocalDate())}"
+            else -> "Taken off ${back.size} of your payments"
+        }
+    }
+
     /** What the transaction counts as, in words; a loan or your own money moving says so. */
     fun kind(row: LedgerRow): String = when (row.categorized.category.type) {
         CategoryType.LOAN -> "Loan"

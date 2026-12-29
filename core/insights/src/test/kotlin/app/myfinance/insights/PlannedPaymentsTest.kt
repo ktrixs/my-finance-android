@@ -2,17 +2,18 @@ package app.myfinance.insights
 
 import app.myfinance.insights.TestTxns.categorize
 import app.myfinance.insights.TestTxns.txn
+import app.myfinance.parser.Direction
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.YearMonth
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.YearMonth
 
 /** Payments to make (school fees, a loan) and the transactions that pay them. Names and amounts are made up. */
 class PlannedPaymentsTest {
@@ -43,6 +44,22 @@ class PlannedPaymentsTest {
         assertTrue(book.forMonth(YearMonth.of(2027, 2)).isEmpty())
         // Nothing before the month you added it.
         assertTrue(book.forMonth(YearMonth.of(2026, 11)).isEmpty())
+    }
+
+    @Test
+    fun `a payment that came back paid nothing, so the next one pays it`() {
+        val sent = txn(LocalDate.of(2026, 12, 23), 450_000, Template.MOMO_REQUEST_TO_PAY, "LAKESIDE STARS SCHOOL")
+        val back = txn(
+            LocalDate.of(2026, 12, 24), 450_000, Template.MOMO_RECEIVED_WITH_SENDER_INFO, "LAKESIDE STARS SCHOOL", Direction.CREDIT, TxKind.REFUND,
+        )
+        val again = txn(LocalDate.of(2027, 1, 5), 450_000, Template.MOMO_REQUEST_TO_PAY, "LAKESIDE STARS SCHOOL")
+        val waiting = PlannedPayments.match(listOf(fees), categorize(sent, back))
+        assertTrue(waiting.links.isEmpty())
+        assertEquals(450_000, waiting.forMonth(december).single().dueMinor)
+        assertEquals(mapOf(again.id to fees.id), PlannedPayments.match(listOf(fees), categorize(sent, back, again)).links)
+        // Said by hand to be the payment, it still paid nothing once it came back.
+        val said = PlannedPayments.match(listOf(fees), categorize(sent.copy(plannedChoice = fees.id), back))
+        assertFalse(said.forMonth(december).single().paid)
     }
 
     @Test

@@ -90,7 +90,7 @@ object SortStateBuilder {
                     label = TxText.title(latest.entity),
                     count = rows.size,
                     // One paid from both MoMo and Binance adds up in RWF.
-                    totalMinor = rows.map { it.inRwf.txn }.filter { it.currency == currency }.sumOf { it.amountMinor },
+                    totalMinor = rows.map { it.inRwf }.filter { it.txn.currency == currency }.sumOf { it.countsMinor },
                     currency = currency,
                     lastDate = latest.categorized.txn.date,
                     likely = ledger.likely.of(latest.inRwf),
