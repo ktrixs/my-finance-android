@@ -136,11 +136,11 @@ class TabsTurnTest {
         val edges = List(28) { frame ->
             passes(16)
             val picture = compose.onRoot().captureToImage().asAndroidBitmap()
-            // Where no sun comes by. The sky is far more blue than red, and what shimmers through the page still a little.
+            // Where no sun comes by. The sky is more blue than red, its rays too, and the page is neither.
             val blue = List(LOW) { y -> picture.getPixel(350, y).let { Color.blue(it) - Color.red(it) } }
-            val edge = blue.indexOfFirst { it < 110 }.let { if (it < 0) LOW else it }
+            val edge = blue.indexOfFirst { it < 20 }.let { if (it < 0) LOW else it }
             val under = blue.drop(edge + 2)
-            assertTrue("$frame: the hill's edge is at $edge, and under it $under", under.all { it < 6 })
+            assertTrue("$frame: the hill's edge is at $edge, and under it $under", under.all { it < 2 })
             edge
         }
         assertEquals("never back up: $edges", edges.sorted(), edges)

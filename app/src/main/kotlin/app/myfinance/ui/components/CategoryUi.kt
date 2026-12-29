@@ -105,7 +105,7 @@ fun HueAvatar(icon: ImageVector, hue: Hue, modifier: Modifier = Modifier, size: 
         modifier.size(size).clip(shape).background(colors.field),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = colors.ink, modifier = Modifier.size(size * 0.52f))
+        Icon(icon, contentDescription = null, tint = colors.icon, modifier = Modifier.size(size * 0.52f))
     }
 }
 

@@ -95,11 +95,11 @@ class AppStartTest {
         return picture
     }
 
-    /** How many dots of two pictures are not the same. Along the edges of what is drawn a few are always a shade off. */
-    private fun Bitmap.apartFrom(other: Bitmap): Int {
+    /** How many dots of two pictures are apart [by] more than so many shades. Along the edges of what is drawn a few always are, a little. */
+    private fun Bitmap.apartFrom(other: Bitmap, by: Int = 48): Int {
         assertEquals("as large", width to height, other.width to other.height)
         val (a, b) = listOf(this, other).map { IntArray(width * height).also { dots -> it.getPixels(dots, 0, width, 0, 0, width, height) } }
-        return a.indices.count { i -> listOf(0, 8, 16).any { abs((a[i] shr it and 0xFF) - (b[i] shr it and 0xFF)) > 48 } }
+        return a.indices.count { i -> listOf(0, 8, 16).any { abs((a[i] shr it and 0xFF) - (b[i] shr it and 0xFF)) > by } }
     }
 
     private fun attribute(name: Int): Int {
@@ -255,7 +255,7 @@ class AppStartTest {
         passes(16)
         val gone = picture()
         assertEquals("only the page is left", 1, IntArray(gone.width * gone.height).also { gone.getPixels(it, 0, gone.width, 0, 0, gone.width, gone.height) }.distinct().size)
-        assertTrue(land.apartFrom(gone) > land.width * land.height / 2)
+        assertTrue("the pale sky and the hills were there", land.apartFrom(gone, by = 24) > land.width * land.height / 2)
     }
 }
 

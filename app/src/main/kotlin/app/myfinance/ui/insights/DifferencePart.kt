@@ -56,7 +56,7 @@ internal fun DifferencePart(page: MonthPage, difference: DifferenceUi) = PagePar
     val colors = AppTheme.colors
     val scale = Scale.of(difference)
     LegendRow(
-        listOf(Key(colors.land.hills.nearPrint, difference.now), Key(colors.land.hills.farPrint, difference.before)),
+        listOf(Key(colors.land.months.nearPrint, difference.now), Key(colors.land.months.farPrint, difference.before)),
         Modifier.padding(horizontal = PageEdge).padding(bottom = 5.dp),
         line = false,
     )

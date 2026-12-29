@@ -204,7 +204,7 @@ internal class Garlands(density: Density, private val width: Float, private val 
     )
     private val paths = strings.map { line -> Path().apply { repeat(41) { i -> line.at(i / 40f).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } } } }
     private val pennant = lineOf(-0.5f, 0f, 0.5f, 0f, 0f, 1.12f, scale = PENNANT.dp.toPx())
-    private val hues = if (colors.dark) listOf(colors.land.sun, GREEN_LIGHT, Color.White, BLUE_LIGHT) else listOf(colors.land.flag.near, Color.White, colors.land.sun, FLAG.first())
+    private val hues = if (colors.dark) listOf(colors.land.sun, GREEN_LIGHT, Color.White, BLUE_LIGHT) else listOf(FLAG.first(), colors.land.sun, colors.land.flag.near)
 
     /** [letDown] is how far each of the two has come down from above the screen. They hang higher for a sun that is closer to the top than they are. */
     fun DrawScope.draw(seconds: Float, topOfSun: Float, letDown: (Int) -> Float) = strings.forEachIndexed { s, line ->

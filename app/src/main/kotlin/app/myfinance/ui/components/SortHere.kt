@@ -283,7 +283,7 @@ private fun LikelyPill(category: Category, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(categoryIcon(category), contentDescription = null, tint = hue.ink, modifier = Modifier.size(16.dp))
+        Icon(categoryIcon(category), contentDescription = null, tint = hue.icon, modifier = Modifier.size(16.dp))
         Text(shortName(category), style = pillText(), color = hue.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

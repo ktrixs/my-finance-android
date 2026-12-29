@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import app.myfinance.ui.components.FLAG
 import app.myfinance.ui.motion.Motion
 import app.myfinance.ui.theme.AppColors
 import kotlin.math.PI
@@ -24,12 +25,11 @@ import kotlin.math.sin
 /** Fireworks for the first days of a year: sparks cut like diamonds fly out in three rings, and go out. */
 internal class Fireworks(density: Density, private val size: Size, private val top: Float, colors: AppColors) : Density by density {
     private val spark = lineOf(-1f, 0f, 0f, -0.32f, 1f, 0f, 0f, 0.32f)
-    private val white = Color.White
     private val hues = if (colors.dark) {
-        listOf(colors.land.sun to GREEN_LIGHT, GREEN_LIGHT to white, white to colors.land.sun, BLUE_LIGHT to colors.land.sun)
+        listOf(colors.land.sun to GREEN_LIGHT, GREEN_LIGHT to Color.White, Color.White to colors.land.sun, BLUE_LIGHT to colors.land.sun)
     } else {
-        val green = colors.land.flag.near
-        listOf(white to colors.land.sun, colors.land.sun to white, green to colors.land.sun, white to green)
+        val (blue, _, green) = FLAG
+        listOf(blue to colors.land.sun, colors.land.sun to green, green to colors.land.sun, blue to green)
     }
 
     fun DrawScope.draw(seconds: Float, there: Float) = BURSTS.forEachIndexed { i, burst ->
