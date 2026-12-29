@@ -212,10 +212,13 @@ internal class PagesAddUp(
         }
         // Every day in the list of all, month by month, against the bars and the income of the month in Insights.
         val all = ActivityStateBuilder.build(ledger, summaries.map { it.wallet }, "", WalletFilter.ALL, FlowFilter.ALL, today)
+        val onBinance = ActivityStateBuilder.build(ledger, summaries.map { it.wallet }, "", WalletFilter.BINANCE, FlowFilter.ALL, today).takeIf { it.wallet == WalletFilter.BINANCE }
         for ((month, days) in all.days.groupBy { YearMonth.from(it.date) }) {
             val m = Analytics.month(ledger.inRwf, month, LedgerRow.RWF, today)
             days.forEach { day -> same("Activity, ${day.date} in Insights", day.spentMinor, m.dailyOut[day.date.dayOfMonth - 1]) }
             same("Activity, what came in in $month", days.sumOf { day -> day.items.sumOf(::green) }, m.incomeMinor + m.betBackMinor)
+            val there = onBinance?.days.orEmpty().filter { YearMonth.from(it.date) == month }.sumOf { day -> day.items.sumOf(::black) }
+            same("Activity, on Binance in $month and in Insights", there, m.fromBinanceMinor)
         }
     }
 
@@ -297,5 +300,9 @@ internal class PagesAddUp(
             val back = PayeeStateBuilder.build(ledger, person.key, today, currency = person.currency).loan ?: continue
             if (person.balanceMinor != 0L) same("Loans, ${person.name}", own.balanceMinor, (back.lentMinor - back.backMinor).let { if (back.youLent) it else -it })
         }
+        // What Insights says of every month's loans leads to what is owed now.
+        val steps = ledger.loans.accounts.filter { it.currency == LedgerRow.RWF }.flatMap { it.entries }
+        val months = steps.map { YearMonth.from(it.at) }.distinct().map { InsightsStateBuilder.build(ledger, budgets, it, LedgerRow.RWF, today).loans!! }
+        same("Loans, month by month", page.owedToYouMinor - page.youOweMinor, months.sumOf { it.lentMinor - it.paidYouBackMinor - it.borrowedMinor + it.youPaidBackMinor })
     }
 }
