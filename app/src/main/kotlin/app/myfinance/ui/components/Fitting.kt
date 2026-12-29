@@ -1,5 +1,6 @@
 package app.myfinance.ui.components
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
@@ -24,6 +25,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.unbroken
 
 // What gives way when the text is set large on the phone, or its screen is narrow.
 
@@ -92,20 +95,46 @@ fun nameLines(): Int = if (largeText()) 2 else 1
 @ReadOnlyComposable
 fun linesOf(names: List<String>): List<String> = if (largeText()) names.flatMap { it.split(' ') } else names
 
-/** Whether the screen is too narrow, for the size its text is set to, to have words and a figure beside each other. */
+/**
+ * Whether the screen is too narrow, for the size its text is set to, to have words and a figure beside each other. [roomy] is
+ * how wide it has to be for that at the usual text size.
+ */
 @Composable
 @ReadOnlyComposable
-fun tightRows(): Boolean = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < ROOMY * (16.sp.toDp() / 16.dp) }
+fun tightRows(roomy: Dp = ROOMY): Boolean = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() < roomy * (16.sp.toDp() / 16.dp) }
 
 /** The name of what a row in a list is about. */
 @Composable
 fun RowName(name: String, modifier: Modifier = Modifier, color: Color = Color.Unspecified, lines: Int = nameLines()) =
     Text(name, modifier, color = color, style = MaterialTheme.typography.titleMedium, maxLines = lines, overflow = TextOverflow.Ellipsis)
 
-/** The [words] of a row in a list, and at its [end] how much: beside each other, or under each other where rows are tight. */
+/**
+ * The small line under a name in a list, made of [parts] with a dot between them: "Every month · Education payments". Each part
+ * stays in one piece and a line ends only after a dot, as long as the longest part fits the room there is. In less room than that
+ * the words of a part go over two lines, because a part held in one piece would then be cut in the middle of a word.
+ */
 @Composable
-fun RowScope.WordsAndEnd(end: @Composable ColumnScope.() -> Unit, words: @Composable ColumnScope.() -> Unit) {
-    if (tightRows()) {
+fun DottedLine(parts: List<String>, modifier: Modifier = Modifier) {
+    val style = MaterialTheme.typography.bodySmall
+    BoxWithConstraints(modifier) {
+        val whole = rememberWidest(parts.map { it.unbroken() + CAPTION_DOT.trimEnd() }, style) <= maxWidth
+        Text(dotted(parts, whole), style = style, color = AppTheme.colors.muted)
+    }
+}
+
+/** [parts] with a dot between them. No line begins with the dot, and where each part is [whole] a line ends only after one. */
+fun dotted(parts: List<String>, whole: Boolean = true): String = parts.joinToString(CAPTION_DOT) { if (whole) it.unbroken() else it }
+
+/** Between the parts of a caption: a line may end after it. */
+const val CAPTION_DOT = "\u00A0· "
+
+/**
+ * The [words] of a row in a list, and at its [end] how much: beside each other, or under each other where rows are tight, which
+ * is on a screen less than [roomy] wide at the usual text size.
+ */
+@Composable
+fun RowScope.WordsAndEnd(end: @Composable ColumnScope.() -> Unit, roomy: Dp = ROOMY, words: @Composable ColumnScope.() -> Unit) {
+    if (tightRows(roomy)) {
         Column(Modifier.weight(1f)) {
             words()
             Spacer(Modifier.height(4.dp))
@@ -122,3 +151,9 @@ private const val LARGE_TEXT = 1.25f
 
 /** How wide a screen has to be for words and a figure beside each other, at the usual text size. */
 private val ROOMY = 270.dp
+
+/**
+ * The same for a row that ends with words of its own ("15,000 RWF to go") beside a [DottedLine] of several parts: on less
+ * than this the line is squeezed into a few letters a row, and its words are cut in two.
+ */
+val ROOMY_FOR_WORDS_AT_THE_END = 340.dp

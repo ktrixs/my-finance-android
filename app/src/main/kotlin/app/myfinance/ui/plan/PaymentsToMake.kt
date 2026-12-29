@@ -42,10 +42,12 @@ import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppDialog
 import app.myfinance.ui.components.AppSwitch
 import app.myfinance.ui.components.AppTextField
+import app.myfinance.ui.components.DottedLine
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.NoticeCard
 import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.PagePart
+import app.myfinance.ui.components.ROOMY_FOR_WORDS_AT_THE_END
 import app.myfinance.ui.components.RowName
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SmallButton
@@ -63,18 +65,12 @@ import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 
-/**
- * "Once" or "Every month", the category that pays it, and when it was paid, or the last part of it. Each of these stays
- * on one line, and a line ends after a dot, never before one.
- */
-fun paymentCaption(status: PlannedStatus): String = listOfNotNull(
+/** "Once" or "Every month", the category that pays it, and when it was paid, or the last part of it: the parts of a [DottedLine]. */
+fun paymentCaption(status: PlannedStatus): List<String> = listOfNotNull(
     if (status.payment.monthly) "Every month" else "Once",
     status.payment.category?.let { "${it.name} payments" },
-    status.lastPaid?.let { (if (status.paid) "paid on " else "part paid on ") + Format.dayMonth(it) },
-).joinToString(CAPTION_DOT) { it.unbroken() }
-
-/** Between the parts of a caption: a line may end after it. */
-const val CAPTION_DOT = "\u00A0· "
+    status.lastPaid?.let { (if (status.paid) "paid on " else "part paid on ") + Format.dayMonth(it).unbroken() },
+)
 
 /** Paid, part paid or still to pay. */
 @Composable
@@ -207,9 +203,10 @@ fun PaymentsPart(payments: List<PlannedStatus>, onAdd: () -> Unit, onEdit: (Plan
                         AmountText(status.dueMinor, "RWF", style = Figures.row, showCurrency = false)
                         PaymentStateLabel(status)
                     },
+                    roomy = ROOMY_FOR_WORDS_AT_THE_END,
                 ) {
                     RowName(status.payment.name)
-                    Text(paymentCaption(status), style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.muted)
+                    DottedLine(paymentCaption(status))
                 }
             }
         }

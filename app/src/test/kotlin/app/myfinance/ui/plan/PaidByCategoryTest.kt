@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -30,6 +31,7 @@ import app.myfinance.ui.home.HomeStateBuilder
 import app.myfinance.ui.theme.MyFinanceTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,9 +71,32 @@ class PaidByCategoryTest {
     fun `after the answer the plan says what pays it, and asks no more`() {
         compose.setContent { MyFinanceTheme { PlanContent(planOf(data.feesByCardLedger(cardWas = education, tuitionIs = education))) } }
         compose.onNodeWithText(question).assertDoesNotExist()
-        // Each part on one line, and December's two parts are not all of it yet.
-        compose.onNodeWithText("Every\u00A0month\u00A0· Education\u00A0payments\u00A0· part\u00A0paid\u00A0on\u00A015\u00A0Dec").performScrollTo().assertIsDisplayed()
+        // December's two parts are not all of it yet.
+        compose.onNodeWithText(underTuition).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("15,000\u00A0RWF to go").assertIsDisplayed()
+    }
+
+    private val underTuition = "Every\u00A0month\u00A0· Education\u00A0payments\u00A0· part\u00A0paid\u00A0on\u00A015\u00A0Dec"
+
+    @Test
+    fun `beside the words where there is room, what is still to pay`() {
+        compose.setContent { MyFinanceTheme { PlanContent(planOf(data.feesByCardLedger(cardWas = education, tuitionIs = education))) } }
+        compose.onNodeWithText(underTuition).performScrollTo()
+        // The row is one thing to a screen reader, so its two texts are found apart from it.
+        val words = compose.onNodeWithText(underTuition, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val toGo = compose.onNodeWithText("15,000\u00A0RWF to go", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("$words $toGo", toGo.left >= words.right && toGo.top < words.bottom)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun `and under them on a narrow phone, where beside it they were squeezed into a few letters a line`() {
+        compose.setContent { MyFinanceTheme { PlanContent(planOf(data.feesByCardLedger(cardWas = education, tuitionIs = education))) } }
+        compose.onNodeWithText(underTuition).performScrollTo()
+        // The row is one thing to a screen reader, so its two texts are found apart from it.
+        val words = compose.onNodeWithText(underTuition, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val toGo = compose.onNodeWithText("15,000\u00A0RWF to go", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("$words $toGo", toGo.top >= words.bottom)
     }
 
     @Test

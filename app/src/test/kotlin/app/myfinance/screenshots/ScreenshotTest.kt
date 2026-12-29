@@ -920,6 +920,13 @@ class ScreenshotTest {
     @Test @Config(qualifiers = TALLEST)
     fun planPaidByCategoryDark() = shoot("12-plan-paid-by-category-dark", dark = true) { PlanContent(feesPlan("education")) }
 
+    /** The same on Budgets, where the line under Tuition begins with its amount and is the longest there is. */
+    @Test @Config(qualifiers = TALL)
+    fun budgetsPaidByCategory() = shoot("04-budgets-paid-by-category") {
+        val ledger = data.feesByCardLedger(cardWas = "education", tuitionIs = "education")
+        BudgetsContent(BudgetsStateBuilder.build(ledger, data.budgets, true, data.today, PlanSettings(salaryMinor = 865_000, savePercent = 20), data.summaries))
+    }
+
     /** Before the card is sorted, the plan can only say that part of the spending wasn't. */
     @Test @Config(qualifiers = TALLEST)
     fun planBeforeTheCardIsSorted() = shoot("12-plan-card-not-sorted") {

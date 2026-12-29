@@ -299,7 +299,9 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
   keys wherever it is asked for (`PinPad`), and the last digit is all it takes where the app knows how many there are.
 - **Nothing important is cut.** With large text or on a narrow phone a figure goes under its name (`WordsAndEnd`), names get
   a second line (`RowName`), a line that has to stay one gets smaller (`Shrinking`), and so do words side by side, all by
-  the same amount (`rememberFitting`). In a sentence no line ends between an amount and its currency (`moneyText`).
+  the same amount (`rememberFitting`). In a sentence no line ends between an amount and its currency (`moneyText`). A
+  small line of several parts with dots between them ends a line after a dot where its longest part has room, and between
+  two words where it has not (`DottedLine`): look at such a line on a phone 360 dp wide at the usual text size too.
 
 All of it stands still where Android's animations are off, and a screen reader hears figures as words.
 

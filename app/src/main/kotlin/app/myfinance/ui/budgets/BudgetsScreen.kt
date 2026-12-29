@@ -69,6 +69,7 @@ import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppSheet
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.CategoryAvatar
+import app.myfinance.ui.components.DottedLine
 import app.myfinance.ui.components.ExamplePill
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.LocalExplainExample
@@ -76,6 +77,7 @@ import app.myfinance.ui.components.NoticeCard
 import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.PagePart
 import app.myfinance.ui.components.PartTitle
+import app.myfinance.ui.components.ROOMY_FOR_WORDS_AT_THE_END
 import app.myfinance.ui.components.RollingAmount
 import app.myfinance.ui.components.RowName
 import app.myfinance.ui.components.ScreenPadding
@@ -107,7 +109,6 @@ import app.myfinance.ui.motion.Sinks
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.motion.grownTo
-import app.myfinance.ui.plan.CAPTION_DOT
 import app.myfinance.ui.plan.PaymentStateLabel
 import app.myfinance.ui.plan.paymentCaption
 import app.myfinance.ui.rememberTabListState
@@ -342,15 +343,17 @@ private fun PlanPart(salaryMinor: Long, state: BudgetsUiState, onOpen: () -> Uni
         }
         Spacer(Modifier.height(8.dp))
         payments.forEach { status ->
-            PlanLine(AppIcons.Banknote, Hue.YELLOW, status.payment.name, moneyText(status.dueMinor, "RWF") + CAPTION_DOT + paymentCaption(status)) { PaymentStateLabel(status) }
+            PlanLine(AppIcons.Banknote, Hue.YELLOW, status.payment.name, listOf(moneyText(status.dueMinor, "RWF")) + paymentCaption(status)) { PaymentStateLabel(status) }
         }
         if (plan.saveMinor > 0) {
             PlanLine(
                 AppIcons.PiggyBank,
                 Hue.AQUA,
                 "Saved so far",
-                "${moneyText(state.savedMinor, "RWF")} of ${moneyText(plan.saveMinor, "RWF")} · " +
+                listOf(
+                    "${moneyText(state.savedMinor, "RWF")} of ${moneyText(plan.saveMinor, "RWF")}",
                     if (state.spentFromBinance) "after what you spent from Binance" else "filed under Savings & crypto",
+                ),
             ) { SavedStateLabel(state.savedMinor, plan.saveMinor) }
         }
     }
@@ -360,13 +363,13 @@ private class PlanShare(val name: String, val minor: Long, val color: Color)
 
 /** Something the plan sets money aside for, and how far it is this month. */
 @Composable
-private fun PlanLine(icon: ImageVector, hue: Hue, name: String, about: String, state: @Composable () -> Unit) {
+private fun PlanLine(icon: ImageVector, hue: Hue, name: String, about: List<String>, state: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = PageEdge, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         HueAvatar(icon, hue)
         Spacer(Modifier.width(14.dp))
-        WordsAndEnd(end = { state() }) {
+        WordsAndEnd(end = { state() }, roomy = ROOMY_FOR_WORDS_AT_THE_END) {
             RowName(name)
-            Text(about, style = MaterialTheme.typography.bodySmall, color = AppTheme.colors.muted)
+            DottedLine(about)
         }
     }
 }
