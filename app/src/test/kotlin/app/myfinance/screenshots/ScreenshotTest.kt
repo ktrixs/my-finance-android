@@ -1636,6 +1636,12 @@ class ScreenshotTest {
     @Test @Config(qualifiers = TALL)
     fun settingsDark() = shoot("20-settings-dark", dark = true) { Settings(chosen = Appearance.DARK) }
 
+    @Test @Config(qualifiers = "w411dp-h2900dp-xhdpi")
+    fun settingsWhole() = still("20-settings-whole") { Settings(chosen = Appearance.LIGHT) }
+
+    @Test @Config(qualifiers = "w411dp-h2900dp-xhdpi")
+    fun settingsWholeDark() = still("20-settings-whole-dark", dark = true) { Settings(chosen = Appearance.DARK) }
+
     @Test @Config(qualifiers = "w360dp-h2600dp-xhdpi")
     fun settingsLargestText() = still("20-settings-text-2.0") { Settings(textSize = 2f) }
 

@@ -22,7 +22,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -36,6 +35,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import app.myfinance.ui.components.FoldedNote
+import app.myfinance.ui.components.logoColors
 import app.myfinance.ui.motion.AppStart
 import app.myfinance.ui.motion.LocalAppStart
 import app.myfinance.ui.motion.Motion
@@ -94,13 +95,15 @@ internal fun rememberSeason(): Season = remember { Season.on(LocalDate.now()) }
 @Composable
 fun StartScreen() {
     val land = AppTheme.colors.land
+    val dark = AppTheme.colors.dark
     val point = remember { sunPoint() }
+    val note = remember(dark) { FoldedNote(logoColors(dark)) }
     Spacer(
         Modifier.fillMaxSize().drawBehind {
             val stand = standsAtStart(size)
             drawRect(land.sky)
-            drawSun(size.center, stand.radius, point, land, shine = 0f)
-            drawTile(size.center, stand.logo)
+            drawSun(stand.sun, stand.radius, point, land, shine = 0f)
+            note.run { draw(stand.sun, stand.radius) }
         },
     )
 }
@@ -126,7 +129,7 @@ internal fun Modifier.hurries(start: AppStart?): Modifier =
 internal fun topOfSky(): Float = WindowInsets.statusBars.getTop(LocalDensity.current) * 0.6f
 
 /**
- * The app's name under the sun, letter after letter, and a line of what it has to say. Both go where the sun goes and are as
+ * The app's name under the logo, letter after letter, and a line of what it has to say. Both go where the logo goes and are as
  * large as it is. [name] and [line] are how much there is left to see of each of them.
  */
 @Composable
@@ -160,7 +163,7 @@ internal fun AppNameComes(
                     if (nameLeft == 0f && lineLeft == 0f) return@onDrawBehind
                     val now = stands(size)
                     val large = now.radius / first.radius
-                    val top = now.sun.y + now.radius * SUN_REACH + 4.dp.toPx() * small * large
+                    val top = now.sun.y + now.radius * FoldedNote.DOWN + 6.dp.toPx() * small * large
                     withTransform({
                         translate(now.sun.x, top)
                         scale(large, large, Offset.Zero)
@@ -180,7 +183,7 @@ internal fun AppNameComes(
     )
 }
 
-/** How high the sun, the app's name and the line under it are together, for a sun of 1 across its middle. */
-internal const val SUN_AND_NAME = 3.5f
+/** How high the logo, the app's name and the line under it are together, for a sun that goes 1 out. */
+internal const val LOGO_AND_NAME = SUN_REACH + FoldedNote.DOWN + 1.7f
 private const val NAME = "My Finance"
 private val NAME_SIZE = 60.dp

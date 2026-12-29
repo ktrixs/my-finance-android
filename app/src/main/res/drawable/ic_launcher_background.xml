@@ -1,4 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#121514" />
-</shape>
+<!-- The sky of the app's icon, with the rays of the sun in it. Written by tools/draw_logo.py. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#4FA6F8"
+        android:pathData="M0,0 H108 V108 H0 Z" />
+    <path
+        android:fillColor="#63B1FB"
+        android:pathData="M54,45.5 L153.69,53.35 L148.26,78.88 Z" />
+    <path
+        android:fillColor="#63B1FB"
+        android:pathData="M54,45.5 L136.41,102.14 L118.94,121.54 Z" />
+    <path
+        android:fillColor="#63B1FB"
+        android:pathData="M54,45.5 L97.05,135.76 L72.22,143.83 Z" />
+    <path
+        android:fillColor="#63B1FB"
+        android:pathData="M54,45.5 L46.15,145.19 L20.62,139.76 Z" />
+    <path
+        android:fillColor="#63B1FB"
+        android:pathData="M54,45.5 L-2.64,127.91 L-22.04,110.44 Z" />
+    <path
+        android:fillColor="#63B1FB"
+        android:pathData="M54,45.5 L-36.26,88.55 L-44.33,63.72 Z" />
+    <path
+        android:fillColor="#63B1FB"
+        android:pathData="M54,45.5 L-45.69,37.65 L-40.26,12.12 Z" />
+    <path
+        android:fillColor="#63B1FB"
+        android:pathData="M54,45.5 L-28.41,-11.14 L-10.94,-30.54 Z" />
+    <path
+        android:fillColor="#63B1FB"
+        android:pathData="M54,45.5 L10.95,-44.76 L35.78,-52.83 Z" />
+    <path
+        android:fillColor="#63B1FB"
+        android:pathData="M54,45.5 L61.85,-54.19 L87.38,-48.76 Z" />
+    <path
+        android:fillColor="#63B1FB"
+        android:pathData="M54,45.5 L110.64,-36.91 L130.04,-19.44 Z" />
+    <path
+        android:fillColor="#63B1FB"
+        android:pathData="M54,45.5 L144.26,2.45 L152.33,27.28 Z" />
+</vector>

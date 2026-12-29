@@ -40,8 +40,8 @@ data class NoteColors(val paper: Color, val pattern: Color, val ink: Color) {
 }
 
 /**
- * The land that the app opens on and that every tab begins with: the three colours of the logo as its sky, its sun and
- * its hills. Light is that land by day, dark is it at night. What is written on the sky is always ink: neither green nor
+ * The land that the app opens on and that every tab begins with: its sky, its sun, which is the one in the logo, and its
+ * hills. Light is that land by day, dark is it at night. What is written on the sky is always ink: neither green nor
  * red reads well on it.
  */
 @Immutable

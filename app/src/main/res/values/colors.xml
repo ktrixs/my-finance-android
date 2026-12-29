@@ -2,8 +2,12 @@
     <!-- The sky that the app opens with, by day. -->
     <color name="start_sky">#78BDFF</color>
 
+    <!-- The sides of the logo's note, in the light and in the shade. The sun behind it is the same by day and at night. -->
+    <color name="logo_light">#FFFFFF</color>
+    <color name="logo_shade">#15305C</color>
+
     <!-- Behind the app's mark on a notification. -->
-    <color name="notification">#121514</color>
+    <color name="notification">#15305C</color>
 
     <!-- The home screen widget, on the app's sky: its rays, sun, boxes and inks. It goes by the phone. -->
     <color name="widget_ray">#8AC6FF</color>

@@ -1,34 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-    What Android shows while the app starts: the app's icon as a tile of 128dp on a sun of 184dp, in the middle of the 288dp
-    that Android 12 and later take for it, of which a circle of 192dp is sure to be seen. StartScreen draws the same where
-    the app takes over, so that nothing jumps (AppStartTest compares the two).
--->
+<!-- What Android shows while the app starts. StartScreen draws the same where the app takes over. Written by tools/draw_logo.py. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:width="288dp"
     android:height="288dp"
-    android:viewportWidth="162"
-    android:viewportHeight="162"
+    android:viewportWidth="288"
+    android:viewportHeight="288"
     tools:ignore="VectorRaster">
-    <!-- 162 units are 288dp, so the icon's 108 stand in the middle, each as large as on the tile. -->
-    <group
-        android:translateX="27"
-        android:translateY="27">
-        <path
-            android:fillColor="#FFD233"
-            android:pathData="M54,2.25 A51.75,51.75 0 0 1 54,105.75 A51.75,51.75 0 0 1 54,2.25 Z" />
-        <path
-            android:fillColor="#121514"
-            android:pathData="M41.04,18 H66.96 A23.04,23.04 0 0 1 90,41.04 V66.96 A23.04,23.04 0 0 1 66.96,90 H41.04 A23.04,23.04 0 0 1 18,66.96 V41.04 A23.04,23.04 0 0 1 41.04,18 Z" />
-        <path
-            android:fillColor="#FFD233"
-            android:pathData="M30,45.3 L42,31.8 L54,45.3 L66,31.8 L78,45.3 L78,53.8 L66,40.3 L54,53.8 L42,40.3 L30,53.8 Z" />
-        <path
-            android:fillColor="#AFD6FF"
-            android:pathData="M30,56.5 L42,43 L54,56.5 L66,43 L78,56.5 L78,65 L66,51.5 L54,65 L42,51.5 L30,65 Z" />
-        <path
-            android:fillColor="#FFB8DA"
-            android:pathData="M30,67.7 L42,54.2 L54,67.7 L66,54.2 L78,67.7 L78,76.2 L66,62.7 L54,76.2 L42,62.7 L30,76.2 Z" />
-    </group>
+    <path
+        android:fillColor="#FFD233"
+        android:pathData="M144,82.81 A36.54,36.54 0 0 1 144,155.89 A36.54,36.54 0 0 1 144,82.81 Z" />
+    <path
+        android:fillColor="@color/logo_light"
+        android:pathData="M106.59,102.82 L108.91,102.82 L108.91,161.4 L106.59,161.4 Z M142.84,155.6 L145.16,155.6 L145.16,203.45 L142.84,203.45 Z M179.09,102.82 L181.41,102.82 L181.41,161.4 L179.09,161.4 Z" />
+    <path
+        android:fillColor="@color/logo_light"
+        android:pathData="M71.5,155.6 L107.75,100.5 L107.75,161.4 L80.09,203.45 L71.5,203.45 Z" />
+    <path
+        android:fillColor="@color/logo_shade"
+        android:pathData="M144,155.6 L107.75,100.5 L107.75,161.4 L135.41,203.45 L144,203.45 Z" />
+    <path
+        android:fillColor="@color/logo_light"
+        android:pathData="M144,155.6 L180.25,100.5 L180.25,161.4 L152.59,203.45 L144,203.45 Z" />
+    <path
+        android:fillColor="@color/logo_shade"
+        android:pathData="M216.5,155.6 L180.25,100.5 L180.25,161.4 L207.91,203.45 L216.5,203.45 Z" />
 </vector>

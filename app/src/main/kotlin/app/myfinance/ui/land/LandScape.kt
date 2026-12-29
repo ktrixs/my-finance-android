@@ -18,9 +18,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
@@ -37,7 +35,10 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
-import app.myfinance.ui.components.drawLogo
+import app.myfinance.ui.components.FoldedNote
+import app.myfinance.ui.components.LOGO_SUN
+import app.myfinance.ui.components.SUN_DOWN
+import app.myfinance.ui.components.logoColors
 import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.LandColors
 import kotlin.math.PI
@@ -50,34 +51,41 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 
 /**
- * How the land stands on the screen, in pixels: the middle of the sun, how far out it goes and how large the logo in it is,
- * where the peaks of the closest hills are, how far the others stand above them, and how steep all of them are.
+ * How the land stands on the screen, in pixels: the middle of the sun, how far out it goes and how much there is of the logo's
+ * [note] in front of it, where the peaks of the closest hills are, how far the others stand above them, and how steep all of
+ * them are.
  */
 @Immutable
-internal data class Stand(val sun: Offset, val radius: Float, val logo: Float, val hills: Float, val apart: Float, val steep: Float)
+internal data class Stand(val sun: Offset, val radius: Float, val note: Float, val hills: Float, val apart: Float, val steep: Float)
 
 internal fun lerp(from: Stand, to: Stand, part: Float) = Stand(
     lerp(from.sun, to.sun, part),
     lerp(from.radius, to.radius, part),
-    lerp(from.logo, to.logo, part),
+    lerp(from.note, to.note, part),
     lerp(from.hills, to.hills, part),
     lerp(from.apart, to.apart, part),
     lerp(from.steep, to.steep, part),
 )
 
-/** As Android's own start screen has it: only the sun with the logo in it, in the middle, and the hills still under the screen. */
-internal fun Density.standsAtStart(size: Size) =
-    Stand(Offset(size.width / 2, size.height / 2), START_SUN.toPx(), START_LOGO.toPx(), size.height, 86.dp.toPx(), 1f)
+/** As Android's own start screen has it: only the logo, with the middle of its tile in the middle, and the hills still under the screen. */
+internal fun Density.standsAtStart(size: Size) = Stand(
+    sun = Offset(size.width / 2, size.height / 2 - (36f - SUN_DOWN) * START_UNIT.toPx()),
+    radius = LOGO_SUN * START_UNIT.toPx(),
+    note = 1f,
+    hills = size.height,
+    apart = 86.dp.toPx(),
+    steep = 1f,
+)
 
-/** With the app's name under the sun. It is lower when something hangs in the sky, and always clear of the hills. */
+/** With the app's name under the logo. It is lower when something hangs in the sky, and always clear of the hills. */
 internal fun Density.standsWithName(size: Size, season: Season): Stand {
     val small = nameScale(size)
-    val radius = 108.dp.toPx() * small
+    val radius = NAMED_SUN.toPx() * small
     val hills = size.height - 88.dp.toPx() * small
     val apart = 82.dp.toPx() * small
-    val lowest = hills - 2 * apart - 16.dp.toPx() * small - (SUN_AND_NAME - SUN_REACH) * radius
-    val down = if (season == Season.EVERY_DAY) 0.4f else 0.45f
-    return Stand(Offset(size.width / 2, minOf(size.height * down, lowest)), radius, 132.dp.toPx() * small, hills, apart, steep = small)
+    val lowest = hills - 2 * apart - 16.dp.toPx() * small - (LOGO_AND_NAME - SUN_REACH) * radius
+    val down = if (season == Season.EVERY_DAY) 0.31f else 0.36f
+    return Stand(Offset(size.width / 2, minOf(size.height * down, lowest)), radius, note = 1f, hills, apart, steep = small)
 }
 
 /** With the closest hill over the whole screen, and the sun gone up from behind it. */
@@ -108,7 +116,7 @@ internal class LandLife(private val tilt: Tilt, still: Boolean = false) {
         }
         var last = withFrameNanos { it }
         while (true) {
-            if (seconds > awakeUntil) {
+            if (seconds > awakeUntil && jump(seconds) == 0f) {
                 snapshotFlow { awakeUntil }.first { it > seconds }
                 last = withFrameNanos { it }
             }
@@ -211,6 +219,7 @@ internal fun LandScape(
                 val faces = if (season == Season.HOLIDAYS) faces(colors) else null
                 val fireworks = if (season == Season.NEW_YEAR) Fireworks(this, size, top, colors) else null
                 val fair = if (season == Season.EVERY_DAY) FairSky(this, size, top, colors) else null
+                val note = FoldedNote(logoColors(colors.dark))
                 onDrawBehind {
                     val time = came()
                     val seconds = life.seconds
@@ -218,12 +227,11 @@ internal fun LandScape(
                     val left = leaves()
                     val next = ahead?.at(left)
                     val turned = if (next == null) left else Turning.turned(left)
-                    val goal = stands(size).let {
-                        when {
-                            left == 0f -> it
-                            next == null -> lerp(it, overAll(size, it), left)
-                            else -> lerp(it, it.copy(sun = next.sun.middle, radius = next.sun.radius, logo = 0f), turned)
-                        }
+                    val stood = stands(size)
+                    val goal = when {
+                        left == 0f -> stood
+                        next == null -> lerp(stood, overAll(size, stood), left)
+                        else -> lerp(stood, stood.copy(sun = next.sun.middle, radius = next.sun.radius), turned)
                     }
                     val begins = if (returns) goal.copy(sun = Offset(goal.sun.x, goal.hills - 2 * goal.apart + goal.radius * 1.4f)) else start
                     val up = sprung(time, damping = 0.8f, stiffness = 150f)
@@ -237,14 +245,18 @@ internal fun LandScape(
                     if (gone < 1f) withTransform({ translate(0f, -gone * size.height * 0.6f) }) {
                         fair?.run { draw(seconds, way, ::comes) }
                         fireworks?.run { draw(seconds, way) }
-                        garlands?.run { draw(seconds, ::comes) }
+                        garlands?.run { draw(seconds, topOfSun = now.sun.y - now.radius * SUN_REACH, ::comes) }
                         faces?.let { with(life.hanging) { draw(it, land.thread, long) { i -> comes(i + 1) } } }
                     }
 
-                    val swells = 1f + 0.045f * hop()
+                    val jumps = if (gone > 0f) 0f else maxOf(hop(), jump(seconds))
                     val shine = if (returns) 1f else sprung(time - 140f, damping = 0.6f, stiffness = 180f)
-                    drawSun(now.sun, now.radius * swells, point, land, shine, turnTo(-seconds * TURNS, 0f, every = 360f / SUN_POINTS, if (next == null) 0f else turned))
-                    drawTile(now.sun, now.logo, seconds, hop())
+                    val sun = now.sun - Offset(0f, 0.12f * jumps * now.radius)
+                    drawSun(sun, now.radius, point, land, shine, turnTo(-seconds * TURNS, 0f, every = 360f / SUN_POINTS, if (next == null) 0f else turned))
+                    // The sun leaves without it, and the hills come up over it. Where the app comes back, it has only to fold itself.
+                    val at = if (returns) stood else lerp(start, stood, up)
+                    val fold = if (returns) sprung(time - 60f, damping = 0.55f, stiffness = 170f) else 1f + 0.3f * swung(time)
+                    note.run { draw(at.sun + Offset(0f, (turned + 1f - at.note) * 3f * at.radius), at.radius, fold * (1f + 0.17f * jumps), alpha = at.note * (1f - turned)) }
                     hills.run { draw(now, if (returns) null else time, life.aslant, next?.edge, left) }
                 }
             },
@@ -276,17 +288,14 @@ internal fun DrawScope.drawSun(middle: Offset, radius: Float, point: Path, land:
     drawCircle(land.sun, radius, middle)
 }
 
-/** The app's logo in the sun. Its bands go up and down one after the other now and then, and a little with every [hop]. */
-internal fun DrawScope.drawTile(middle: Offset, size: Float, seconds: Float = 0f, hop: Float = 0f) {
-    val tile = Rect(middle - Offset(size / 2, size / 2), Size(size, size))
-    if (size < 1f) return
-    drawRoundRect(LOGO_TILE, tile.topLeft, tile.size, CornerRadius(size * 0.32f))
-    drawLogo(tile) { band ->
-        val t = ((seconds - 1.2f) % WAVES_EVERY - 0.11f * band) / 0.55f
-        val wave = if (seconds > 1.2f && t in 0f..1f) sin(t * PI.toFloat()) else 0f
-        -0.05f * wave - 0.03f * (3 - band) * hop
-    }
+/** How far the logo has jumped by itself, from 0 to 1: it does now and then, so that it is never just a picture. */
+private fun jump(seconds: Float): Float {
+    val part = ((seconds - JUMPS_FIRST) % JUMPS_EVERY) / 0.5f
+    return if (seconds > JUMPS_FIRST && part < 1f) 0.6f * sin(part * PI.toFloat()) else 0f
 }
+
+/** How far something is pushed out of its place that swings there [time] milliseconds after a knock. */
+private fun swung(time: Float): Float = if (time <= 0f) 0f else (time / 1000f).let { exp(-5f * it) * sin(14f * it) }
 
 /** The three rows of hills. The closest is the page itself, for what stands on it. */
 internal class LandHills(density: Density, private val size: Size, land: LandColors, page: Color, print: Color) : Density by density {
@@ -346,19 +355,22 @@ internal fun sprung(time: Float, damping: Float, stiffness: Float): Float {
     return 1f - exp(-damping * quick * seconds) * (cos(swings * seconds) + damping * quick / swings * sin(swings * seconds))
 }
 
-/** How large the logo and the sun behind it are on Android's start screen: the same as in drawable/start_logo.xml. */
-internal val START_LOGO = 128.dp
-internal val START_SUN = 92.dp
+/** How large each of the 72 parts of the logo's tile is on Android's start screen: the same as in tools/draw_logo.py. */
+private val START_UNIT = 2.9.dp
 
-/** The tile of the logo, which is the same by day and at night: it always stands on the sun. */
-internal val LOGO_TILE = Color(0xFF121514)
+/** How far out the sun goes when the app's name stands under it. */
+private val NAMED_SUN = 66.dp
+
+/** What is around the dot that stands for a day on the sun, by day and at night. */
+internal val ON_THE_SUN = Color(0xFF121514)
 
 /** How far the rays turn in a second, in degrees. */
 private const val TURNS = 4f
 
 /** How rays that stand still are turned: with none of their edges level or upright, which across a whole screen looks like a seam. */
 internal const val LEVEL = 90f / RAYS
-private const val WAVES_EVERY = 4.2f
+private const val JUMPS_FIRST = 2.6f
+private const val JUMPS_EVERY = 4.2f
 
 /** What a tap does to something that hangs, in dp a second. */
 private const val NUDGE = 260f

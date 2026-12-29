@@ -55,7 +55,7 @@ internal fun sunOver(many: Int, read: Int?): State<Float> = key(many > 1) {
 
 /** The day that the sun is over, as a dot in [ink] that reads on the sun as well. */
 internal fun DrawScope.drawDay(sun: Offset, ink: Color) {
-    drawCircle(LOGO_TILE, 6.5.dp.toPx(), sun)
+    drawCircle(ON_THE_SUN, 6.5.dp.toPx(), sun)
     drawCircle(ink, 4.dp.toPx(), sun)
 }
 

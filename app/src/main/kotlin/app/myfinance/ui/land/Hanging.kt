@@ -63,16 +63,24 @@ internal class Pendulum(var turn: Float = 0f, private var speed: Float = 0f) {
 
 /**
  * What hangs on a thread, [across] the screen: how long its thread is under the app's name, and on the page after it. It
- * goes down [high] times its size from there.
+ * goes down [high] times its size from there. Where a page has no room for the coin under the basket, it stays out of sight.
  */
 internal enum class Hung(val across: Float, private val length: Float, private val lengthLater: Float, val size: Float, private val high: Float, val turn: Float) {
-    BAUBLE(across = 0.155f, length = 204f, lengthLater = 142f, size = 34f, high = 2.06f, turn = 0.42f),
-    BASKET(across = 0.775f, length = 132f, lengthLater = 58f, size = 31f, high = 2.5f, turn = -0.36f),
-    COIN(across = 0.905f, length = 290f, lengthLater = 178f, size = 29f, high = 2f, turn = 0.3f),
+    BAUBLE(across = 0.155f, length = 204f, lengthLater = 142f, size = 34f, high = 2.06f, turn = 0.3f),
+    BASKET(across = 0.775f, length = 132f, lengthLater = 58f, size = 31f, high = 2.5f, turn = -0.3f),
+    COIN(across = 0.905f, length = 290f, lengthLater = 178f, size = 29f, high = 2f, turn = 0.2f),
     ;
 
     /** How long its thread is once a page is [there], whose words begin so many dp [down]: it hangs above them. */
-    fun thread(there: Float, down: Float): Float = lerp(length, minOf(lengthLater, down - high * size), there.coerceIn(0f, 1f))
+    fun thread(there: Float, down: Float): Float {
+        val room = down - high * size
+        val later = if (this == COIN && room < UNDER_THE_BASKET) -high * size - Hanging.ABOVE else minOf(lengthLater, room)
+        return lerp(length, later, there.coerceIn(0f, 1f))
+    }
+
+    private companion object {
+        const val UNDER_THE_BASKET = 130f
+    }
 }
 
 /** The three on their threads, for as long as the land is there. How long those are is asked for each time, in dp. */
@@ -113,7 +121,7 @@ internal class Hanging {
         }
     }
 
-    private companion object {
+    companion object {
         const val ABOVE = 10
     }
 }
@@ -144,8 +152,10 @@ internal fun Density.faces(colors: AppColors): Map<Hung, Face> {
                         PathOperation.Difference,
                     )
                 }
-                val mark = zigzags(r, -0.44f..0.44f, wave = 0.44f, rise = 0.28f, high = 0.17f, 0.7f, 1f, 1.3f)
-                Face(listOf(whole to land.sun, rim to COIN_RIM, mark to print))
+                // It is the logo's sun, with the note on it.
+                fun side(end: Float, peak: Float) = lineOf(end, 0.98f, peak, 0.57f, peak, 1.03f, lerp(peak, end, 0.76f), 1.34f, end, 1.34f, scale = r)
+                val note = Path().apply { listOf(side(-0.54f, -0.27f), side(0f, -0.27f), side(0f, 0.27f), side(0.54f, 0.27f)).forEach { addPath(it) } }
+                Face(listOf(whole to land.sun, rim to COIN_RIM, note to Color.White, side(0f, -0.27f) to print, side(0.54f, 0.27f) to print))
             }
             Hung.BASKET -> {
                 val lid = Path().apply {
@@ -196,11 +206,12 @@ internal class Garlands(density: Density, private val width: Float, private val 
     private val pennant = lineOf(-0.5f, 0f, 0.5f, 0f, 0f, 1.12f, scale = PENNANT.dp.toPx())
     private val hues = if (colors.dark) listOf(colors.land.sun, PINK, Color.White, BLUE) else listOf(colors.land.ink, PINK, colors.land.sun, Color.White)
 
-    /** [letDown] is how far each of the two has come down from above the screen. */
-    fun DrawScope.draw(seconds: Float, letDown: (Int) -> Float) = strings.forEachIndexed { s, line ->
+    /** [letDown] is how far each of the two has come down from above the screen. They hang higher for a sun that is closer to the top than they are. */
+    fun DrawScope.draw(seconds: Float, topOfSun: Float, letDown: (Int) -> Float) = strings.forEachIndexed { s, line ->
         val down = letDown(s)
         if (down <= 0f) return@forEachIndexed
-        translate(top = top - (1f - down) * 170.dp.toPx()) {
+        val higher = (top + MIDDLE.dp.toPx() - topOfSun).coerceAtLeast(0f)
+        translate(top = top - higher - (1f - down) * 170.dp.toPx()) {
             drawPath(paths[s], colors.land.thread, style = Stroke(1.6.dp.toPx()))
             val count = (line.length / PENNANT_EVERY.dp.toPx()).roundToInt()
             repeat(count) { i ->
@@ -240,10 +251,13 @@ internal class Garlands(density: Density, private val width: Float, private val 
     private companion object {
         const val PENNANT = 23
         const val PENNANT_EVERY = 25
+
+        /** How far down they go in the middle of the screen, where the sun is. */
+        const val MIDDLE = 92
     }
 }
 
-/** The pink and the blue of the logo, which are the same by day and at night. */
+/** The pink and the blue of the notes by day, for what hangs there by day and at night. */
 internal val PINK = Color(0xFFFFB8DA)
 internal val BLUE = Color(0xFFAFD6FF)
 private val COIN_RIM = Color(0xFFE9B300)
