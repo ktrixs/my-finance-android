@@ -160,9 +160,10 @@ data class AppSettings(
     companion object {
         /**
          * Goes up when a version reads alerts better, so that the ones already saved are read again once and
-         * corrected. 1: keeps a payment and its charge apart, and puts alerts saved twice together (v0.5.4).
+         * corrected. 1: keeps a payment and its charge apart, and puts alerts saved twice together (v0.5.4). 2: sees a balance
+         * below zero, and finds any alert that never reached the app before it says that one is missing (v0.17.0).
          */
-        const val ALERT_READING = 1
+        const val ALERT_READING = 2
 
         /** Goes up when a version reads SMS that earlier ones left out, so that the inbox is read for them once. 1: MoKash's (v0.5.4). */
         const val SMS_READING = 1

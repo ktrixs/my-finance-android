@@ -15,7 +15,8 @@ import kotlin.math.abs
  * - the alert isn't there in full yet: the row takes its details, and keeps your category, note and links;
  * - it is: the row is a copy of it, so it goes, and what you sorted on it moves to the full one.
  *
- * An alert that was there in full all along may name who it was for better than the app could read it then.
+ * An alert that was there in full all along may name who it was for better than the app could read it then, or a balance
+ * below zero, which it read without its minus until v0.17.0.
  */
 object EarlierAlerts {
     /** The email behind a row saved from a subject is dated to the second; a minute leaves room for rounding. */
@@ -47,9 +48,10 @@ object EarlierAlerts {
         return if (full == null) complete(transactions, row, entity) else merge(transactions, row, full)
     }
 
-    /** [saved] with who the money went to or came from as [entity] says it. */
+    /** [saved] with who the money went to or came from, and what it left on the account, as [entity] says it. */
     private fun asReadNow(saved: TransactionEntity, entity: TransactionEntity): TransactionEntity = saved.copy(
         kind = entity.kind,
+        balanceAfterMinor = entity.balanceAfterMinor ?: saved.balanceAfterMinor,
         counterparty = entity.counterparty,
         counterpartyPhone = entity.counterpartyPhone,
         counterpartyWallet = entity.counterpartyWallet,

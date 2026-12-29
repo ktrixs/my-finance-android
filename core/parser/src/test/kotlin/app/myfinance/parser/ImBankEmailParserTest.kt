@@ -1,10 +1,10 @@
 package app.myfinance.parser
 
+import java.math.BigDecimal
+import java.time.OffsetDateTime
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Test
-import java.math.BigDecimal
-import java.time.OffsetDateTime
 
 class ImBankEmailParserTest {
 
@@ -39,6 +39,16 @@ class ImBankEmailParserTest {
         assertEquals(java.time.LocalDate.of(2026, 12, 15), tx.valueDate)
         assertEquals(OffsetDateTime.parse("2026-12-15T19:04+02:00"), tx.timestamp)
         assertEquals(0, BigDecimal("35").compareTo(tx.balanceAfter))
+    }
+
+    @Test
+    fun `a balance below zero is read as one`() {
+        for (minus in listOf("-", "\u2212")) {
+            val html = fixture("debit_rwf.html").replace("> 35 RWF <", "> ${minus}1,250.00 RWF <")
+            val tx = parsed(email("IMBank RW Transaction Alert [Debit: 25,900 RWF]", html))
+            assertEquals(0, BigDecimal("-1250").compareTo(tx.balanceAfter), minus)
+            assertEquals(0, BigDecimal("25900").compareTo(tx.amount), minus)
+        }
     }
 
     @Test

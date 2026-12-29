@@ -13,6 +13,7 @@ import app.myfinance.parser.ParserContext
 import app.myfinance.parser.ParserEngine
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Wallet
+import java.time.Instant
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -24,7 +25,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.time.Instant
 
 /**
  * I&M alerts saved from their subject alone get their details when the same email is read again in full, keeping
@@ -114,6 +114,18 @@ class EarlierAlertsTest {
         assertNull(EarlierAlerts.settle(dao, now, sentAt))
         assertEquals(-1L, dao.insert(now))
         assertEquals(now.copy(id = id, categoryKey = "groceries", note = "Market day"), dao.everything().single())
+    }
+
+    @Test
+    fun `a balance below zero that was read without its minus is put right`() = runBlocking {
+        val wallet = bankWallet()
+        val (now, sentAt) = entity(wallet, subject("275.00"), body("275.00", "2016 / S900001", "00:25", "-1,250.00", "LEDGER FEE"), "2026-12-21T22:25:10Z")
+        assertEquals(-1_250L, now.balanceAfterMinor)
+        val id = dao.insert(now.copy(balanceAfterMinor = 1_250))
+
+        assertNull(EarlierAlerts.settle(dao, now, sentAt))
+        assertEquals(-1L, dao.insert(now))
+        assertEquals(now.copy(id = id), dao.everything().single())
     }
 
     @Test
