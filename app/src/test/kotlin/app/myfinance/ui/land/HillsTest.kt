@@ -98,7 +98,7 @@ class HillsTest {
     fun `hills that only move are the same few paintings all the way`() {
         lateinit var colors: AppColors
         compose.setContent { MyFinanceTheme(false) { colors = AppTheme.colors } }
-        val hills = compose.runOnIdle { LandHills(phone, screen, colors.land, colors.page, colors.print) }
+        val hills = compose.runOnIdle { LandHills(phone, screen, colors.land.flag, colors.page, colors.print) }
         val stand = Stand(Offset(540f, 700f), 280f, 0f, hills = 1610.3f, apart = 214.6f, steep = 0.83f)
         val all = (0..90).flatMap { frame ->
             painted { hills.run { draw(stand, time = 16.6f * frame, aslant = 0.4f - 0.0071f * frame) } }

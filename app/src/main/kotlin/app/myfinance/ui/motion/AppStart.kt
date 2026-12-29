@@ -19,8 +19,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * How the app opens. The screen that Android shows while it starts has the app's logo in the sky, and so does the first
- * picture the app draws, at the same place and as large. From there the land comes up around it with the app's name,
+ * How the app opens. The screen that Android shows while it starts has the app's logo as a sun in the sky, and so does the
+ * first picture the app draws, at the same place and as large. From there the land comes up around it with the app's name,
  * is looked at for a moment, and goes over into the page that the app opens with. That moment is what the app needs for
  * reading its figures anyway, and a finger on the screen ends it.
  *

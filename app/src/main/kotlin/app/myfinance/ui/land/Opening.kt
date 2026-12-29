@@ -35,8 +35,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import app.myfinance.ui.components.FoldedNote
-import app.myfinance.ui.components.logoColors
+import app.myfinance.ui.components.LogoBands
 import app.myfinance.ui.motion.AppStart
 import app.myfinance.ui.motion.LocalAppStart
 import app.myfinance.ui.motion.Motion
@@ -95,15 +94,14 @@ internal fun rememberSeason(): Season = remember { Season.on(LocalDate.now()) }
 @Composable
 fun StartScreen() {
     val land = AppTheme.colors.land
-    val dark = AppTheme.colors.dark
     val point = remember { sunPoint() }
-    val note = remember(dark) { FoldedNote(logoColors(dark)) }
+    val bands = remember { LogoBands() }
     Spacer(
         Modifier.fillMaxSize().drawBehind {
             val stand = standsAtStart(size)
             drawRect(land.sky)
             drawSun(stand.sun, stand.radius, point, land, shine = 0f)
-            note.run { draw(stand.sun, stand.radius) }
+            drawLogo(stand.sun, stand.radius * stand.face, bands)
         },
     )
 }
@@ -129,7 +127,7 @@ internal fun Modifier.hurries(start: AppStart?): Modifier =
 internal fun topOfSky(): Float = WindowInsets.statusBars.getTop(LocalDensity.current) * 0.6f
 
 /**
- * The app's name under the logo, letter after letter, and a line of what it has to say. Both go where the logo goes and are as
+ * The app's name under the sun, letter after letter, and a line of what it has to say. Both go where the sun goes and are as
  * large as it is. [name] and [line] are how much there is left to see of each of them.
  */
 @Composable
@@ -163,7 +161,7 @@ internal fun AppNameComes(
                     if (nameLeft == 0f && lineLeft == 0f) return@onDrawBehind
                     val now = stands(size)
                     val large = now.radius / first.radius
-                    val top = now.sun.y + now.radius * FoldedNote.DOWN + 6.dp.toPx() * small * large
+                    val top = now.sun.y + now.radius * SUN_REACH + 4.dp.toPx() * small * large
                     withTransform({
                         translate(now.sun.x, top)
                         scale(large, large, Offset.Zero)
@@ -183,7 +181,7 @@ internal fun AppNameComes(
     )
 }
 
-/** How high the logo, the app's name and the line under it are together, for a sun that goes 1 out. */
-internal const val LOGO_AND_NAME = SUN_REACH + FoldedNote.DOWN + 1.7f
+/** How high the sun, the app's name and the line under it are together, for a sun that goes 1 out. */
+internal const val SUN_AND_NAME = 3.5f
 private const val NAME = "My Finance"
 private val NAME_SIZE = 60.dp

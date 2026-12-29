@@ -70,8 +70,8 @@ internal class BalanceHills(
 
     /** Being further away, it doesn't go down as far as the rest when the land is drawn down. */
     override fun DrawScope.behind() = translate(top = -FAR_LAGS * rise.pull.down) {
-        drawPath(farGround, colors.land.far)
-        repeat(FAR_BANDS) { translate(top = 2 * BAND.toPx() * it) { drawPath(farBand, colors.land.farPrint) } }
+        drawPath(farGround, colors.land.hills.far)
+        repeat(FAR_BANDS) { translate(top = 2 * BAND.toPx() * it) { drawPath(farBand, colors.land.hills.farPrint) } }
     }
 
     override fun DrawScope.hills() {

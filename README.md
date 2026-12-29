@@ -160,11 +160,12 @@ for it.
 ## How it looks and moves
 
 The app is a land of straight lines, and money in it is drawn as printed notes. The land has a blue sky with wide rays, a
-yellow sun with 24 points, pink hills far away, yellow ones closer by, and the closest hill is the page itself. The app's logo
-is both in one: a note that is folded into an M, with the sun coming up behind it ([The logo](#the-logo)). Light is the day and
-dark is the night over the same land. Each was chosen for itself (`ui/theme/Theme.kt`): neither is the other one turned around.
-At night the notes, hills and tiles are a little deeper than by day, so that they don't dazzle, but as lively and still with
-dark ink on them. Yellow and orange turned down to the darkness of the page would be brown.
+yellow sun with 24 points, pink hills far away, yellow ones closer by, and the closest hill is the page itself. Where the
+app's logo stands, in the sun that the app opens with, the hills are yellow and green: with the sky over them they are in the
+colours of the flag of Rwanda, like the logo ([The logo](#the-logo)). Light is the day and dark is the night over the same
+land. Each was chosen for itself (`ui/theme/Theme.kt`): neither is the other one turned around. At night the notes, hills and
+tiles are a little deeper than by day, so that they don't dazzle, but as lively and still with dark ink on them. Yellow and
+orange turned down to the darkness of the page would be brown.
 
 A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/land`, `ui/motion`):
 
@@ -188,8 +189,8 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
 - **A note stands for money** (`PrintedNote`): the accounts on Home, a payment that went through, an electricity token, and
   what the page of a payment, a category or your loans begins with, in the colour of its category (`PageLead`). Its print is
   after [imigongo](https://en.wikipedia.org/wiki/Imigongo), Rwanda's art of zigzags, diamonds and spirals in raised bands, a
-  different one for each account (`Pattern`). What stands on a note or on the sky takes the colours that read there (`OnNote`,
-  `OnSky`).
+  different one for each account (`Pattern`). The app's own logo is an M of the same bands. What stands on a note or on the
+  sky takes the colours that read there (`OnNote`, `OnSky`).
 - **What you tap becomes the next page.** A page grows out of the note, row or button that was touched, and folds back into
   it (`Opening`). `Modifier.opensNext` marks the part it grows out of.
 - **One land turns into the next.** From one tab to another, and from the PIN to the tab behind it, the sun goes over to where
@@ -211,12 +212,13 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
   (`ColourChange`) and isn't put together again for it, so nothing may keep a colour it was first drawn in: `ScreenshotTest`
   changes every page over and compares. Android 12 and later are told too (`tellAndroid`), so that the screen Android shows
   while the app starts has the same colours. The widget goes by the phone, like the rest of the home screen.
-- **The app opens on its land** (`AppStart`, `LandScape`). Android shows the app's logo from the tap on (`start_logo.xml` since
-  Android 12, `start_window.xml` before that). The app's first picture has it at the same place. From there its note folds and
-  springs open, and the hills come up with the app's name while the figures are read. Then the closest hill rises and brings the PIN's
-  keys, or the first page of the setup. It takes a second and a quarter. A tap ends it, a reminder, the widget and a shortcut
-  leave it out, and so does a switch in Settings. `AppStartTest` compares the three pictures dot by dot, so change them together.
-  Nothing moves before Android has handed its screen over: it gives an app two seconds for that, and helps itself after them.
+- **The app opens on its land** (`AppStart`, `LandScape`). Android shows the sun with the logo in it from the tap on
+  (`start_logo.xml` since Android 12, `start_window.xml` before that). The app's first picture has both at the same place.
+  From there the logo waves once like a flag, and the hills come up with the app's name while the figures are read. Then the
+  closest hill rises and brings the PIN's keys, or the first page of the setup. It takes a second and a quarter. A tap ends
+  it, a reminder, the widget and a shortcut leave it out, and so does a switch in Settings. `AppStartTest` compares the three
+  pictures dot by dot, so change them together. Nothing moves before Android has handed its screen over: it gives an app two
+  seconds for that, and helps itself after them.
 - **The land is dressed for the time of year** (`Season`): clouds and a paper plane, or stars at night; from 10 to 30 December
   strings of pennants or lights, and a bauble, a coin and a lidded basket that swing with the phone and with a finger
   (`Hanging`, `Tilt`); fireworks from 31 December to 3 January. None of it comes down over what a page says, and no hill
@@ -237,14 +239,19 @@ All of it stands still where Android's animations are off, and a screen reader h
 
 ### The logo
 
-A note folded into an M, and the sun coming up behind it. By day its shaded sides are navy, at night light blue. It is on the
-phone's icon, the start screen, the PIN page, the first page of the setup, the coin that hangs in the sky for the holidays, and
-in one colour on themed icons and notifications.
+An M of three zigzag bands in the colours of the flag of Rwanda, always on white, by day and at night. From the top down they
+are blue (Pantone 299 C), yellow (RAL 1023) and green (RAL 6029), as in
+[the law on the flag](https://crwflags.com/FotW/Flags/rw.html). The logo is on the phone's icon, on the white face of the sun
+that the app opens with, over the PIN, on the first page of the setup and in Settings, and in one colour on themed icons,
+notifications and the coin that hangs in the sky for the holidays.
+
+It is neither the flag itself nor an emblem of the state. Nothing beside it, on a store page either, may make the app look like
+one of the government's: [Google Play](https://support.google.com/googleplay/android-developer/answer/9888374) doesn't allow
+that.
 
 `tools/draw_logo.py` writes all the pictures of it that Android needs from one set of measures, and with `--svg <folder>` the
-same for a store page or a website. Where it moves, the app draws it itself (`FoldedNote`), by the same measures: change them
-together. `AppStartTest` compares the two dot by dot. The phone's icon has the logo by day at all times, since phones keep an
-icon as it was first drawn.
+same for a store page or a website. Where it moves, the app draws it itself (`LogoBands`), by the same measures: change them
+together. `AppLogoTest` and `AppStartTest` compare the two dot by dot.
 
 ### The typeface
 
