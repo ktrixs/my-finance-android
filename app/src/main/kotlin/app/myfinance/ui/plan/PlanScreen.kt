@@ -70,6 +70,7 @@ import app.myfinance.ui.components.ShareBar
 import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.ThousandsSeparators
 import app.myfinance.ui.components.WordsAndEnd
+import app.myfinance.ui.components.aboveKeyboard
 import app.myfinance.ui.components.markOf
 import app.myfinance.ui.components.moneyText
 import app.myfinance.ui.components.roughMoneyText
@@ -268,6 +269,7 @@ fun PlanContent(
     var editingPayment by remember { mutableStateOf<PlannedPayment?>(null) }
     val scroll = rememberScrollState()
     Scaffold(
+        Modifier.aboveKeyboard(),
         topBar = { AppTopBar("Plan from your salary", onBack = onBack, over = scroll) },
         containerColor = AppTheme.colors.page,
     ) { padding ->

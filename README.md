@@ -240,6 +240,8 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
   the thing it is about, a button is small (`SmallButton`).
 - **Figures follow the hand.** The app has its own number keys (`KeyPad`), typed digits come into their places
   (`TypedNumber`), and a percentage is dragged on a ruler (`PercentRuler`) while everything that depends on it moves along.
+- **What you type in stays in sight.** A page that needs the phone's own keyboard ends where that begins
+  (`Modifier.aboveKeyboard`), so the field that is written in is scrolled up to above it (`RoomForKeyboardTest`).
 - **A company's logo says whose account or number it is** (`Company`), always next to its name and never for the app itself. See
   [Companies' logos](#companies-logos) before a release on Google Play.
 - **Light, dark, or as the phone is** (`Appearance`), chosen at the top of Settings. The app changes over while it is open

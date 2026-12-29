@@ -61,6 +61,7 @@ import app.myfinance.ui.components.RowName
 import app.myfinance.ui.components.ScreenPadding
 import app.myfinance.ui.components.SwitchRow
 import app.myfinance.ui.components.WordsAndEnd
+import app.myfinance.ui.components.aboveKeyboard
 import app.myfinance.ui.components.moneyWords
 import app.myfinance.ui.components.nameLines
 import app.myfinance.ui.icons.AppIcons
@@ -294,6 +295,7 @@ fun BuyUsdtContent(
     val linking = state.linking
     val list = rememberLazyListState()
     Scaffold(
+        Modifier.aboveKeyboard(),
         topBar = {
             if (linking != null) {
                 AppTopBar("Paid with", subtitle = if (linking.p2p) "A P2P buy from Binance" else "USDT that came to Binance", onBack = onBack, over = list)

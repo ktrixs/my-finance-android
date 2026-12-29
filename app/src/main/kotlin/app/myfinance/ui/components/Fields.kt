@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +39,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusProperties
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -58,6 +61,16 @@ import app.myfinance.ui.theme.typed
 private val FieldShape = RoundedCornerShape(18.dp)
 private val PADDING = 9.dp
 private val FieldPadding = PaddingValues(horizontal = 18.dp, vertical = PADDING)
+
+/**
+ * For a page with something to type in. It ends where the keyboard begins, so the field that is written in is scrolled up to
+ * where it can be seen. Sheets and dialogs see to that themselves.
+ */
+@Composable
+fun Modifier.aboveKeyboard(): Modifier = background(AppTheme.colors.page).imePadding()
+
+/** A field with a state of its own would only keep the line that is written in above the keyboard, not the whole box around it. */
+private fun Modifier.wholeInSight() = focusProperties { focusRect = FocusProperties.UnsetFocusRect }
 
 /** Something to type in: a soft box, with a line in ink around it for as long as the keyboard writes there, or in red where it can't be right. */
 @Composable
@@ -230,7 +243,7 @@ fun AppTextField(
     val presses = remember { MutableInteractionSource() }
     BasicTextField(
         state,
-        modifier.defaultMinSize(minWidth = TextFieldDefaults.MinWidth, minHeight = MIN_HEIGHT),
+        modifier.wholeInSight().defaultMinSize(minWidth = TextFieldDefaults.MinWidth, minHeight = MIN_HEIGHT),
         textStyle = MaterialTheme.typography.bodyLarge.typed.copy(color = AppTheme.colors.ink),
         cursorBrush = SolidColor(AppTheme.colors.ink),
         keyboardOptions = keyboardOptions,
@@ -256,7 +269,7 @@ fun AppSecretField(
     val presses = remember { MutableInteractionSource() }
     BasicSecureTextField(
         state,
-        modifier.tellsError(isError).defaultMinSize(minWidth = TextFieldDefaults.MinWidth, minHeight = MIN_HEIGHT),
+        modifier.tellsError(isError).wholeInSight().defaultMinSize(minWidth = TextFieldDefaults.MinWidth, minHeight = MIN_HEIGHT),
         inputTransformation = inputTransformation,
         textStyle = MaterialTheme.typography.bodyLarge.typed.copy(color = AppTheme.colors.ink),
         cursorBrush = SolidColor(AppTheme.colors.ink),

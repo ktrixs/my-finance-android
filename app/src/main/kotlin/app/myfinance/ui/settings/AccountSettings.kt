@@ -36,6 +36,7 @@ import app.myfinance.ui.components.PageWords
 import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.StatusLine
 import app.myfinance.ui.components.WalletSwitchRow
+import app.myfinance.ui.components.aboveKeyboard
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.theme.AppTheme
 import java.time.Instant
@@ -52,6 +53,7 @@ fun AccountSettingsScreen(type: Wallet, onBack: () -> Unit, onConnectBinance: ()
     val current = settings ?: return
     val scroll = rememberScrollState()
     Scaffold(
+        Modifier.aboveKeyboard(),
         topBar = { AppTopBar(type.fullName(), onBack = onBack, over = scroll) },
         containerColor = AppTheme.colors.page,
     ) { padding ->
