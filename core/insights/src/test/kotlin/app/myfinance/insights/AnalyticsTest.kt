@@ -142,24 +142,24 @@ class AnalyticsTest {
     fun `an average names the months it is of, and the middle one says what is usual`() {
         val all = categorize(
             txn(LocalDate.of(2026, 9, 8), 2_000, counterparty = "KIGALI FRESH MARKET LTD"),
-            txn(LocalDate.of(2026, 10, 8), 922_000, counterparty = "CAFE NEZA"),
-            txn(n(3), 30_000, counterparty = "CAFE NEZA"),
-            txn(n(9), 6_000, counterparty = "CAFE NEZA"),
+            txn(LocalDate.of(2026, 10, 8), 700_000, counterparty = "CAFE NEZA"),
+            txn(n(3), 40_000, counterparty = "CAFE NEZA"),
+            txn(n(9), 4_000, counterparty = "CAFE NEZA"),
             txn(d(9), 50_000, counterparty = "CAFE NEZA"),
         )
         fun before(month: YearMonth) = Analytics.monthsBefore(all, Categories.EATING_OUT.key, month, 3, "RWF")
         val three = before(dec)
-        assertEquals(listOf(9 to 0L, 10 to 922_000L, 11 to 36_000L), three.map { it.first.monthValue to it.second })
-        assertEquals(319_333L, Analytics.average(three))
+        assertEquals(listOf(9 to 0L, 10 to 700_000L, 11 to 44_000L), three.map { it.first.monthValue to it.second })
+        assertEquals(248_000L, Analytics.average(three))
         // One very large payment says nothing about the next month.
-        assertEquals(36_000L, Analytics.usual(three))
+        assertEquals(44_000L, Analytics.usual(three))
         // Of two the lower; nothing is known from before September.
         assertEquals(listOf(9, 10), before(YearMonth.of(2026, 11)).map { it.first.monthValue })
         assertEquals(0L, Analytics.usual(before(YearMonth.of(2026, 11))))
         assertNull(Analytics.average(before(YearMonth.of(2026, 9))))
         assertNull(Analytics.usual(before(YearMonth.of(2026, 9))))
         // Everything together.
-        assertEquals(listOf(2_000L, 922_000L, 36_000L), Analytics.monthsBefore(all, null, dec, 3, "RWF").map { it.second })
+        assertEquals(listOf(2_000L, 700_000L, 44_000L), Analytics.monthsBefore(all, null, dec, 3, "RWF").map { it.second })
     }
 
     @Test

@@ -37,7 +37,7 @@ class PercentsTest {
         assertEquals("About the same as November", Change(102_400, 100_000).than("November"))
         assertEquals("About the same as November", Change(97_600, 100_000).than("November"))
         assertEquals("3% more" to "than last month", Change(102_500, 100_000).let { it.words to it.against("last month") })
-        assertEquals(-96, Change(36_000, 922_000).percent)
+        assertEquals(-96, Change(30_000, 800_000).percent)
         assertEquals("240% more than November", Change(340_000, 100_000).than("November"))
         assertEquals("4 times as much as November", Change(360_000, 100_000).than("November"))
         assertEquals("18 times as much as November", Change(1_790_000, 100_000).than("November"))
