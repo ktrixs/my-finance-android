@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.first
 fun Modifier.lightsUp(news: Boolean): Modifier {
     if (!news || LocalInspectionMode.current) return this
     val onScreen = LocalOnScreen.current
-    val color = AppTheme.colors.paid.paper
+    val color = AppTheme.colors.news
     val light = remember { Animatable(1f) }
     LaunchedEffect(light) {
         snapshotFlow { onScreen.value }.first { it }

@@ -28,9 +28,12 @@ val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
-/** A colour to print on, the ink that is read on it, and what is [printed] on a whole note of it, one shade away. */
+/**
+ * A colour to print on, the ink that is read on it, and what is [printed] on a whole note of it, one shade away. A [mark]
+ * is what stands for it by itself on the page, a bar or a dot.
+ */
 @Immutable
-data class HueColors(val field: Color, val ink: Color, val printed: Color = field)
+data class HueColors(val field: Color, val ink: Color, val printed: Color = field, val mark: Color = field)
 
 /** A note: its paper, the pattern printed on that one shade away, and the ink on both. */
 @Immutable
@@ -66,9 +69,10 @@ data class LandColors(
 )
 
 /**
- * The colours of the app. Light is a white page with bright notes on it, dark is a black one with the same notes at
- * night: each was drawn for itself, neither is the other turned around. Words are ink, and so is what can be pressed;
- * green is only money that came in, and red only trouble. Every ink reads at 4.5:1 or more on what it is printed on.
+ * The colours of the app. Light is a white page with bright notes on it, dark is a black one with the same notes, a
+ * little deeper so that they don't dazzle at night but still in dark ink: a dark yellow is brown, and a dark orange is
+ * mud. Words are ink, and so is what can be pressed; green is only money that came in, and red only trouble. Every ink
+ * reads at 4.5:1 or more on what it is printed on.
  */
 @Immutable
 data class AppColors(
@@ -91,6 +95,8 @@ data class AppColors(
     val bad: Color,
     /** The ground that the tabs stand on along the bottom. */
     val bar: Color,
+    /** What has just come in stands on this for a moment, with its words in [ink]. */
+    val news: Color,
     val momo: NoteColors,
     val bank: NoteColors,
     val mokash: NoteColors,
@@ -123,6 +129,7 @@ private val LightAppColors = AppColors(
     warning = Color(0xFF8F5600),
     bad = Color(0xFFC8281E),
     bar = Color.White,
+    news = Color(0xFFA9E9AE),
     momo = NoteColors(Color(0xFFFFD233), Color(0xFFFFC61A), Color(0xFF1A1400)),
     bank = NoteColors(Color(0xFFAFD6FF), Color(0xFF9ACBFF), Color(0xFF06182E)),
     mokash = NoteColors(Color(0xFFFFB8DA), Color(0xFFFFA6D0), Color(0xFF32061F)),
@@ -155,7 +162,7 @@ private val LightAppColors = AppColors(
         Hue.BLUE to HueColors(Color(0xFFAFD6FF), Color(0xFF06182E), Color(0xFF9ACBFF)),
         Hue.AQUA to HueColors(Color(0xFF95E5DC), Color(0xFF002422), Color(0xFF80DCD2)),
         Hue.GREEN to HueColors(Color(0xFFA9E9AE), Color(0xFF03230A), Color(0xFF9BE2A1)),
-        Hue.GRAY to HueColors(Color(0xFFE2E5E0), Color(0xFF0F1211), Color(0xFFD8DCD6)),
+        Hue.GRAY to HueColors(Color(0xFFE2E5E0), Color(0xFF0F1211), Color(0xFFD8DCD6), mark = Color(0xFFBCC2BC)),
     ),
 )
 
@@ -174,11 +181,12 @@ private val DarkAppColors = AppColors(
     warning = Color(0xFFFFC56B),
     bad = Color(0xFFFF7A6B),
     bar = Color(0xFF16181A),
-    momo = NoteColors(Color(0xFF2E2500), Color(0xFF3B3000), Color(0xFFFFDC5E)),
-    bank = NoteColors(Color(0xFF0D2442), Color(0xFF133156), Color(0xFFB7DAFF)),
-    mokash = NoteColors(Color(0xFF3B0F2A), Color(0xFF4C1637), Color(0xFFFFC0DE)),
-    binance = NoteColors(Color(0xFF191918), Color(0xFF25231B), Color(0xFFF6C644)),
-    paid = NoteColors(Color(0xFF12371D), Color(0xFF184527), Color(0xFFA6ECAE)),
+    news = Color(0xFF12371D),
+    momo = NoteColors(Color(0xFFF4C726), Color(0xFFECBA04), Color(0xFF1A1400)),
+    bank = NoteColors(Color(0xFF78B6F6), Color(0xFF6AABED), Color(0xFF06182E)),
+    mokash = NoteColors(Color(0xFFED91C1), Color(0xFFE384B6), Color(0xFF32061F)),
+    binance = NoteColors(Color(0xFF1B1B1A), Color(0xFF29271E), Color(0xFFF6C644)),
+    paid = NoteColors(Color(0xFF74D388), Color(0xFF65C97B), Color(0xFF03230A)),
     app = NoteColors(Color(0xFF272B2E), Color(0xFF33383B), Color(0xFFF3F5F2)),
     chartMuted = Color(0xFF3F4547),
     chartIncome = Color(0xFF2FBF78),
@@ -190,23 +198,23 @@ private val DarkAppColors = AppColors(
         ink = Color.White,
         muted = Color(0xFFC6D9F2),
         sun = Color(0xFFFFD233),
-        far = Color(0xFF5E1C46),
-        farPrint = Color(0xFF742859),
-        near = Color(0xFF4F4000),
-        nearPrint = Color(0xFF635207),
+        far = Color(0xFFBF4884),
+        farPrint = Color(0xFFD05893),
+        near = Color(0xFFDEA00E),
+        nearPrint = Color(0xFFEAAD20),
         cloud = Color(0xFF223F72),
         thread = Color(0xFF7090C0),
     ),
     hues = mapOf(
-        Hue.YELLOW to HueColors(Color(0xFF352C00), Color(0xFFFFDC5E), Color(0xFF433800)),
-        Hue.ORANGE to HueColors(Color(0xFF40240F), Color(0xFFFFBE91), Color(0xFF4F2F17)),
-        Hue.RED to HueColors(Color(0xFF43191A), Color(0xFFFFADA4), Color(0xFF532324)),
-        Hue.MAGENTA to HueColors(Color(0xFF42142F), Color(0xFFFFC0DE), Color(0xFF531D3D)),
-        Hue.VIOLET to HueColors(Color(0xFF2A1F52), Color(0xFFCFC0FF), Color(0xFF352965)),
-        Hue.BLUE to HueColors(Color(0xFF10294A), Color(0xFFB7DAFF), Color(0xFF17365E)),
-        Hue.AQUA to HueColors(Color(0xFF06363A), Color(0xFF8FE8E0), Color(0xFF0C454A)),
-        Hue.GREEN to HueColors(Color(0xFF12371D), Color(0xFFA6ECAE), Color(0xFF184527)),
-        Hue.GRAY to HueColors(Color(0xFF232628), Color(0xFFC9CEC9), Color(0xFF2D3134)),
+        Hue.YELLOW to HueColors(Color(0xFFEAC233), Color(0xFF1A1400), Color(0xFFE3B403)),
+        Hue.ORANGE to HueColors(Color(0xFFEE9B58), Color(0xFF2B1000), Color(0xFFE58F46)),
+        Hue.RED to HueColors(Color(0xFFF6857A), Color(0xFF330500), Color(0xFFED786D)),
+        Hue.MAGENTA to HueColors(Color(0xFFEB8FBF), Color(0xFF32061F), Color(0xFFE282B5)),
+        Hue.VIOLET to HueColors(Color(0xFFB19AF1), Color(0xFF170740), Color(0xFFA68EE9)),
+        Hue.BLUE to HueColors(Color(0xFF75B5F6), Color(0xFF06182E), Color(0xFF66AAED)),
+        Hue.AQUA to HueColors(Color(0xFF56CAC2), Color(0xFF002422), Color(0xFF3EBFB7)),
+        Hue.GREEN to HueColors(Color(0xFF71C883), Color(0xFF03230A), Color(0xFF62BD76)),
+        Hue.GRAY to HueColors(Color(0xFF3A3F42), Color(0xFFF3F5F2), Color(0xFF454B4E), mark = Color(0xFF8F9693)),
     ),
 )
 

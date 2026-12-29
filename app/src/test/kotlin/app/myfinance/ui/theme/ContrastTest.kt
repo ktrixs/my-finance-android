@@ -39,6 +39,14 @@ class ContrastTest {
         reads("$mode button", colors.onInk, colors.ink)
         reads("$mode tab", colors.muted, colors.bar)
         reads("$mode open tab", colors.ink, colors.bar)
+        reads("$mode what has just come in", colors.ink, colors.news)
+    }
+
+    /** How far a category's budget is over stands on the category's own colour. */
+    @Test
+    fun `over a budget`() = inBoth { mode, colors ->
+        reads("$mode over", colors.bad, colors.page)
+        reads("$mode over", colors.page, colors.bad)
     }
 
     @Test

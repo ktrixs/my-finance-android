@@ -158,8 +158,10 @@ for it.
 
 The app is a land of straight lines, and money in it is drawn as printed notes. The land has a blue sky with wide rays, a
 yellow sun with 24 points, pink hills far away, yellow ones closer by, and the closest hill is the page itself. The app's logo
-is both in one: a note that is folded into an M, with the sun coming up behind it ([The logo](#the-logo)). Light is the day and dark is the night over the same land. Each was chosen for itself (`ui/theme/Theme.kt`):
-neither is the other one turned around.
+is both in one: a note that is folded into an M, with the sun coming up behind it ([The logo](#the-logo)). Light is the day and
+dark is the night over the same land. Each was chosen for itself (`ui/theme/Theme.kt`): neither is the other one turned around.
+At night the notes, hills and tiles are a little deeper than by day, so that they don't dazzle, but as lively and still with
+dark ink on them. Yellow and orange turned down to the darkness of the page would be brown.
 
 A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/land`, `ui/motion`):
 
@@ -177,8 +179,9 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
   with the sun coming up behind it. When another tab is opened the sun rolls over there, and the icons fill up from their lines
   as it comes past. What a page has last must be able to scroll out above both (`LocalBarRoom`).
 - **Every colour has one job.** Words are ink, and so is what can be pressed and what is chosen. Green is money that came
-  in, red is trouble. An account has the colour of its note, a category that of its tile. Everything reads at 4.5:1 or more
-  on what it is printed on (`ContrastTest`), and no colour says something alone: there is a sign, an icon or a word with it.
+  in, red is trouble. An account has the colour of its note, a category that of its tile, and nothing you spend on is green.
+  Everything reads at 4.5:1 or more on what it is printed on (`ContrastTest`), and no colour says something alone: there is a
+  sign, an icon or a word with it. What stands over the end of a filled bar is written in two inks, one on each side of it.
 - **A note stands for money** (`PrintedNote`): the accounts on Home, a payment that went through, an electricity token, and
   what the page of a payment, a category or your loans begins with, in the colour of its category (`PageLead`). Its print is
   after [imigongo](https://en.wikipedia.org/wiki/Imigongo), Rwanda's art of zigzags, diamonds and spirals in raised bands, a
