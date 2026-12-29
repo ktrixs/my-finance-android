@@ -5,14 +5,14 @@ import app.myfinance.data.Money
 import app.myfinance.insights.IndependenceBasis
 import app.myfinance.insights.PlannedPayment
 import app.myfinance.insights.UsualFlow
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.YearMonth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.YearMonth
 
 /** What "Live off your savings" says. Amounts are made up. */
 class IndependenceTextTest {
@@ -104,9 +104,9 @@ class IndependenceTextTest {
         assertFalse(state.atNow)
         assertEquals("If you saved 20%, as in your plan", IndependenceText.label(20, over))
         assertEquals("If you saved 30%", IndependenceText.label(30, over))
-        assertEquals("In a usual month more goes out than comes in, so this starts from your plan's 20%.", IndependenceText.notKeeping(over))
+        assertEquals("In an average month more goes out than comes in, so this starts from your plan's 20%.", IndependenceText.notKeeping(over))
         assertEquals(
-            "In a usual month almost everything that comes in goes out again, so this starts from 20%, a common goal.",
+            "In an average month almost everything that comes in goes out again, so this starts from 20%, a common goal.",
             IndependenceText.notKeeping(basis(income = 1_000_000, spent = 998_000, salary = null)),
         )
         assertEquals(

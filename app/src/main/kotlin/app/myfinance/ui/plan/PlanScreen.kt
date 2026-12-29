@@ -242,7 +242,7 @@ fun PlanScreen(
         onSavePayment = viewModel::savePayment,
         onRemovePayment = viewModel::removePayment,
         onMaybePaid = viewModel::answer,
-        // "Usually" comes from the last full months, so a category opens on last month.
+        // The averages come from the last full months, so a category opens on last month.
         onOpenCategory = { onOpenCategory(it.key, YearMonth.now().minusMonths(1)) },
         onOpenSort = onOpenSort,
         onOpenIndependence = onOpenIndependence,
@@ -495,26 +495,26 @@ private fun fitText(plan: SalaryPlan): String {
     val months = if (plan.monthsOfHistory == 1) "last month" else "the last ${plan.monthsOfHistory} months"
     return when (plan.fit) {
         PlanFit.FITS ->
-            "You usually spend about $usual a month ($months), so this fits. " +
+            "On average you spend about $usual a month ($months), so this fits. " +
                 "${moneyText(plan.leftOverMinor, "RWF")} is left for small things and surprises."
         PlanFit.TRIMMED -> {
             val flexibleUsual = roughMoneyText(plan.flexibleUsualMinor, "RWF")
-            "You usually spend about $usual a month, $gap more than this. " +
+            "On average you spend about $usual a month, $gap more than this. " +
                 when {
                     plan.flexibleMinor > 0 ->
-                        "Essentials keep what they usually take, and flexible spending gets what's left: " +
+                        "Essentials keep what they take on average, and flexible spending gets what's left: " +
                             "${moneyText(plan.flexibleMinor, "RWF")}, down from about $flexibleUsual."
                     plan.leftOverMinor > 0 ->
-                        "Essentials keep what they usually take. All flexible spending, usually about $flexibleUsual, " +
+                        "Essentials keep what they take on average. All flexible spending, about $flexibleUsual on average, " +
                             "shares the ${moneyText(plan.leftOverMinor, "RWF")} left over."
                     else ->
-                        "Essentials keep what they usually take, which leaves nothing for flexible spending (usually about $flexibleUsual)."
+                        "Essentials keep what they take on average, which leaves nothing for flexible spending (about $flexibleUsual on average)."
                 } +
                 if (plan.flexibleMinor * 2 < plan.flexibleUsualMinor) " ${roomHelp(plan)}" else ""
         }
         PlanFit.TIGHT ->
-            "You usually spend about $usual a month, $gap more than this. " +
-                "Essentials alone usually take about ${roughMoneyText(plan.essentialUsualMinor, "RWF")}, so they come down too " +
+            "On average you spend about $usual a month, $gap more than this. " +
+                "Essentials alone take about ${roughMoneyText(plan.essentialUsualMinor, "RWF")} on average, so they come down too " +
                 "and flexible spending gets nothing. ${roomHelp(plan)}"
         PlanFit.SHORT ->
             (
@@ -558,7 +558,7 @@ private fun PlanLines(
             ) {
                 CategoryAvatar(line.category)
                 Spacer(Modifier.width(14.dp))
-                // Rough, like every "usually" in the app; the cut is taken from the figure shown.
+                // Rough, as it is about a month to come; the cut is taken from the figure shown.
                 val usual = Money.rough(line.usualMinor, "RWF")
                 val cut = usual - line.planMinor
                 WordsAndEnd(
@@ -572,7 +572,7 @@ private fun PlanLines(
                     },
                 ) {
                     Text(line.category.name, style = MaterialTheme.typography.titleMedium)
-                    Text("Usually ${moneyText(usual, "RWF")}", style = MaterialTheme.typography.bodySmall, color = muted)
+                    Text("On average ${moneyText(usual, "RWF")}", style = MaterialTheme.typography.bodySmall, color = muted)
                 }
             }
         }

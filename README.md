@@ -69,7 +69,8 @@ Whoever takes a pencil to a page finds its total from its rows, and the same tot
   below zero, and nothing is income that was yours all along. The payment says what came back, and what came back says of which
   payment. Where the app knows no such payment, it is money in.
 - **An average names its months**, and is made from the bars that stand above it. A budget is suggested from the middle one of the
-  last three, which one large payment doesn't move (`BudgetMath.suggestFor`).
+  last three, which one large payment doesn't move (`BudgetMath.suggestFor`). "Usually" is always that middle one, "on average" always
+  the average: the plan and living off your savings go by averages, as their lines have to come to the total.
 - **A budget says nothing about months before it was set** (`Budget.countsIn`).
 - A change is said in one way everywhere (`Change`): "About the same" under 3%, then "29% more", and "4 times as much" from there on.
 - `PagesAddUpTest` goes through every page of every month like that, over all the sample data there is. A new page or figure goes

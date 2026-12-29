@@ -142,8 +142,8 @@ object IndependenceText {
         val why = when {
             basis.keptPercent != null -> return null
             kept == null -> "There isn't a full month of money in and out to go on yet"
-            kept < 0 -> "In a usual month more goes out than comes in"
-            else -> "In a usual month almost everything that comes in goes out again"
+            kept < 0 -> "In an average month more goes out than comes in"
+            else -> "In an average month almost everything that comes in goes out again"
         }
         val start = basis.startPercent
         return "$why, so this starts from " + if (basis.salaryMinor != null && start == basis.planPercent) "your plan's $start%." else "$start%, a common goal."

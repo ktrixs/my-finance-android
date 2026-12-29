@@ -331,7 +331,11 @@ private fun NumbersPart(state: IndependenceUiState, inputs: IndependenceInputs, 
     val money = { minor: Long -> if (hide) "•••" else Money.format(minor, CURRENCY).unbroken() }
     PartOnPage(
         "Your numbers",
-        subtitle = if (usual != null) "A usual month, from ${IndependenceText.months(usual.months)}" else "From your plan, until there is a full month to go on",
+        subtitle = when {
+            usual == null -> "From your plan, until there is a full month to go on"
+            usual.months.size == 1 -> "From ${IndependenceText.months(usual.months)}, the only full month so far"
+            else -> "An average month, from ${IndependenceText.months(usual.months)}"
+        },
     ) {
         val comesIn = Money.rough(basis.incomeMinor, CURRENCY)
         NumberLine("Comes in", comesIn, note = if (basis.incomeFromPlan && usual != null) "The salary in your plan: your alerts show less" else null)

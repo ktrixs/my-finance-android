@@ -1,14 +1,14 @@
 package app.myfinance.parser
 
 import app.myfinance.parser.ParseUtils.AMOUNT
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Document
 
 /**
  * I&M Bank (Rwanda) transaction alert emails.
