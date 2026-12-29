@@ -171,6 +171,8 @@ class BackupRepository @Inject constructor(
                         it.monthly == payment.monthly && it.createdAt == payment.createdAt
                 }
                 plannedIds[payment.id] = same?.id ?: db.plannedPayments().insert(payment.copy(id = 0))
+                // Which category pays it: what you said on this phone stays, and where nothing was said the backup's answer comes in.
+                if (same != null && same.categoryKey == null && payment.categoryKey != null) db.plannedPayments().update(same.copy(categoryKey = payment.categoryKey))
             }
             fun plannedChoice(backup: Long?): Long? = when (backup) {
                 null -> null

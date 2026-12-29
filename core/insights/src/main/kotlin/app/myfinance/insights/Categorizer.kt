@@ -302,6 +302,10 @@ class Categorizer(
 
 /** What the app can tell on its own, from the message layout and the payee's name. */
 internal object BuiltInRules {
+    /** Money put on MoMo's virtual card, which is then spent on the internet. */
+    fun isCardTopUp(t: Txn, text: String = searchText(t)): Boolean =
+        t.template == Template.MOMO_REQUEST_TO_PAY && t.direction == Direction.DEBIT && text.contains("MOBILE MONEY RWANDA")
+
     fun categorize(t: Txn): Pair<Category, Boolean> {
         if (t.kind == TxKind.INTERNAL_TRANSFER) return Categories.TRANSFERS to true
         // Winnings, and what was never bet: by who sent it, since a friend can write "bet" as well.
@@ -318,8 +322,9 @@ internal object BuiltInRules {
             Template.MOMO_BILL_PAYMENT -> Keywords.match(text, Direction.DEBIT)?.let { it to true }
                 ?: (Categories.OTHER to false)
             Template.MOMO_REQUEST_TO_PAY -> when {
-                // MTN's own company tops up its virtual Visa card this way.
-                text.contains("MOBILE MONEY RWANDA") -> Categories.CARD_PAYMENTS to true
+                // MTN's own company tops up its virtual card this way. What the card then paid for no message says, so
+                // that is asked once: school fees for one, subscriptions for another.
+                isCardTopUp(t, text) -> Categories.CARD_PAYMENTS to false
                 else -> (Keywords.match(text, Direction.DEBIT) ?: Categories.ONLINE_PAYMENTS) to true
             }
             Template.MOMO_RECEIVED, Template.MOMO_RECEIVED_WITH_SENDER_INFO -> when {

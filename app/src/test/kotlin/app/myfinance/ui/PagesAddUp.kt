@@ -295,11 +295,23 @@ internal class PagesAddUp(
             val at = "The plan for $salary"
             if (p.fit != PlanFit.SHORT) same("$at, the salary", salary, p.saveMinor + p.paymentsMinor + p.essentialMinor + p.flexibleMinor + p.leftOverMinor)
             same("$at, the monthly budget", p.budgets().first { it.first == null }.second, p.spendMinor)
-            if (ledger.planned.payments.isEmpty()) p.lines.forEach { line ->
+            p.lines.forEach { line ->
+                // What pays a payment to make is set aside on its own, so a category with some of that takes less here than its page says.
+                if (ledger.rows.any { it.categorized.category == line.category && ledger.paysPlanned(it) }) return@forEach
                 val page = CategoryStateBuilder.build(ledger, budgets, line.category.key, thisMonth, LedgerRow.RWF, today)
                 same("$at, ${line.category.name} on average", line.usualMinor, page.averageMinor)
             }
+            // And a category that pays something every month has no line at all: all of it is in the payments.
+            ledger.planned.monthlyCategories.forEach { category -> same("$at, the line of ${category.name}", p.lines.count { it.category == category }.toLong(), 0) }
+            same("$at, the payments to make", p.paymentsMinor, ledger.planned.forMonth(thisMonth).sumOf { it.dueMinor })
         }
+        // A payment to make is paid by what is linked to it, no more and no less, and none of that is in a budget.
+        ledger.planned.forMonth(thisMonth).forEach { status ->
+            val linked = ledger.rows.filter { it.planned?.id == status.payment.id && YearMonth.from(it.categorized.txn.date) == thisMonth }
+            same("${status.payment.name}, paid this month", status.paidMinor, linked.sumOf { it.inRwf.countsMinor })
+            same("${status.payment.name}, the payments that paid it", status.txIds.size.toLong(), linked.count { it.inRwf.countsMinor > 0 }.toLong())
+        }
+        same("Budgets, what pays a payment to make", ledger.budgetable.count { c -> ledger.planned.links.containsKey(c.txn.id) }.toLong(), 0)
     }
 
     /** What comes in and goes out in an average month is what Insights says of those months. */

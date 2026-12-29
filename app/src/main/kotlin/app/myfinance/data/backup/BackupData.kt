@@ -298,6 +298,7 @@ object BackupJson {
         .put("monthly", p.monthly)
         .put("created_at", p.createdAt)
         .put("utc_offset_seconds", p.utcOffsetSeconds)
+        .putNullable("category_key", p.categoryKey)
 
     private fun planned(o: JSONObject) = PlannedPaymentEntity(
         id = o.getLong("id"),
@@ -307,6 +308,8 @@ object BackupJson {
         monthly = o.getBoolean("monthly"),
         createdAt = o.getLong("created_at"),
         utcOffsetSeconds = o.getInt("utc_offset_seconds"),
+        // Backups from before 0.18.0 have none: then it is asked about again.
+        categoryKey = o.str("category_key"),
     )
 
     private fun balanceCheck(c: BalanceCheckEntity) = JSONObject()

@@ -206,6 +206,134 @@ class PlannedPaymentsTest {
         assertTrue(PlannedPayments.maybePaid(PlannedPayments.match(listOf(fees), begun), begun, december).isEmpty())
     }
 
+    private val school = "LAKESIDE STARS SCHOOL"
+    private val tuition = PlannedPayment(4, "Tuition", 450_000, monthly = true, addedAt = addedAt, categoryKey = Categories.EDUCATION.key)
+
+    @Test
+    fun `a payment that names a category is paid by all that is filed there, whatever it came to and wherever it was paid from`() {
+        val earlier = txn(LocalDate.of(2026, 11, 28), 90_000, counterparty = school)
+        val first = txn(LocalDate.of(2026, 12, 3), 180_000, counterparty = school)
+        val card = onBinance(LocalDate.of(2026, 12, 10), 150_000)
+        val food = txn(LocalDate.of(2026, 12, 11), 20_000, counterparty = "KIGALI FRESH MARKET LTD")
+        val next = txn(LocalDate.of(2027, 1, 6), 460_000, counterparty = school)
+        val book = PlannedPayments.match(listOf(tuition, loan), categorize(earlier, first, card, food, next))
+
+        // From the first day of the month you added it, as with an amount.
+        assertEquals(mapOf(first.id to tuition.id, card.id to tuition.id, next.id to tuition.id), book.links)
+        assertEquals(LinkedBy.CATEGORY, book.linkedBy(first.id))
+        assertFalse(book.linkedByYou(card.id))
+        assertNull(book.linkedBy(food.id))
+        assertEquals(setOf(Categories.EDUCATION), book.monthlyCategories)
+        val dec = book.forMonth(december).first { it.payment == tuition }
+        assertEquals(330_000, dec.paidMinor)
+        assertEquals(120_000, dec.leftMinor)
+        assertEquals(listOf(first.id, card.id), dec.txIds)
+        // More than planned is paid, and nothing of it goes on to the next month.
+        val jan = book.forMonth(january).first { it.payment == tuition }
+        assertEquals(460_000, jan.paidMinor)
+        assertTrue(jan.paid)
+        assertEquals(450_000, book.forMonth(YearMonth.of(2027, 2)).first { it.payment == tuition }.leftMinor)
+    }
+
+    @Test
+    fun `what you said yourself and an exact amount come before the category`() {
+        val yours = txn(LocalDate.of(2026, 12, 2), 60_000, counterparty = school, planned = loan.id)
+        val none = txn(LocalDate.of(2026, 12, 3), 70_000, counterparty = school, planned = PlannedPayments.NONE)
+        val exact = txn(LocalDate.of(2026, 12, 4), 450_000, counterparty = "SAMPLE SHOP")
+        val byHand = txn(LocalDate.of(2027, 1, 5), 15_000, counterparty = "SAMPLE SHOP", planned = tuition.id)
+        val filed = txn(LocalDate.of(2026, 12, 6), 80_000, counterparty = school)
+        val book = PlannedPayments.match(listOf(loan, tuition), categorize(yours, none, exact, byHand, filed))
+
+        assertEquals(loan, book.paymentFor(yours.id))
+        assertEquals(LinkedBy.YOU, book.linkedBy(yours.id))
+        assertNull(book.paymentFor(none.id))
+        assertEquals(LinkedBy.AMOUNT, book.linkedBy(exact.id))
+        assertEquals(LinkedBy.YOU, book.linkedBy(byHand.id))
+        assertEquals(LinkedBy.CATEGORY, book.linkedBy(filed.id))
+        assertEquals(450_000L + 80_000, book.forMonth(december).first { it.payment == tuition }.paidMinor)
+        assertEquals(15_000, book.forMonth(january).first { it.payment == tuition }.paidMinor)
+    }
+
+    @Test
+    fun `a one-off that names a category takes what is filed there until it is paid`() {
+        val once = tuition.copy(monthly = false)
+        val before = txn(LocalDate.of(2026, 12, 20), 100_000, counterparty = school)
+        val part = txn(LocalDate.of(2026, 12, 22), 200_000, counterparty = school)
+        val rest = txn(LocalDate.of(2027, 1, 5), 250_000, counterparty = school)
+        val books = txn(LocalDate.of(2027, 1, 9), 30_000, counterparty = "NEZA BOOKSHOP")
+        val book = PlannedPayments.match(listOf(once), categorize(before, part, rest, books))
+
+        assertEquals(mapOf(part.id to once.id, rest.id to once.id), book.links)
+        assertEquals(250_000, book.forMonth(december).single().leftMinor)
+        val jan = book.forMonth(january).single()
+        assertEquals(250_000, jan.dueMinor)
+        assertTrue(jan.paid)
+        assertTrue(book.forMonth(YearMonth.of(2027, 2)).isEmpty())
+    }
+
+    @Test
+    fun `what came back of a payment filed there pays nothing`() {
+        val gone = txn(LocalDate.of(2026, 12, 3), 200_000, counterparty = school)
+        val back = txn(LocalDate.of(2026, 12, 4), 200_000, Template.MOMO_RECEIVED, school, Direction.CREDIT, TxKind.REFUND)
+        val kept = txn(LocalDate.of(2026, 12, 8), 120_000, counterparty = school)
+        val book = PlannedPayments.match(listOf(tuition), categorize(gone, back, kept))
+        assertEquals(mapOf(kept.id to tuition.id), book.links)
+        assertEquals(120_000, book.forMonth(december).single().paidMinor)
+    }
+
+    @Test
+    fun `the name of a payment to make says which category may hold it`() {
+        assertEquals(Categories.EDUCATION, PlannedPayments.categoryFor("Tuition"))
+        assertEquals(Categories.EDUCATION, PlannedPayments.categoryFor("School fees"))
+        assertEquals(Categories.HOME_RENT, PlannedPayments.categoryFor("rent"))
+        assertEquals(Categories.INSURANCE, PlannedPayments.categoryFor("Car insurance"))
+        // Nothing that anything can be filed under, and nothing that isn't spending.
+        listOf("Bank Loan", "Loan", "Savings", "Bank charges", "Cash withdrawal", "Bet", "Aline", "").forEach { assertNull(PlannedPayments.categoryFor(it), it) }
+    }
+
+    @Test
+    fun `a payment whose name says so is asked about once something is filed there`() {
+        val today = LocalDate.of(2026, 12, 29)
+        val unnamed = tuition.copy(categoryKey = null)
+        val all = categorize(
+            txn(LocalDate.of(2026, 5, 30), 500_000, counterparty = school),
+            txn(LocalDate.of(2026, 7, 14), 300_000, counterparty = school),
+            txn(LocalDate.of(2026, 10, 6), 280_000, counterparty = school),
+            onBinance(LocalDate.of(2026, 12, 3), 421_000),
+            txn(LocalDate.of(2026, 12, 4), 9_000, counterparty = "KIGALI FRESH MARKET LTD"),
+        )
+        fun questions(vararg payments: PlannedPayment, among: List<Categorized> = all) =
+            PlannedPayments.categoryQuestions(PlannedPayments.match(payments.toList(), among), among, today)
+        val asked = questions(loan, unnamed).single()
+        assertEquals(unnamed, asked.payment)
+        assertEquals(Categories.EDUCATION, asked.category)
+        // The last six months and this one: May is too long ago.
+        assertEquals(3, asked.count)
+        assertEquals(300_000L + 280_000 + 421_000, asked.minor)
+        assertEquals(YearMonth.of(2026, 7), asked.since)
+
+        // Not again after an answer, either way, and not while nothing is filed there.
+        assertTrue(questions(tuition).isEmpty())
+        assertTrue(questions(unnamed.copy(categoryKey = PlannedPayments.NO_CATEGORY)).isEmpty())
+        assertTrue(questions(unnamed, among = all.takeLast(1)).isEmpty())
+        // One question for one category: a second with such a name isn't asked about while another has it.
+        val second = PlannedPayment(5, "School uniforms", 40_000, monthly = true, addedAt = addedAt)
+        assertEquals(listOf(unnamed), questions(unnamed, second).map { it.payment })
+        assertTrue(questions(tuition, second).isEmpty())
+        // A one-off that is paid off is no longer asked about, and no longer in the way of another.
+        val paidOff = PlannedPayment(6, "School fees", 421_000, monthly = false, addedAt = LocalDateTime.of(2026, 7, 1, 9, 0), categoryKey = Categories.EDUCATION.key)
+        assertEquals(listOf(second), questions(paidOff, second).map { it.payment })
+        // What pays it already, by its amount or because you said so, is nothing to ask about.
+        val exact = txn(LocalDate.of(2026, 12, 6), 450_000, counterparty = school)
+        val yours = txn(LocalDate.of(2027, 1, 7), 20_000, counterparty = school, planned = unnamed.id)
+        assertTrue(questions(unnamed, among = categorize(exact, yours)).isEmpty())
+        assertEquals(listOf(all[3].txn.id), questions(unnamed, among = all.drop(3) + categorize(exact, yours)).single().txIds)
+        // A little filed there is seldom this payment, and a no to that would be a no for good: asked from half its amount.
+        val little = categorize(txn(LocalDate.of(2026, 9, 2), 60_000, counterparty = school), txn(LocalDate.of(2026, 11, 3), 150_000, counterparty = school))
+        assertTrue(questions(unnamed, among = little).isEmpty())
+        assertEquals(225_000L, questions(unnamed, among = little + categorize(txn(LocalDate.of(2026, 12, 1), 15_000, counterparty = school))).single().minor)
+    }
+
     @Test
     fun `two payments to make are asked about with a payment each`() {
         val rent = PlannedPayment(3, "Rent for the shop", 440_000, monthly = false, addedAt = addedAt)

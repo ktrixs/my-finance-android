@@ -12,6 +12,7 @@ import androidx.room.RoomDatabase
  * Version 6 adds paying from the app: who you paid, and payments waiting for MoMo's message about them.
  * Those changes only add, so Room migrates from the schema files in app/schemas.
  * Version 7 changes no table, but what an I&M alert is known by: see [AlertKeys].
+ * Version 8 adds the category that a payment to make is paid by. It only adds a column that may be empty, as 2 to 6 did.
  */
 @Database(
     entities = [
@@ -26,7 +27,7 @@ import androidx.room.RoomDatabase
         PayeeEntity::class,
         StartedPaymentEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -34,6 +35,7 @@ import androidx.room.RoomDatabase
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
+        AutoMigration(from = 7, to = 8),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {

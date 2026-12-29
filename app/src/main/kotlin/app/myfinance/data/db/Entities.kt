@@ -100,6 +100,11 @@ data class PlannedPaymentEntity(
     @ColumnInfo(name = "created_at") val createdAt: Long,
     /** The phone's offset when it was added, so "from when you added it" reads in local time. */
     @ColumnInfo(name = "utc_offset_seconds") val utcOffsetSeconds: Int,
+    /**
+     * The category whose payments pay it, by its key. Null until you are asked, and empty once you said that it isn't
+     * what any one category holds.
+     */
+    @ColumnInfo(name = "category_key") val categoryKey: String? = null,
 )
 
 /**

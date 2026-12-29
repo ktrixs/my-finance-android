@@ -154,7 +154,12 @@ class BackupTest {
     fun `payments to make come back, and each transaction still pays the right one`() = runBlocking {
         val old = newDb()
         fill(old)
-        val fees = old.plannedPayments().insert(PlannedPaymentEntity(name = "School fees", amountMinor = 450_000, currency = "RWF", monthly = false, createdAt = 10, utcOffsetSeconds = 7_200))
+        val fees = old.plannedPayments().insert(
+            PlannedPaymentEntity(name = "School fees", amountMinor = 450_000, currency = "RWF", monthly = false, createdAt = 10, utcOffsetSeconds = 7_200, categoryKey = "education"),
+        )
+        // One that you said no category pays, and one that was never asked about.
+        old.plannedPayments().insert(PlannedPaymentEntity(name = "Loan", amountMinor = 350_000, currency = "RWF", monthly = true, createdAt = 11, utcOffsetSeconds = 7_200, categoryKey = ""))
+        old.plannedPayments().insert(PlannedPaymentEntity(name = "Insurance", amountMinor = 30_000, currency = "RWF", monthly = true, createdAt = 12, utcOffsetSeconds = 7_200))
         val byKey = old.transactions().everything().associateBy { it.dedupKey }
         old.transactions().setPlannedPayment(byKey.getValue("momo:2").id, fees)
         old.transactions().setPlannedPayment(byKey.getValue("momo:1").id, PlannedPayments.NONE)
@@ -166,15 +171,32 @@ class BackupTest {
         phone.plannedPayments().insert(PlannedPaymentEntity(name = "Rent", amountMinor = 200_000, currency = "RWF", monthly = true, createdAt = 5, utcOffsetSeconds = 7_200))
         BackupRepository.restoreInto(phone, data)
         val payments = phone.plannedPayments().all()
-        assertEquals(listOf("Rent", "School fees"), payments.map { it.name })
+        assertEquals(listOf("Rent", "School fees", "Loan", "Insurance"), payments.map { it.name })
+        // The category each is paid by comes back as it was said, or not said.
+        assertEquals(listOf(null, "education", "", null), payments.map { it.categoryKey })
         val txs = phone.transactions().everything().associateBy { it.dedupKey }
         assertEquals(payments[1].id, txs.getValue("momo:2").plannedPaymentId)
         assertEquals(PlannedPayments.NONE, txs.getValue("momo:1").plannedPaymentId)
         assertNull(txs.getValue("momo:3").plannedPaymentId)
 
-        // Again: the payment isn't added twice.
+        // Again: the payment isn't added twice, and what you said about its category on this phone since stays.
+        phone.plannedPayments().update(payments[1].copy(categoryKey = ""))
         BackupRepository.restoreInto(phone, data)
-        assertEquals(2, phone.plannedPayments().all().size)
+        assertEquals(4, phone.plannedPayments().all().size)
+        assertEquals("", phone.plannedPayments().all()[1].categoryKey)
+        // Where this phone says nothing about it, the backup's answer comes in.
+        phone.plannedPayments().update(payments[1].copy(categoryKey = null))
+        BackupRepository.restoreInto(phone, data)
+        assertEquals(listOf(null, "education", "", null), phone.plannedPayments().all().map { it.categoryKey })
+    }
+
+    @Test
+    fun `a backup from before payments could name a category opens, and nothing is said about one`() {
+        val json = JSONObject(BackupJson.encode(sample()).gunzip())
+        val payment = json.getJSONArray("planned_payments").getJSONObject(0)
+        assertEquals("education", payment.getString("category_key"))
+        payment.remove("category_key")
+        assertNull(BackupJson.decode(json.toString().gzip()).plannedPayments.single().categoryKey)
     }
 
     @Test
@@ -381,7 +403,7 @@ class BackupTest {
             usdtRate = "1459.85", usdtRateAtMs = 1_766_350_000_000,
         ),
         plannedPayments = listOf(
-            PlannedPaymentEntity(id = 6, name = "School fees", amountMinor = 450_000, currency = "RWF", monthly = false, createdAt = 7, utcOffsetSeconds = 7_200),
+            PlannedPaymentEntity(id = 6, name = "School fees", amountMinor = 450_000, currency = "RWF", monthly = false, createdAt = 7, utcOffsetSeconds = 7_200, categoryKey = "education"),
         ),
         balanceChecks = listOf(
             BalanceCheckEntity(id = 8, wallet = Wallet.BINANCE, currency = "USDT", balanceMinor = 301_420_000, checkedAt = 1_766_088_600_000, utcOffsetSeconds = 7_200, createdAt = 9),

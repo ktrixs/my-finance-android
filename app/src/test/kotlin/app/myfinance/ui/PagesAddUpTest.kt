@@ -37,6 +37,12 @@ class PagesAddUpTest {
     fun `with payments to make and a plan`() = check(data.plannedLedger, plan = plan)
 
     @Test
+    fun `with school fees paid by card, before and after each answer`() {
+        val education = Categories.EDUCATION.key
+        for (ledger in listOf(data.feesByCardLedger(), data.feesByCardLedger(cardWas = education), data.feesByCardLedger(education, education))) check(ledger, plan = plan)
+    }
+
+    @Test
     fun `with betting, which runs both ways`() = check(data.bettingLedger)
 
     @Test

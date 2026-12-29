@@ -66,9 +66,12 @@ object BudgetsStateBuilder {
         return of(ledger, example.budgets, alertsOn, today, PlanSettings(), example.accounts(summaries), binance).copy(example = true)
     }
 
-    /** What a budget for one category, or with a null key for everything, starts from: a usual one of the last three full months. */
+    /**
+     * What a budget for one category, or with a null key for everything, starts from: a usual one of the last three full
+     * months, without what paid a payment to make then, since the plan sets that aside.
+     */
     fun usual(ledger: Ledger, categoryKey: String?, current: YearMonth): Long? =
-        Analytics.usual(Analytics.monthsBefore(ledger.budgetable, categoryKey, current, 3, CURRENCY))
+        Analytics.usual(Analytics.monthsBefore(ledger.everyday, categoryKey, current, 3, CURRENCY))
 
     private fun of(
         ledger: Ledger,
@@ -87,8 +90,9 @@ object BudgetsStateBuilder {
         val overall = statuses.firstOrNull { it.budget.categoryKey == null }
         val withBudget = statuses.mapNotNull { it.budget.categoryKey }.toSet()
         val spentBy = summary.categories.associate { it.category.key to it.amountMinor }
+        // What is filed under a category that pays something every month is all set aside, so a budget there would never count anything.
         val candidates = Categories.of(CategoryType.SPENDING)
-            .filter { it.key !in withBudget }
+            .filter { it.key !in withBudget && it !in ledger.planned.monthlyCategories }
             .map { category ->
                 val usual = usual(ledger, category.key, month)
                 BudgetCandidate(category, usual, BudgetMath.suggestFor(category, usual), spentBy[category.key] ?: 0L)

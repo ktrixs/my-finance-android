@@ -51,6 +51,7 @@ import app.myfinance.insights.Categories
 import app.myfinance.insights.Category
 import app.myfinance.insights.CategoryType
 import app.myfinance.insights.Hue
+import app.myfinance.insights.LinkedBy
 import app.myfinance.insights.LoanAccount
 import app.myfinance.insights.PersonNames
 import app.myfinance.insights.PlannedPayment
@@ -136,8 +137,8 @@ data class TransactionDetail(
     val alwaysLoan: Boolean? = null,
     /** The payment to make (school fees, a loan) this pays, if any. */
     val planned: PlannedPayment? = null,
-    /** You linked it yourself, rather than the amount matching. */
-    val plannedByYou: Boolean = false,
+    /** How it came to pay that: you linked it, its amount matched, or it is filed under the category the payment names. */
+    val plannedBy: LinkedBy? = null,
     /** Your payments to make, to link it to one. */
     val plannedOptions: List<PlannedPayment> = emptyList(),
     /** The USDT buy this is part of: the MoMo or I&M payment, or the USDT that arrived on Binance. */
@@ -189,7 +190,7 @@ class TransactionViewModel @Inject constructor(
                         rules.any { r -> r.categoryKey == Categories.LOANS.key && PersonNames.nameOfRule(r.matchKey)?.let { n -> PersonNames.same(n, name) } == true }
                     },
                     planned = book?.planned?.paymentFor(it.id),
-                    plannedByYou = book?.planned?.linkedByYou(it.id) == true,
+                    plannedBy = book?.planned?.linkedBy(it.id),
                     plannedOptions = book?.planned?.payments.orEmpty(),
                     buy = buy,
                     canRecordBuy = row != null && BinanceStateBuilder.couldPayForUsdt(it, wallet?.type, row.categorized.category),
@@ -678,7 +679,9 @@ private fun PlannedBox(detail: TransactionDetail, onClick: () -> Unit) {
     DetailBox(
         planned?.name ?: if (notPlanned) "Not a payment to make" else "Is this a payment to make?",
         when {
-            planned != null && detail.plannedByYou -> "A payment to make that you linked, so it stays out of your budgets."
+            planned != null && detail.plannedBy == LinkedBy.YOU -> "A payment to make that you linked, so it stays out of your budgets."
+            planned != null && detail.plannedBy == LinkedBy.CATEGORY ->
+                "A payment to make that is paid by what you file under ${planned.category?.name ?: "its category"}, so it was linked. It stays out of your budgets."
             planned != null -> "A payment to make of the same amount, so it was linked. It stays out of your budgets."
             notPlanned -> "You said so, and it counts in your budgets."
             else -> "Link it to " + detail.plannedOptions.joinToString(" or ") { it.name } + ", and it stays out of your budgets."
