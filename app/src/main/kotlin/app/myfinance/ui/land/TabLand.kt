@@ -62,17 +62,32 @@ internal interface Scenery {
     fun DrawScope.hills()
 }
 
-/** For a page whose figures are no line over the days: the hills that the app opens on, with the sun high on the right. */
-internal class OpenLand(density: Density, private val size: Size, top: Float, private val colors: AppColors) : Scenery, Density by density {
+/**
+ * For a page whose figures are no line over the days: the hills that the app opens on, with the sun high on the right.
+ * [low] ones leave the room to a page that has much to tap. The sun stands beside its first words then.
+ */
+internal class OpenLand(density: Density, private val size: Size, top: Float, private val colors: AppColors, low: Boolean = false) :
+    Scenery, Density by density {
     private val land = LandHills(this, size, colors.land, colors.page, colors.print)
-    private val stand = Stand(
-        sun = Offset(size.width - SUN_ASIDE.toPx(), top + 4.dp.toPx()),
-        radius = 34.dp.toPx(),
-        logo = 0f,
-        hills = size.height - 52.dp.toPx(),
-        apart = 32.dp.toPx(),
-        steep = 0.72f,
-    )
+    private val stand = if (low) {
+        Stand(
+            sun = Offset(size.width - SUN_ASIDE.toPx(), 34.dp.toPx()),
+            radius = 30.dp.toPx(),
+            logo = 0f,
+            hills = size.height - 34.dp.toPx(),
+            apart = 24.dp.toPx(),
+            steep = 0.5f,
+        )
+    } else {
+        Stand(
+            sun = Offset(size.width - SUN_ASIDE.toPx(), top + 4.dp.toPx()),
+            radius = 34.dp.toPx(),
+            logo = 0f,
+            hills = size.height - 52.dp.toPx(),
+            apart = 32.dp.toPx(),
+            steep = 0.72f,
+        )
+    }
 
     override fun standing() = Standing(SunAt(stand.sun, stand.radius), land.closest(stand))
 
@@ -80,6 +95,7 @@ internal class OpenLand(density: Density, private val size: Size, top: Float, pr
 
     companion object {
         val HIGH = 122.dp
+        val LOW = 78.dp
 
         /** From the right side to the middle of the sun, and to where the words beside it have to end. */
         private val SUN_ASIDE = 64.dp

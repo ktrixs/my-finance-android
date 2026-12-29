@@ -123,6 +123,10 @@ data class KnownPayee(
 object KnownPayees {
     private const val AMOUNTS = 2
 
+    /** The regular ones first, of those the ones with nothing left to type, and whoever was paid last in front. */
+    val LIKELIEST: Comparator<KnownPayee> =
+        compareByDescending<KnownPayee> { it.isRegular }.thenByDescending { it.digits != null }.thenByDescending { it.lastAt }
+
     /** People you sent money to by MoMo, or to an Airtel number by eKash. */
     fun people(all: List<Categorized>, saved: List<SavedPayee>): List<KnownPayee> = build(
         PayeeKind.NUMBER,
@@ -210,10 +214,7 @@ object KnownPayees {
             val known = byName[name]?.singleOrNull()?.takeIf { PhoneNumbers.matches(t.counterpartyPhone, it.digits!!) != false }
             (known ?: unnumbered.getOrPut(name) { Group(null) }).payments += t
         }
-        return (byDigits.values + unnumbered.values).map { payee(kind, it, digitsIn) }.sortedWith(
-            // Of the regular ones, those with nothing left to type first.
-            compareByDescending<KnownPayee> { it.isRegular }.thenByDescending { it.digits != null }.thenByDescending { it.lastAt },
-        )
+        return (byDigits.values + unnumbered.values).map { payee(kind, it, digitsIn) }.sortedWith(LIKELIEST)
     }
 
     private fun payee(kind: PayeeKind, group: Group, digitsIn: (Txn) -> String?): KnownPayee {

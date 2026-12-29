@@ -28,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -40,9 +42,11 @@ import app.myfinance.pay.PayRoute
 import app.myfinance.ui.Format
 import app.myfinance.ui.LocalBarRoom
 import app.myfinance.ui.Tab
+import app.myfinance.ui.components.AmountText
 import app.myfinance.ui.components.AppCard
 import app.myfinance.ui.components.ArrivingList
 import app.myfinance.ui.components.CardGap
+import app.myfinance.ui.components.FieldButton
 import app.myfinance.ui.components.HueAvatar
 import app.myfinance.ui.components.PageEdge
 import app.myfinance.ui.components.PagePart
@@ -60,6 +64,7 @@ import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.rememberTabListState
 import app.myfinance.ui.theme.AppTheme
+import app.myfinance.ui.theme.Figures
 import app.myfinance.ui.unbroken
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
@@ -84,6 +89,9 @@ class PayTabViewModel @Inject constructor(book: PayBook) : ViewModel() {
 
 /** Where the Pay tab leads. Every action defaults to doing nothing, for pictures of it. */
 data class PayTabActions(
+    /** To the page with the one field that takes anyone, and there with your contacts to pick from. */
+    val onFind: () -> Unit = {},
+    val onContacts: () -> Unit = {},
     val onPay: (PayRoute) -> Unit = {},
     val onPayAgain: (PayAgain) -> Unit = {},
     val onOpenTokens: () -> Unit = {},
@@ -96,8 +104,8 @@ fun PayTabScreen(actions: PayTabActions, viewModel: PayTabViewModel = hiltViewMo
 }
 
 /**
- * Everything MoMo pays for, from one place: someone's number, a shop, your bank and every bill, and those you paid
- * before with nothing left to say but how much. Paying itself opens over this page.
+ * Everything MoMo pays for, from one place: anyone by name, number or code, those you paid before with nothing left to
+ * say but how much, someone new, and every bill. Paying itself opens over this page.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -123,9 +131,8 @@ fun PayTabContent(
             ),
             gap = 0.dp,
         ) {
-            item("momo") { MomoPart(state, padding.calculateTopPadding(), today, zone) }
+            item("momo") { MomoPart(state, actions, padding.calculateTopPadding(), today, zone) }
             if (state.loading) return@ArrivingList
-            item("ways") { PayTiles(state.bank, actions.onPay, Modifier.padding(horizontal = ScreenPadding).padding(top = 14.dp)) }
             // One that may still have to be typed into the meter comes first, and makes way again after a few days.
             val token = state.token
             if (token != null && state.tokenIsNew) {
@@ -139,6 +146,9 @@ fun PayTabContent(
                 }
             }
             if (state.again.isNotEmpty()) item("again") { AgainPart(state.again, actions.onPayAgain, Modifier.animateItem()) }
+            item("new") {
+                PagePart("Someone new", Modifier.animateItem()) { PayButtons(state.bank, actions.onPay, Modifier.padding(horizontal = 10.dp)) }
+            }
             item("bills") { BillsPart(actions.onPay, Modifier.animateItem()) }
             if (token != null && !state.tokenIsNew) item("tokens") {
                 TokensRow(token, today, actions.onOpenTokens, Modifier.animateItem().padding(horizontal = ScreenPadding).padding(top = 18.dp))
@@ -147,11 +157,11 @@ fun PayTabContent(
     }
 }
 
-/** What there is to pay from, as MoMo's last message had it. */
+/** What there is to pay from, as MoMo's last message had it, and the one field to say who gets it. */
 @Composable
-private fun MomoPart(state: PayTabState, above: Dp, today: LocalDate, zone: ZoneId) {
+private fun MomoPart(state: PayTabState, actions: PayTabActions, above: Dp, today: LocalDate, zone: ZoneId) {
     val colors = AppTheme.colors
-    LandPart(above, OpenLand.HIGH, scenery = { density, size, top -> OpenLand(density, size, top, colors) }) {
+    LandPart(above, OpenLand.LOW, scenery = { density, size, top -> OpenLand(density, size, top, colors, low = true) }) {
         Column(Modifier.padding(start = PageEdge, end = OpenLand.BESIDE)) {
             val at = state.momoAt
             Text(
@@ -162,7 +172,14 @@ private fun MomoPart(state: PayTabState, above: Dp, today: LocalDate, zone: Zone
                 },
                 style = MaterialTheme.typography.titleMedium,
             )
-            if (state.loading || state.momoMinor != null) RollingAmount(state.momoMinor, "RWF", style = MaterialTheme.typography.displayMedium)
+            if (state.loading || state.momoMinor != null) {
+                RollingAmount(state.momoMinor, "RWF", style = MaterialTheme.typography.displayMedium)
+            } else {
+                Text("The balance comes with MoMo's next message.", Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+        FieldButton(PayText.ANYONE, AppIcons.Search, actions.onFind, Modifier.padding(horizontal = ScreenPadding).padding(top = 10.dp)) {
+            ContactsButton(actions.onContacts)
         }
     }
 }
@@ -187,7 +204,7 @@ private fun AgainPart(again: List<PayAgain>, onPay: (PayAgain) -> Unit, modifier
     }
 }
 
-/** Up to two lines for a name, or one with what tells it apart under it. */
+/** What they are called, and what you paid them last. */
 @Composable
 private fun AgainButton(again: PayAgain, onPay: (PayAgain) -> Unit, modifier: Modifier) {
     val bill = Bills.of(again.payee.kind)
@@ -200,22 +217,27 @@ private fun AgainButton(again: PayAgain, onPay: (PayAgain) -> Unit, modifier: Mo
         },
         modifier = modifier,
     ) {
+        val under = again.lastMinor != null || again.under != null
         Text(
-            again.payee.name,
+            again.name,
             style = style,
             textAlign = TextAlign.Center,
-            maxLines = if (again.under == null) 2 else 1,
+            maxLines = if (under) 1 else 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 2.dp),
+            modifier = Modifier.padding(horizontal = 2.dp).semantics { contentDescription = again.payee.name },
         )
-        again.under?.let { Text(it, style = style, color = AppTheme.colors.muted, maxLines = 1) }
+        if (again.lastMinor != null) {
+            AmountText(again.lastMinor, "RWF", style = Figures.small, showCurrency = false)
+        } else {
+            again.under?.let { Text(it, style = style, color = AppTheme.colors.muted, maxLines = 1) }
+        }
     }
 }
 
 /** Every bill that MTN's menus take, for whoever would otherwise have to know its code. */
 @Composable
 private fun BillsPart(onPay: (PayRoute) -> Unit, modifier: Modifier = Modifier) {
-    PagePart("Bills and top-ups", modifier) {
+    PagePart(PayText.BILLS, modifier) {
         BoxWithConstraints(Modifier.padding(horizontal = 10.dp)) {
             val inOneRow = if (maxWidth < WIDE) Bills.ALL.size / 2 else Bills.ALL.size
             val style = rememberFitting(Bills.ALL.map { it.title }, MaterialTheme.typography.labelMedium, maxWidth / inOneRow - 4.dp)
@@ -259,6 +281,9 @@ private fun TokensRow(last: BoughtToken, today: LocalDate, onOpen: () -> Unit, m
 /** "today 14:20", or "19 Dec". */
 private fun asOf(token: BoughtToken, today: LocalDate): String =
     HomeStateBuilder.asOfLocal(Format.at(token.at, token.utcOffsetSeconds).toLocalDateTime(), today).unbroken()
+
+/** From here on there is room for all bills in one row: a phone on its side, or a tablet. */
+private val WIDE = 560.dp
 
 /** How large a payee is among those to pay again, and a bill's tile. */
 private val ROUND = 62.dp

@@ -153,7 +153,7 @@ class PayScreenTest {
         compose.waitUntil(WAIT_MS) { if (bill != null) isThere(hasText(bill.title)) else onTheFirstPage() || isThere(hasContentDescription("Choose someone else")) }
     }
 
-    private fun onTheFirstPage() = isThere(hasText("My bank"))
+    private fun onTheFirstPage() = isThere(hasText("My bank")) || isThere(ONE_FIELD)
 
     /** As someone who allowed calls and paid by MTN's menu before: nothing is left to explain. */
     private fun knowsTheWay() {
@@ -690,6 +690,131 @@ class PayScreenTest {
         assertEquals("*182*1*1*0780000001*5000#", phone.codes.single())
     }
 
+    /** The page behind the field on the Pay tab. */
+    private fun showAnyone() = show("kind" to PayViewModel.ANYONE)
+
+    private fun typeAnyone(text: String) = compose.onNode(ONE_FIELD).performTextReplacement(text)
+
+    private fun paidAline() = receive {
+        "*165*S*7500 RWF transferred to ALINE UWASE (250780000001) at $it .Fee: 100RWF. Balance: 90000RWF.Dial *182*1*3# and send money abroad *EN#"
+    }
+
+    private fun paidMarket() = receive {
+        "TxId:29081636299*S*Your payment of 9,400 RWF to HILLVIEW MARKET 052341 was completed at $it. Balance: 80,600 RWF. Fee 0 RWF.*EN#"
+    }
+
+    @Test
+    fun `one field takes a name, a number and a shop's code`() {
+        knowsTheWay()
+        paidAline()
+        paidMarket()
+        showAnyone()
+        waitFor("Choose who gets it")
+        waitFor("MTN, 0780 000 001")
+        waitFor("Shop, code 052341")
+
+        typeAnyone("0730 000 214")
+        waitFor("A new number, on Airtel")
+        compose.onNodeWithText("It's on MTN MoMo").assertIsDisplayed()
+
+        typeAnyone("052 346")
+        waitFor("A MoMoPay code")
+        compose.onNodeWithText("Shop 052346").assertIsDisplayed()
+
+        typeAnyone("ali")
+        waitFor("Aline Uwase")
+        compose.waitUntil(WAIT_MS) { !isThere(hasText("Hillview Market")) }
+        compose.onNodeWithText("Aline Uwase").performClick()
+        waitFor("How much?")
+        typeAmount("5000")
+        tap("Pay 5,000 RWF")
+        waitFor("Finish in MTN's window")
+        assertEquals("*182*1*1*0780000001*5000#", phone.codes.single())
+    }
+
+    @Test
+    fun `a shop's code typed into the one field is paid by MoMoPay`() {
+        knowsTheWay()
+        showAnyone()
+        typeAnyone("052346")
+        goOn()
+        typeAmount("3000")
+        tap("Pay 3,000 RWF")
+        waitFor("Finish in MTN's window")
+        assertEquals("*182*8*1*052346*3000#", phone.codes.single())
+    }
+
+    @Test
+    fun `asks which network a number is on only when nothing tells`() {
+        knowsTheWay()
+        showAnyone()
+        typeAnyone("0750000001")
+        waitFor("Is this number on MTN or on Airtel?")
+        compose.onNodeWithText("Choose MTN or Airtel").assertIsNotEnabled()
+        compose.onNodeWithText("Airtel Money").performClick()
+        goOn()
+        typeAmount("2000")
+        tap("Pay 2,000 RWF")
+        waitFor("Finish in MTN's window")
+        assertEquals("*182*1*2*0750000001*2000#", phone.codes.single())
+    }
+
+    @Test
+    fun `a bill found in the one field opens its page, and back is where it was found`() {
+        knowsTheWay()
+        showAnyone()
+        typeAnyone("cash power")
+        waitFor("Electricity")
+        compose.onNodeWithText("Bills and top-ups").assertIsDisplayed()
+        compose.onNodeWithText("Electricity").performClick()
+        waitFor("Meter number")
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Choose who gets it")
+        compose.onNode(ONE_FIELD).assertTextContains("cash power")
+        assertEquals("still open", 0, closed)
+        compose.onNodeWithContentDescription("Back").performClick()
+        assertEquals("and from there it closes", 1, closed)
+    }
+
+    @Test
+    fun `someone tapped on the Pay tab gets as much as the last time, unless you type another amount`() {
+        knowsTheWay()
+        paidAline()
+        show("kind" to "MOMO_NUMBER", "to" to "0780000001")
+        waitFor("Pay 7,500 RWF")
+        typeAmount("6")
+        waitFor("Pay 6 RWF")
+        typeAmount("000")
+        tap("Pay 6,000 RWF")
+        waitFor("Finish in MTN's window")
+        assertEquals("*182*1*1*0780000001*6000#", phone.codes.single())
+    }
+
+    @Test
+    fun `back from someone tapped on the Pay tab is back to the tab`() {
+        knowsTheWay()
+        paidAline()
+        show("kind" to "MOMO_NUMBER", "to" to "0780000001")
+        waitFor("How much?")
+        compose.onNodeWithContentDescription("Back").performClick()
+        assertEquals(1, closed)
+        // Someone else after all: the page to choose them is between the two then.
+        compose.onNodeWithText("Aline Uwase").performClick()
+        waitFor("Next: how much")
+        compose.onNode(ONE_FIELD).assertIsDisplayed()
+    }
+
+    @Test
+    fun `your contacts open by themselves once when that is what you tapped`() {
+        show("kind" to PayViewModel.ANYONE, "contacts" to true)
+        val asked = shadowOf(compose.activity).nextStartedActivityForResult?.intent
+        assertEquals(Intent.ACTION_PICK, asked?.action)
+        assertEquals(false, viewModel!!.opensContacts)
+        assertEquals("the keyboard doesn't come up behind them", false, viewModel!!.typesAtOnce)
+        compose.waitForIdle()
+        assertEquals("and not a second time", null, shadowOf(compose.activity).nextStartedActivityForResult)
+    }
+
     @Test
     fun `fills in no number that is new to the app, whoever asks for it`() {
         receive { "*165*S*7500 RWF transferred to ALINE UWASE (250780000001) at $it .Fee: 100RWF. Balance: 90000RWF.Dial *182*1*3# and send money abroad *EN#" }
@@ -839,5 +964,6 @@ class PayScreenTest {
     private companion object {
         const val WAIT_MS = 10_000L
         val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+        val ONE_FIELD = hasContentDescription("Name, number or shop code")
     }
 }

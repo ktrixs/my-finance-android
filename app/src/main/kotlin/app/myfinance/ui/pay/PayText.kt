@@ -86,6 +86,47 @@ object PayText {
 
     private const val OWN = "The line your MoMo is on"
 
+    /** What the one field that takes anyone is called. */
+    const val ANYONE = "Name, number or shop code"
+
+    /**
+     * Under a name where anyone fits, so that it also says what they are: "MTN, 0780 000 001", "Shop, code 05234",
+     * "Electricity, meter 12345678901".
+     */
+    fun found(payee: KnownPayee): String {
+        val digits = payee.digits.orEmpty()
+        val nameless = payee.given == null && payee.momoName == null
+        val new = payee.times == 0 && payee.lastAt == null
+        val network = (payee.network ?: PhoneNumbers.network(digits))?.let(::name)
+        return when (payee.kind) {
+            // A number without a name is there already, as its name.
+            PayeeKind.NUMBER -> when {
+                digits.isEmpty() -> number(payee)
+                nameless -> listOfNotNull(if (new) "A new number" else "A number you paid", network?.let { "on $it" }).joinToString(", ")
+                else -> listOfNotNull(network, PhoneNumbers.spaced(digits)).joinToString(", ")
+            }
+            PayeeKind.SHOP -> if (nameless) "A MoMoPay code" else "Shop, ${number(payee).replaceFirstChar { it.lowercase() }}"
+            PayeeKind.BANK -> "Your own account, ${number(payee)}"
+            else -> listOfNotNull(bill(payee.kind).title, number(payee).replaceFirstChar { it.lowercase() }.takeIf { it.isNotEmpty() }).joinToString(", ")
+        }
+    }
+
+    /** Over those you paid before, and over what they got. */
+    const val BEFORE = "Paid before"
+    const val LAST_TIME = "Last time"
+
+    /** What a bill is one of, here and on the Pay tab. */
+    const val BILLS = "Bills and top-ups"
+
+    /** Under digits that are a shop's code as well as the beginning of a number. */
+    const val OR_SHOP = "If that is a MoMoPay code"
+
+    /** Of a number that nothing tells the network of. */
+    const val WHICH_NETWORK = "Is this number on MTN or on Airtel?"
+
+    /** The answers to [WHICH_NETWORK], and the way to pay that goes with each. */
+    val WALLETS: List<Pair<String, PayRoute>> get() = Network.entries.map { wallet(it) to PayRoute.of(PayeeKind.NUMBER, it) }
+
     /** "Meter 12345678901". */
     private fun billNumber(kind: PayeeKind, digits: String): String? = Billers.numberFor(kind, digits)?.replaceFirstChar { it.uppercase() }
 
@@ -120,7 +161,7 @@ object PayText {
     fun network(state: PayUiState): String? {
         val starts = state.startsLike
         return when {
-            starts == null -> "By eKash, from your MoMo to their Airtel Money.".takeIf { state.network == Network.AIRTEL }
+            starts == null -> "By eKash, from your MoMo to their Airtel Money.".takeIf { state.network == Network.AIRTEL && !state.anyone }
             starts == state.network -> "This number starts like an ${name(starts)} number, so it goes ${if (starts == Network.MTN) "by MoMo" else "by eKash"}."
             else -> "This number starts like an ${name(starts)} number. Is it really on ${wallet(other(starts))}?"
         }
@@ -128,7 +169,7 @@ object PayText {
 
     /** What to tap when [network] is wrong about a number, and the way to pay that goes with it. */
     fun otherNetwork(state: PayUiState): Pair<String, PayRoute>? {
-        val network = state.network?.takeIf { state.startsLike != null } ?: return null
+        val network = state.network?.takeIf { state.startsLike != null || state.networkByStart } ?: return null
         val instead = other(network)
         return "It's on ${wallet(instead)}" to PayRoute.of(PayeeKind.NUMBER, instead)
     }
@@ -142,21 +183,25 @@ object PayText {
     /** What still has to be filled in; null when nothing does. */
     fun missing(state: PayUiState): String? = when (state.missing) {
         Missing.SIM -> "Choose the SIM your MoMo is on"
-        Missing.PAYEE -> when (state.kind) {
-            PayeeKind.NUMBER, PayeeKind.LINE -> "Pick someone, or type a number"
-            PayeeKind.SHOP -> "Pick a shop, or type its code"
-            PayeeKind.BANK -> "Add your account first"
+        Missing.PAYEE -> when {
+            state.anyone -> "Choose who gets it"
+            state.kind == PayeeKind.NUMBER || state.kind == PayeeKind.LINE -> "Pick someone, or type a number"
+            state.kind == PayeeKind.SHOP -> "Pick a shop, or type its code"
+            state.kind == PayeeKind.BANK -> "Add your account first"
             else -> "Type ${theDigits(state.kind)}"
         }
         Missing.DIGITS -> if (state.kind == PayeeKind.SHOP) "Type its MoMoPay code" else "Type their number"
+        Missing.NETWORK -> "Choose MTN or Airtel"
         Missing.AMOUNT -> if (state.tooLarge) "At most ${money(MtnCodes.MOST)} at a time" else "Type how much"
         null -> null
     }
 
-    /** Where a list of people or shops would be, when there is no one in it. */
-    fun nobody(nothingTyped: Boolean, route: PayRoute): String {
+    /** Where a list of people or shops would be, when there is no one in it. [route] is null where it could have anyone in it. */
+    fun nobody(nothingTyped: Boolean, route: PayRoute?): String {
         val shop = route == PayRoute.MOMO_PAY
         return when {
+            route == null && !nothingTyped -> "No one like that yet. Type the whole number, or a shop's code."
+            route == null -> "Type a number or a shop's code, or pick someone from your contacts. Whoever you paid before shows up here."
             !nothingTyped -> "No one like that yet. Type the whole ${if (shop) "code" else "number"}."
             shop -> "Type the code a shop shows for MoMoPay. Shops you paid before show up here."
             route == PayRoute.EKASH_NUMBER -> "Type a number that starts with 072 or 073, or pick someone from your contacts. People you paid on Airtel show up here."

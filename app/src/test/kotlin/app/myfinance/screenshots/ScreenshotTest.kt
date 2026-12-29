@@ -1202,7 +1202,54 @@ class ScreenshotTest {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) { TokensContent(PayTab.tokens(data.payData()), today = data.today) }
     }
 
-    /** The first page: who gets it. */
+    /** The page with one field: anyone, by name, number or code. */
+    @Test @Config(qualifiers = YOURS)
+    fun payAnyone() = shoot("16-pay-anyone") { Paying(PayForm(anyone = true)) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payAnyoneDark() = shoot("16-pay-anyone-dark", dark = true) { Paying(PayForm(anyone = true)) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payAnyoneByName() = shoot("16-pay-anyone-name") { Paying(PayForm(anyone = true).looking("al")) }
+
+    /** Neither the number nor its network has to be said twice: how it starts tells, and can be corrected. */
+    @Test @Config(qualifiers = YOURS)
+    fun payAnyoneNewNumber() = shoot("16-pay-anyone-new-number-dark", dark = true) { Paying(PayForm(anyone = true).looking("0730 000 003")) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payAnyoneByCode() = shoot("16-pay-anyone-code") { Paying(PayForm(anyone = true).looking("052346")) }
+
+    /** The start of a number, and the whole code of a shop. */
+    @Test @Config(qualifiers = YOURS)
+    fun payAnyoneNumberOrCode() = shoot("16-pay-anyone-number-or-code") { Paying(PayForm(anyone = true).looking("07234")) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payAnyoneWhichNetwork() = shoot("16-pay-anyone-which-network") { Paying(PayForm(anyone = true).looking("0750000001")) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payAnyoneWhichNetworkDark() = shoot("16-pay-anyone-which-network-dark", dark = true) { Paying(PayForm(anyone = true).looking("0750000001")) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payAnyoneBills() = shoot("16-pay-anyone-bills") { Paying(PayForm(anyone = true).looking("canal")) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payAnyoneNobody() = shoot("16-pay-anyone-nobody") { Paying(PayForm(anyone = true).looking("Zebra")) }
+
+    /** Nobody was paid from here yet. */
+    @Test @Config(qualifiers = YOURS)
+    fun payAnyoneFirst() = shoot("16-pay-anyone-first") {
+        val nothingYet = AnalyticsRepository.build(emptyList(), data.wallets, data.rules, settings = data.settings)
+        Paying(PayForm(anyone = true), data.payData(saved = emptyList(), ledger = nothingYet))
+    }
+
+    /** Tapped on the Pay tab: as much as the last time, until something else is typed. */
+    @Test @Config(qualifiers = YOURS)
+    fun payAgain() = shoot("16-pay-again") { Paying(PayUi.to("0780000001", PayRoute.MOMO_NUMBER, data.payData())!!) }
+
+    @Test @Config(qualifiers = YOURS)
+    fun payAgainDark() = shoot("16-pay-again-dark", dark = true) { Paying(PayUi.to("0780000001", PayRoute.MOMO_NUMBER, data.payData())!!) }
+
+    /** The first page for one way to pay: who gets it. */
     @Test fun pay() = shoot("16-pay") { Paying(PayForm()) }
 
     @Test fun payDark() = shoot("16-pay-dark", dark = true) { Paying(PayForm()) }

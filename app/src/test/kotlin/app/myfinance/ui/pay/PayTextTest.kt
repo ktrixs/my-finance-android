@@ -6,10 +6,10 @@ import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.Network
 import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
+import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import java.time.LocalDateTime
 
 /** What the Pay screen says. Names and numbers are made up. */
 class PayTextTest {
@@ -51,6 +51,33 @@ class PayTextTest {
         assertEquals("At most 10,000,000 RWF at a time", PayText.missing(PayUiState(payee = diane, tooLarge = true, missing = Missing.AMOUNT)))
         assertEquals("Choose the SIM your MoMo is on", PayText.missing(PayUiState(payee = diane, missing = Missing.SIM)))
         assertNull(PayText.missing(PayUiState(payee = diane, missing = null)))
+    }
+
+    @Test
+    fun `says what the one field found`() {
+        assertEquals("MTN, 0780 000 202", PayText.found(diane))
+        assertEquals("Airtel, 0780 000 202", PayText.found(diane.copy(network = Network.AIRTEL)))
+        assertEquals("Number ends in 996", PayText.found(diane.copy(digits = null, numberEnd = "996")))
+        assertEquals("A new number, on MTN", PayText.found(new))
+        assertEquals("A new number", PayText.found(new.copy(digits = "0750000001")))
+        assertEquals("A number you paid, on MTN", PayText.found(new.copy(times = 1)))
+        assertEquals("Shop, code 052341", PayText.found(KnownPayee(PayeeKind.SHOP, "052341", momoName = "HILLVIEW MARKET 052341")))
+        assertEquals("Shop, code needed", PayText.found(KnownPayee(PayeeKind.SHOP, null, momoName = "INZOZI LTD")))
+        assertEquals("A MoMoPay code", PayText.found(KnownPayee(PayeeKind.SHOP, "052346")))
+        assertEquals("Your own account, •••• 123", PayText.found(account))
+        assertEquals("Electricity, meter 12345678901", PayText.found(KnownPayee(PayeeKind.METER, "12345678901", given = "Home")))
+    }
+
+    @Test
+    fun `says what is missing where anyone fits`() {
+        val anyone = PayUiState(anyone = true)
+        assertEquals("Choose who gets it", PayText.missing(anyone))
+        assertEquals("Choose MTN or Airtel", PayText.missing(anyone.copy(payee = new, missing = Missing.NETWORK)))
+        assertEquals("No one like that yet. Type the whole number, or a shop's code.", PayText.nobody(nothingTyped = false, route = null))
+        assertEquals("the network is under the name already", null, PayText.network(anyone.copy(payee = new, network = Network.AIRTEL, networkByStart = true)))
+        assertEquals("It's on MTN MoMo" to PayRoute.MOMO_NUMBER, PayText.otherNetwork(anyone.copy(payee = new, network = Network.AIRTEL, networkByStart = true)))
+        assertNull("a payment showed it", PayText.otherNetwork(anyone.copy(payee = new, network = Network.AIRTEL)))
+        assertEquals(listOf("MTN MoMo" to PayRoute.MOMO_NUMBER, "Airtel Money" to PayRoute.EKASH_NUMBER), PayText.WALLETS)
     }
 
     @Test

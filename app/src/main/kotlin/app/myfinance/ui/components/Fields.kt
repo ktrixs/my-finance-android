@@ -4,12 +4,20 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
@@ -20,26 +28,36 @@ import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import app.myfinance.ui.motion.Sinks
+import app.myfinance.ui.motion.opensNext
 import app.myfinance.ui.theme.AppTheme
 import app.myfinance.ui.theme.typed
 
 private val FieldShape = RoundedCornerShape(18.dp)
-private val FieldPadding = PaddingValues(horizontal = 18.dp, vertical = 9.dp)
+private val PADDING = 9.dp
+private val FieldPadding = PaddingValues(horizontal = 18.dp, vertical = PADDING)
 
 /** Something to type in: a soft box, with a line in ink around it for as long as the keyboard writes there, or in red where it can't be right. */
 @Composable
@@ -76,6 +94,18 @@ private fun Modifier.called(name: String?) = if (name != null) semantics { conte
 
 /** What tells a screen reader that this can't be right; what is wrong stands under the field. */
 private fun Modifier.tellsError(isError: Boolean) = if (isError) semantics { error("Not right yet") } else this
+
+/**
+ * What a field is for, until something is typed in it. Large text takes two lines where it would be too small to read on
+ * one. They are no higher than the field is anyway, so what is under it stays where it is at the first letter.
+ */
+@Composable
+private fun Hint(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified, twoLines: Boolean = largeText()) =
+    if (twoLines) {
+        Shrinking(text, style.copy(lineHeight = 1.15.em), modifier.heightIn(max = MIN_HEIGHT - PADDING * 2), color, lines = 2)
+    } else {
+        Shrinking(text, style, modifier, color)
+    }
 
 /**
  * A field with its [label] in it, which gets smaller and moves up once something is typed. The [hint] is there until
@@ -124,7 +154,7 @@ fun AppTextField(
                 interactionSource = presses,
                 isError = isError,
                 label = label,
-                placeholder = hint?.let { { Shrinking(it, LocalTextStyle.current) } },
+                placeholder = hint?.let { { Hint(it, LocalTextStyle.current, twoLines = label == null && largeText()) } },
                 leadingIcon = leadingIcon,
                 trailingIcon = trailingIcon,
                 suffix = suffix,
@@ -136,6 +166,31 @@ fun AppTextField(
             )
         },
     )
+}
+
+/**
+ * Looks like a field with a [hint] in it, and opens the page where that is typed: there is no room here for what it finds.
+ * At its end can be a button of its own.
+ */
+@Composable
+fun FieldButton(hint: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier, end: @Composable () -> Unit = {}) {
+    val press = remember { MutableInteractionSource() }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .indication(press, Sinks)
+            .opensNext(MIN_HEIGHT / 2)
+            .clip(CircleShape)
+            .background(softColor())
+            .clickable(press, indication = null, role = Role.Button, onClick = onClick)
+            .heightIn(min = MIN_HEIGHT)
+            .padding(start = 12.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = AppTheme.colors.muted, modifier = Modifier.size(24.dp))
+        Hint(hint, MaterialTheme.typography.bodyLarge, Modifier.weight(1f).padding(start = 18.dp), AppTheme.colors.muted)
+        end()
+    }
 }
 
 /** The same around what is typed in [state]. */

@@ -8,6 +8,7 @@ import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
+import app.myfinance.pay.KnownPayee
 import app.myfinance.pay.Network
 import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
@@ -90,8 +91,42 @@ class PayTabTest {
             ),
         )
         assertEquals(
-            listOf("Home" to "Electricity", "Home" to "Water", "Eric Ndoli" to "Airtime", "Aline Uwase" to "…001", "Aline Uwase" to "…022", "Eric Ndoli" to null),
-            state.again.map { it.payee.name to it.under },
+            listOf("Home" to "Electricity", "Home" to "Water", "Eric Ndoli" to "Airtime", "Aline …001" to null, "Aline …022" to null, "Eric" to null),
+            state.again.map { it.name to it.under },
+        )
+    }
+
+    @Test
+    fun `calls everyone by as few words as tell them apart`() {
+        fun called(vararg names: String, kind: PayeeKind = PayeeKind.NUMBER): List<String> {
+            val payees = names.mapIndexed { i, name -> KnownPayee(kind, if (kind == PayeeKind.SHOP) "05${100 + i}" else "0780000${100 + i}", momoName = name) }
+            val short = PayTab.shortNames(payees)
+            return payees.map { short.getValue(it.key) }
+        }
+        assertEquals(listOf("Aline", "Eric"), called("ALINE UWASE", "ERIC NDOLI"))
+        assertEquals("two people of one first name", listOf("Jean M.", "Jean H.", "Eric"), called("JEAN MUGISHA", "JEAN HABIMANA", "ERIC NDOLI"))
+        assertEquals("and of the same names", listOf("Diane …100", "Diane …101"), called("Diane K.", "Diane K."))
+        assertEquals("nor does an initial alone say who it is", listOf("J. Mugisha", "Jo Ann"), called("J. MUGISHA", "JO ANN"))
+        assertEquals("a shop", listOf("Hillview M.", "Hillview C.", "The Hub"), called("HILLVIEW MARKET 05100", "HILLVIEW CORNER 05101", "THE HUB 05102", kind = PayeeKind.SHOP))
+        val nameless = KnownPayee(PayeeKind.NUMBER, "0780000009")
+        assertEquals("a number stays whole", "0780 000 009", PayTab.shortNames(listOf(nameless)).getValue(nameless.key))
+    }
+
+    @Test
+    fun `says what each got the last time, or what it is for where no message tells`() {
+        val state = tab(
+            sent("ALINE UWASE", "250780000001", now.minusDays(1)).copy(amountMinor = 12_000),
+            sent("ALINE UWASE", "250780000001", now.minusDays(9)).copy(amountMinor = 7_500),
+            power(now.minusDays(2), "12345-67890-11111-22222", "12345678901").copy(amountMinor = 10_500),
+            saved = listOf(
+                SavedPayee(1, PayeeKind.METER, "12345678901", name = "Home", lastUsedAt = now.minusDays(2)),
+                SavedPayee(2, PayeeKind.METER, "99999999999", name = "Shop", lastUsedAt = now.minusDays(3)),
+                SavedPayee(3, PayeeKind.WATER, "30001234", name = "Parents", lastUsedAt = now.minusDays(4)),
+            ),
+        )
+        assertEquals(
+            listOf(Triple("Aline", 12_000L, null), Triple("Home", 10_500L, null), Triple("Shop", null, "Electricity"), Triple("Parents", null, "Water")),
+            state.again.map { Triple(it.name, it.lastMinor, it.under) },
         )
     }
 
