@@ -17,6 +17,7 @@ import app.myfinance.pay.KnownPayees
 import app.myfinance.pay.PayeeKind
 import app.myfinance.pay.PaymentsRepository
 import app.myfinance.sms.SmsFeature
+import app.myfinance.ui.plan.CategoryAsk
 import app.myfinance.ui.plan.MaybePaid
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
@@ -122,6 +123,10 @@ class HomeViewModel @Inject constructor(
 
     fun answer(maybe: MaybePaid, yes: Boolean) {
         viewModelScope.launch { analytics.answer(maybe.txId, maybe.paymentId, yes) }
+    }
+
+    fun answer(ask: CategoryAsk, yes: Boolean) {
+        viewModelScope.launch { analytics.setPlannedCategory(ask.paymentId, ask.answer(yes)) }
     }
 
     private companion object {

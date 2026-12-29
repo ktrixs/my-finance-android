@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -77,7 +78,9 @@ import app.myfinance.insights.Budget
 import app.myfinance.insights.Categories
 import app.myfinance.insights.Category
 import app.myfinance.insights.IndependenceBasis
+import app.myfinance.insights.LinkedBy
 import app.myfinance.insights.PlannedPayment
+import app.myfinance.insights.PlannedPayments
 import app.myfinance.insights.PlannedStatus
 import app.myfinance.insights.UsualFlow
 import app.myfinance.parser.Direction
@@ -179,6 +182,7 @@ import app.myfinance.ui.pay.WHICH_SIM
 import app.myfinance.ui.payee.PayeeActions
 import app.myfinance.ui.payee.PayeeContent
 import app.myfinance.ui.payee.PayeeStateBuilder
+import app.myfinance.ui.plan.PaidByChoices
 import app.myfinance.ui.plan.PaymentDraft
 import app.myfinance.ui.plan.PaymentFields
 import app.myfinance.ui.plan.PlanBasis
@@ -878,7 +882,8 @@ class ScreenshotTest {
                 Column(Modifier.padding(24.dp)) {
                     Text(title, style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.height(16.dp))
-                    content()
+                    // As in a dialog, what is asked gives way to the buttons where the screen is short.
+                    Box(Modifier.weight(1f, fill = false)) { content() }
                     Spacer(Modifier.height(24.dp))
                     Row(Modifier.align(Alignment.End)) { buttons.forEach { TextButton(onClick = {}) { Text(it) } } }
                 }
@@ -891,6 +896,87 @@ class ScreenshotTest {
             "Add a payment to make", "Cancel", "Add",
             page = { PlanContent(PlanStateBuilder.build(PlanBasis(emptyMap(), 0, null), "", 20, hasBudgets = false)) },
         ) { PaymentFields(PaymentDraft("School fees", "450000", monthly = false), onChange = {}) }
+    }
+
+    // --- A payment to make that a category pays ---------------------------------------------------------
+
+    /**
+     * School fees went by card for half a year, and the card was just said to be Education: the plan asks whether
+     * Tuition is that. With [tuitionIs] the answer is in.
+     */
+    private fun feesPlan(tuitionIs: String? = null) =
+        PlanStateBuilder.build(PlanBasis.from(data.feesByCardLedger(cardWas = "education", tuitionIs = tuitionIs), data.today), "865000", 20, hasBudgets = true)
+
+    @Test @Config(qualifiers = TALLEST)
+    fun planAsksWhatPays() = shoot("12-plan-asks-what-pays") { PlanContent(feesPlan()) }
+
+    @Test @Config(qualifiers = TALLEST)
+    fun planAsksWhatPaysDark() = shoot("12-plan-asks-what-pays-dark", dark = true) { PlanContent(feesPlan()) }
+
+    /** After a yes: what is filed under Education pays Tuition, and usual spending has no line for it any more. */
+    @Test @Config(qualifiers = TALLEST)
+    fun planPaidByCategory() = shoot("12-plan-paid-by-category") { PlanContent(feesPlan("education")) }
+
+    @Test @Config(qualifiers = TALLEST)
+    fun planPaidByCategoryDark() = shoot("12-plan-paid-by-category-dark", dark = true) { PlanContent(feesPlan("education")) }
+
+    /** Before the card is sorted, the plan can only say that part of the spending wasn't. */
+    @Test @Config(qualifiers = TALLEST)
+    fun planBeforeTheCardIsSorted() = shoot("12-plan-card-not-sorted") {
+        PlanContent(PlanStateBuilder.build(PlanBasis.from(data.feesByCardLedger(), data.today), "865000", 20, hasBudgets = true))
+    }
+
+    @Composable
+    private fun ChangingTuition(content: @Composable () -> Unit) =
+        Asking("Change this payment", "Remove", "Cancel", "Save", page = { PlanContent(feesPlan("education")) }, content = content)
+
+    @Test fun paymentPaidBy() = shoot("12-plan-payment-paid-by") {
+        ChangingTuition { PaymentFields(PaymentDraft("Tuition", "150000", monthly = true, categoryKey = "education"), onChange = {}) }
+    }
+
+    @Test fun paymentPaidByDark() = shoot("12-plan-payment-paid-by-dark", dark = true) {
+        ChangingTuition { PaymentFields(PaymentDraft("Tuition", "150000", monthly = true), onChange = {}) }
+    }
+
+    @Composable
+    private fun WhatPays(current: Category?) =
+        Asking("What pays it?", "Back", page = { PlanContent(feesPlan("education")) }) {
+            PaidByChoices(current, Modifier.heightIn(max = 460.dp), likely = PlannedPayments.categoryFor("Tuition")) {}
+        }
+
+    @Test fun paymentWhatPays() = shoot("12-plan-payment-what-pays") { WhatPays(Categories.EDUCATION) }
+
+    @Test fun paymentWhatPaysDark() = shoot("12-plan-payment-what-pays-dark", dark = true) { WhatPays(null) }
+
+    private fun feesHome() =
+        HomeStateBuilder.build(data.summaries, data.feesByCardLedger(cardWas = "education"), data.budgets, 0, data.today, zone = data.offset, bank = bankConnected)
+
+    @Test @Config(qualifiers = TALL)
+    fun homeAsksWhatPays() = shoot("01-home-asks-what-pays") { HomeContent(feesHome(), momoAlertsOff = false, actions = HomeActions()) }
+
+    @Test @Config(qualifiers = TALL)
+    fun homeAsksWhatPaysDark() = shoot("01-home-asks-what-pays-dark", dark = true) { HomeContent(feesHome(), momoAlertsOff = false, actions = HomeActions()) }
+
+    /** Part of this month's school fees, linked because Tuition is paid by what is filed under Education. */
+    @Test fun transactionPaidByCategory() = shoot("06-transaction-paid-by-category") {
+        val ledger = data.feesByCardLedger("education", "education")
+        val row = ledger.rows.first { it.id == data.feesInParts.first().id }
+        TransactionContent(
+            TransactionDetail(row.entity, row.wallet, row, planned = row.planned, plannedBy = ledger.planned.linkedBy(row.id), plannedOptions = ledger.planned.payments),
+            today = data.today,
+        )
+    }
+
+    /** Money put on the card says nothing about what the card bought, so the newest of it asks, for all of it. */
+    @Test @Config(qualifiers = TALL)
+    fun activityAsksAboutTheCard() = shoot("03-activity-asks-about-the-card") {
+        ActivityContent(ActivityStateBuilder.build(data.feesByCardLedger(), data.wallets, "", WalletFilter.ALL, FlowFilter.TO_SORT, data.today), query = "")
+    }
+
+    @Test fun sortAsksAboutTheCard() = shoot("07-sort-asks-about-the-card") { SortContent(SortStateBuilder.build(data.feesByCardLedger(), data.today)) }
+
+    @Test fun sortAsksAboutTheCardDark() = shoot("07-sort-asks-about-the-card-dark", dark = true) {
+        SortContent(SortStateBuilder.build(data.feesByCardLedger(), data.today))
     }
 
     @Test @Config(qualifiers = TALL)
@@ -1234,7 +1320,7 @@ class ScreenshotTest {
     fun transactionBinanceCard() = shoot("06-transaction-binance-card-dark", dark = true) {
         val ledger = data.cardLedger(feesWere = 1)
         val row = ledger.rows.single { it.id == data.feesByCard.id }
-        val detail = TransactionDetail(row.entity, row.wallet, row, planned = row.planned, plannedByYou = true, plannedOptions = ledger.planned.payments)
+        val detail = TransactionDetail(row.entity, row.wallet, row, planned = row.planned, plannedBy = LinkedBy.YOU, plannedOptions = ledger.planned.payments)
         TransactionContent(detail, today = data.today)
     }
 

@@ -456,6 +456,33 @@ object SampleData {
         AnalyticsRepository.build(newestFirst(transactions + cameBack), wallets, rules, settings = settings)
     }
 
+    /** Tuition that is due every month beside the loan, added on 1 December. [paidBy] is the category you said pays it, if you did. */
+    fun tuition(paidBy: String? = null): List<PlannedPaymentEntity> =
+        plannedPayments.map { if (it.id == 1L) it.copy(name = "Tuition", amountMinor = 150_000, monthly = true, categoryKey = paidBy) else it }
+
+    /** December's fees, paid to the school from I&M in two parts. Neither is the planned amount. */
+    val feesInParts: List<TransactionEntity> by lazy {
+        listOf(
+            schoolFees.copy(id = 440_001, amountMinor = 90_000, externalId = "S440001", dedupKey = "sample:440001"),
+            schoolFees.copy(
+                id = 440_002, amountMinor = 45_000, occurredAt = inDecember(15, 9, 40).toInstant(offset).toEpochMilli(), externalId = "S440002", dedupKey = "sample:440002",
+            ),
+        )
+    }
+
+    /** What every payment to MTN's virtual card and everything back from it is known by. */
+    const val CARD_KEY = "n:MOBILE MONEY RWANDA LIMITED"
+
+    /**
+     * The half year of someone who paid the school with MTN's virtual card until November and from the bank since: what
+     * went on the card and came back from it ([cameBack]), and December's fees in parts. [cardWas] is your answer to
+     * what the card paid for, and [tuitionIs] the category you said the payment to make is.
+     */
+    fun feesByCardLedger(cardWas: String? = null, tuitionIs: String? = null): Ledger {
+        val told = listOfNotNull(cardWas?.let { CategoryRuleEntity(CARD_KEY, it, "Mobile Money Rwanda Limited", 5) })
+        return AnalyticsRepository.build(newestFirst(transactions + cameBack + feesInParts), wallets, rules + told, settings = settings, planned = tuition(tuitionIs))
+    }
+
     /** All of it at once: betting, what came back, Binance with its card, payments to make, loans and savings. */
     val everythingLedger: Ledger by lazy {
         val linked = transactions.map { if (it.id == decemberUsdt.id) it.copy(conversionId = usdtPayment.id) else it }

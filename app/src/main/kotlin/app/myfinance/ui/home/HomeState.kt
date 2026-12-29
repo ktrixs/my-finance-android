@@ -30,6 +30,7 @@ import app.myfinance.ui.components.asks
 import app.myfinance.ui.components.spendingMinor
 import app.myfinance.ui.components.toItem
 import app.myfinance.ui.pay.PayTab
+import app.myfinance.ui.plan.CategoryAsk
 import app.myfinance.ui.plan.MaybePaid
 import java.time.Instant
 import java.time.LocalDate
@@ -163,6 +164,8 @@ data class HomeUiState(
     val spentToday: List<TxItem> = emptyList(),
     /** A payment from Binance that looks like one of this month's payments to make, for you to say. */
     val maybePaid: MaybePaid? = null,
+    /** Whether what is filed under a category is one of this month's payments to make, for you to say. */
+    val categoryAsk: CategoryAsk? = null,
     /** Set while MoMo and all that comes of it is an example; null once it is yours. */
     val firstSteps: FirstSteps? = null,
 ) {
@@ -277,6 +280,7 @@ object HomeStateBuilder {
         }
 
         val recurring = RecurringDetector.detect(ledger.inRwf, today, CURRENCY)
+        val maybePaid = MaybePaid.of(ledger, today)
 
         return HomeUiState(
             loading = false,
@@ -301,7 +305,8 @@ object HomeStateBuilder {
             recent = items(ledger, ledger.rows.take(RECENT), today) { it.toItem(today) },
             left = LeftNow.of(summaries, ledger, LeftNow.monthly(budgets, ledger, today), plan, today, binance, recurring),
             spentToday = items(ledger, ledger.rows.filter { it.categorized.txn.date == today && it.spendingMinor() != 0L }, today) { it.toItem() },
-            maybePaid = MaybePaid.of(ledger, today).firstOrNull(),
+            maybePaid = maybePaid.firstOrNull(),
+            categoryAsk = CategoryAsk.of(ledger, today, maybePaid).firstOrNull(),
         )
     }
 

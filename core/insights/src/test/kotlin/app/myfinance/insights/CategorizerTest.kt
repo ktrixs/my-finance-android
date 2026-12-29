@@ -6,13 +6,13 @@ import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
+import java.time.LocalDate
+import java.time.YearMonth
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import java.time.LocalDate
-import java.time.YearMonth
 
 class CategorizerTest {
     private val day = LocalDate.of(2026, 12, 10)
@@ -90,11 +90,24 @@ class CategorizerTest {
         assertEquals(Categories.AIRTIME_DATA, categoryOf(txn(day, 1_000, Template.MOMO_BILL_PAYMENT, "Airtime")))
         assertEquals(Categories.UTILITIES, categoryOf(txn(day, 5_000, Template.MOMO_BILL_PAYMENT, "MTN Cash Power")))
         assertEquals(Categories.TV_SUBSCRIPTIONS, categoryOf(txn(day, 10_000, Template.MOMO_BILL_PAYMENT, "Canalplus")))
-        assertEquals(
-            Categories.CARD_PAYMENTS,
-            categoryOf(txn(day, 20_000, Template.MOMO_REQUEST_TO_PAY, "MOBILE MONEY RWANDA Limited")),
-        )
         assertEquals(Categories.ONLINE_PAYMENTS, categoryOf(txn(day, 10_000, Template.MOMO_REQUEST_TO_PAY, "pawaPay")))
+    }
+
+    @Test
+    fun `money put on MTN's card is a card payment until you say what the card paid for`() {
+        val topUp = txn(day, 20_000, Template.MOMO_REQUEST_TO_PAY, "MOBILE MONEY RWANDA Limited")
+        val back = txn(day, 3_000, Template.MOMO_RECEIVED_WITH_SENDER_INFO, "MTN", Direction.CREDIT, TxKind.REFUND, description = "Card offload")
+        val asked = categorizer.categorize(topUp)
+        assertEquals(Categories.CARD_PAYMENTS, asked.category)
+        // No message says what the card bought, so it is asked.
+        assertEquals(CategorySource.UNSORTED, asked.source)
+        assertEquals(Categories.CARD_PAYMENTS, categoryOf(back))
+
+        // One answer files every time money went on the card.
+        val told = Categorizer(mapOf(asked.matchKey!! to Categories.EDUCATION.key))
+        val filed = told.categorize(topUp.copy(id = 77, amountMinor = 300_000))
+        assertEquals(Categories.EDUCATION, filed.category)
+        assertEquals(CategorySource.RULE, filed.source)
     }
 
     @Test

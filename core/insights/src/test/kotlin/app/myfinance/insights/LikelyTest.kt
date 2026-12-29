@@ -33,6 +33,17 @@ class LikelyTest {
     }
 
     @Test
+    fun `money put on MTN's card was for the internet, or for fees, whatever you pay shops for by phone`() {
+        fun card(amount: Long) = payment("MOBILE MONEY RWANDA Limited", amount, template = Template.MOMO_REQUEST_TO_PAY)
+        assertEquals(CategorySource.UNSORTED, card(20_000).source)
+        // One answer goes for every time, so all three are offered whatever this one came to.
+        assertEquals(listOf(Categories.SHOPPING, Categories.TV_SUBSCRIPTIONS, Categories.EDUCATION), nothingKnown.of(card(20_000)))
+        assertEquals(listOf(Categories.EDUCATION, Categories.SHOPPING, Categories.TV_SUBSCRIPTIONS), nothingKnown.of(card(300_000)))
+        val butchers = Likely(filed("KAZE BUTCHERY", Categories.GROCERIES, 20_000, times = 6) + filed("AMAHORO BAR", Categories.EATING_OUT, 20_000, times = 6))
+        assertEquals(nothingKnown.of(card(20_000)), butchers.of(card(20_000)))
+    }
+
+    @Test
     fun `at night it is a night out`() {
         assertEquals(Categories.EATING_OUT, nothingKnown.of(payment("KAZE VEDASTE", 9_000, LocalTime.of(23, 30))).first())
         assertTrue(Categories.ENTERTAINMENT in nothingKnown.of(payment("KAZE VEDASTE", 9_000, LocalTime.of(23, 30))))

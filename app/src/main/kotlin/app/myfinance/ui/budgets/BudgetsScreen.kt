@@ -107,6 +107,7 @@ import app.myfinance.ui.motion.Sinks
 import app.myfinance.ui.motion.arrives
 import app.myfinance.ui.motion.collectWhenSeen
 import app.myfinance.ui.motion.grownTo
+import app.myfinance.ui.plan.CAPTION_DOT
 import app.myfinance.ui.plan.PaymentStateLabel
 import app.myfinance.ui.plan.paymentCaption
 import app.myfinance.ui.rememberTabListState
@@ -341,7 +342,7 @@ private fun PlanPart(salaryMinor: Long, state: BudgetsUiState, onOpen: () -> Uni
         }
         Spacer(Modifier.height(8.dp))
         payments.forEach { status ->
-            PlanLine(AppIcons.Banknote, Hue.YELLOW, status.payment.name, moneyText(status.dueMinor, "RWF") + " · " + paymentCaption(status)) { PaymentStateLabel(status) }
+            PlanLine(AppIcons.Banknote, Hue.YELLOW, status.payment.name, moneyText(status.dueMinor, "RWF") + CAPTION_DOT + paymentCaption(status)) { PaymentStateLabel(status) }
         }
         if (plan.saveMinor > 0) {
             PlanLine(

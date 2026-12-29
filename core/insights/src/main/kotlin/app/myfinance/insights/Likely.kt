@@ -38,9 +38,12 @@ class Likely(all: List<Categorized>) {
         fun add(category: Category, more: Double) = points.merge(category, more, Double::plus)
 
         usually(t).forEach { (category, more) -> add(category, more) }
+        // Money put on a card names MTN's own company, and what the card buys on the internet has little to do with the
+        // shops you pay by phone.
+        val says = !BuiltInRules.isCardTopUp(t)
         // Of "Hair Designers" the first word says more.
-        Hints.of(t.counterparty ?: t.description).forEachIndexed { word, hinted -> hinted.forEach { add(it, if (word == 0) HINTED else HINTED_LATER) } }
-        if (t.currency == RWF && t.amountMinor > 0) {
+        if (says) Hints.of(t.counterparty ?: t.description).forEachIndexed { word, hinted -> hinted.forEach { add(it, if (word == 0) HINTED else HINTED_LATER) } }
+        if (says && t.currency == RWF && t.amountMinor > 0) {
             val alike = payees.map { it to alike(it, t) }
             // A few others say little yet; with many of them their shares decide.
             val sum = alike.sumOf { (_, weight) -> weight } + FEW
@@ -72,6 +75,9 @@ class Likely(all: List<Categorized>) {
 
         /** Of two payees the one that gets 2.7 times as much, or as little, counts for a quarter. */
         const val SPREAD = 0.7
+
+        /** Above this a payment is rent, fees or something that lasts, rather than a day's shopping. */
+        const val LARGE = 60_000L
 
         /** The night, the morning, around noon, the afternoon and the evening. */
         const val PARTS = 5
@@ -105,6 +111,16 @@ class Likely(all: List<Categorized>) {
 
         /** What a payment of this size, at this time of the day, is mostly for in Rwanda. */
         fun usually(t: Txn): List<Pair<Category, Double>> = buildList {
+            if (BuiltInRules.isCardTopUp(t)) {
+                // One answer goes for all that was put on the card, so the size of this one says little: shops and
+                // subscriptions on the internet, or the fees of a school or a course. A large one is fees more often.
+                val fees = t.amountMinor > LARGE
+                add(Categories.EDUCATION to if (fees) 2.1 else 1.8)
+                add(Categories.SHOPPING to 2.0)
+                add(Categories.TV_SUBSCRIPTIONS to 1.9)
+                add(Categories.ONLINE_PAYMENTS to 1.0)
+                return@buildList
+            }
             if (t.template == Template.BINANCE_CARD_PAYMENT || t.currency != RWF) {
                 // A card is mostly for shops on the internet, whatever they take.
                 add(Categories.SHOPPING to 2.0)
@@ -135,7 +151,7 @@ class Likely(all: List<Categorized>) {
                     add(Categories.PERSONAL_CARE to 1.0)
                     add(Categories.HEALTH to 1.0)
                 }
-                t.amountMinor <= 60_000 -> {
+                t.amountMinor <= LARGE -> {
                     add(Categories.SHOPPING to 2.0)
                     add(Categories.GROCERIES to 1.8)
                     add(Categories.EATING_OUT to 1.5)

@@ -71,10 +71,8 @@ data class IndependenceInputs(
         private fun paidAMonth(ledger: Ledger, payments: List<PlannedPayment>, months: List<YearMonth>): Long {
             if (payments.isEmpty() || months.isEmpty()) return 0
             val ids = payments.map { it.id }.toSet()
-            val amounts = payments.map { it.amountMinor }.toSet()
             return ledger.rows
-                .filter { YearMonth.from(it.categorized.txn.date) in months && ledger.paysPlanned(it) }
-                .filter { row -> row.planned?.let { it.id in ids } ?: (row.entity.amountMinor in amounts) }
+                .filter { YearMonth.from(it.categorized.txn.date) in months && ledger.plannedFor(it)?.id in ids }
                 .map { it.inRwf }
                 .filter { it.txn.currency == LedgerRow.RWF }
                 .sumOf { it.countsMinor } / months.size

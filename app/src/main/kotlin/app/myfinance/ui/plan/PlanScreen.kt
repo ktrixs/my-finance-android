@@ -103,25 +103,23 @@ data class PlanBasis(
     val unsortedMinor: Long = 0,
     /** Payments from Binance that look like some of [payments]. */
     val maybePaid: List<MaybePaid> = emptyList(),
+    /** Those of [payments] whose name points to a category with payments in it, for you to say whether those are it. */
+    val categoryAsks: List<CategoryAsk> = emptyList(),
 ) {
     companion object {
         fun from(ledger: Ledger, today: LocalDate): PlanBasis {
-            // Payments to make are planned on their own, so they don't also count as usual spending: neither
-            // the ones linked to them, nor earlier payments of the same amount (last term's school fees).
-            val planned = ledger.planned
-            val history = if (planned.payments.isEmpty()) {
-                ledger.inRwf
-            } else {
-                ledger.rows.filterNot(ledger::paysPlanned).map { it.inRwf }
-            }
-            val usual = SalaryPlanner.usualSpending(history, today)
+            // Payments to make are planned on their own, so they don't also count as usual spending: neither the ones
+            // linked to them, nor earlier payments of the same amount or under their category (last term's school fees).
+            val usual = SalaryPlanner.usualSpending(ledger.usualForPlan, today)
+            val maybePaid = MaybePaid.of(ledger, today)
             return PlanBasis(
                 usual.byCategory,
                 usual.months,
                 SalaryPlanner.findSalary(ledger.categorized, today),
-                planned.forMonth(YearMonth.from(today)),
+                ledger.planned.forMonth(YearMonth.from(today)),
                 usual.unsortedMinor,
-                MaybePaid.of(ledger, today),
+                maybePaid,
+                CategoryAsk.of(ledger, today, maybePaid),
             )
         }
     }
@@ -139,6 +137,8 @@ data class PlanUiState(
     val payments: List<PlannedStatus> = emptyList(),
     /** Payments from Binance that look like some of [payments], for you to say. */
     val maybePaid: List<MaybePaid> = emptyList(),
+    /** Whether what is filed under a category is one of [payments], for you to say. */
+    val categoryAsks: List<CategoryAsk> = emptyList(),
     /** Usual spending a month the app couldn't sort. */
     val unsortedMinor: Long = 0,
     /** You already have budgets, which using the plan changes. */
@@ -158,6 +158,7 @@ object PlanStateBuilder {
             plan = salary?.let { SalaryPlanner.plan(it, savePercent, basis.usual, basis.months, basis.payments.sumOf { p -> p.dueMinor }) },
             payments = basis.payments,
             maybePaid = basis.maybePaid,
+            categoryAsks = basis.categoryAsks,
             unsortedMinor = basis.unsortedMinor,
             hasBudgets = hasBudgets,
         )
@@ -197,10 +198,14 @@ class PlanViewModel @Inject constructor(
         chosenPercent.value = percent
     }
 
-    /** Adds a payment to make ([id] null), or changes one. */
-    fun savePayment(id: Long?, name: String, amountMinor: Long, monthly: Boolean) {
+    /** Adds a payment to make ([id] null), or changes one. [categoryKey] is the category that pays it, as you chose it or not. */
+    fun savePayment(id: Long?, name: String, amountMinor: Long, monthly: Boolean, categoryKey: String?) {
         viewModelScope.launch {
-            if (id == null) analytics.addPlannedPayment(name, amountMinor, monthly) else analytics.updatePlannedPayment(id, name, amountMinor, monthly)
+            if (id == null) {
+                analytics.addPlannedPayment(name, amountMinor, monthly, categoryKey = categoryKey)
+            } else {
+                analytics.updatePlannedPayment(id, name, amountMinor, monthly, categoryKey)
+            }
         }
     }
 
@@ -210,6 +215,10 @@ class PlanViewModel @Inject constructor(
 
     fun answer(maybe: MaybePaid, yes: Boolean) {
         viewModelScope.launch { analytics.answer(maybe.txId, maybe.paymentId, yes) }
+    }
+
+    fun answer(ask: CategoryAsk, yes: Boolean) {
+        viewModelScope.launch { analytics.setPlannedCategory(ask.paymentId, ask.answer(yes)) }
     }
 
     /** Saves the salary and share, and makes the plan your budgets. */
@@ -243,6 +252,7 @@ fun PlanScreen(
         onSavePayment = viewModel::savePayment,
         onRemovePayment = viewModel::removePayment,
         onMaybePaid = viewModel::answer,
+        onCategoryAsk = viewModel::answer,
         // The averages come from the last full months, so a category opens on last month.
         onOpenCategory = { onOpenCategory(it.key, YearMonth.now().minusMonths(1)) },
         onOpenSort = onOpenSort,
@@ -257,9 +267,10 @@ fun PlanContent(
     onSalary: (String) -> Unit = {},
     onSavePercent: (Int) -> Unit = {},
     onUse: () -> Unit = {},
-    onSavePayment: (id: Long?, name: String, amountMinor: Long, monthly: Boolean) -> Unit = { _, _, _, _ -> },
+    onSavePayment: (id: Long?, name: String, amountMinor: Long, monthly: Boolean, categoryKey: String?) -> Unit = { _, _, _, _, _ -> },
     onRemovePayment: (Long) -> Unit = {},
     onMaybePaid: (MaybePaid, yes: Boolean) -> Unit = { _, _ -> },
+    onCategoryAsk: (CategoryAsk, yes: Boolean) -> Unit = { _, _ -> },
     onOpenCategory: (Category) -> Unit = {},
     onOpenSort: () -> Unit = {},
     onOpenIndependence: (sharePercent: Int) -> Unit = {},
@@ -281,6 +292,7 @@ fun PlanContent(
             SalaryPart(state, onSalary)
             PaymentsPart(state.payments, onAdd = { addingPayment = true }, onEdit = { editingPayment = it })
             state.maybePaid.forEach { MaybePaidCard(it, onMaybePaid, Modifier.padding(horizontal = ScreenPadding).padding(top = CardGap)) }
+            state.categoryAsks.forEach { CategoryAskCard(it, onCategoryAsk, Modifier.padding(horizontal = ScreenPadding).padding(top = CardGap)) }
             SavePart(state, onSavePercent, onOpenIndependence)
             val plan = state.plan
             if (plan != null) {
@@ -331,10 +343,10 @@ fun PlanContent(
                 addingPayment = false
                 editingPayment = null
             },
-            onSave = { name, amount, monthly ->
+            onSave = { name, amount, monthly, categoryKey ->
                 addingPayment = false
                 editingPayment = null
-                onSavePayment(editing?.id, name, amount, monthly)
+                onSavePayment(editing?.id, name, amount, monthly, categoryKey)
             },
             onRemove = {
                 editingPayment = null
@@ -472,7 +484,7 @@ private fun PlanSummary(plan: SalaryPlan, unsortedMinor: Long = 0, onOpenSort: (
             if (unsortedWorthSorting(unsortedMinor, plan.usualMinor)) {
                 Spacer(Modifier.height(12.dp))
                 Small(
-                    "About ${roughMoneyText(unsortedMinor, "RWF")} a month of this was never sorted, so it counts as Other spending. " +
+                    "About ${roughMoneyText(unsortedMinor, "RWF")} a month of this was never sorted, so the plan can't tell what it was for. " +
                         "Sorting it tells the plan what's essential, and money you moved to your own accounts or Binance stops counting as spending.",
                 )
                 Spacer(Modifier.height(4.dp))

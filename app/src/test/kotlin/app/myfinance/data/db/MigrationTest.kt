@@ -7,6 +7,7 @@ import androidx.room.Room
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.PayRoute
 import app.myfinance.pay.PayeeKind
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -17,7 +18,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.io.File
 
 /**
  * People who installed 0.2 have a version 1 database. The update must keep every wallet and
@@ -314,6 +314,86 @@ class MigrationTest {
             )
             assertEquals("groceries", rows.first().categoryKey)
             assertEquals("a row already changed stays as it is", rows.map { it.dedupKey }, rows.map(AlertKeys::of))
+        } finally {
+            room.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    /** Phones on 0.5.4 to 0.17.2 have version 7: payments to make stay as they are, and each can then name the category that pays it. */
+    @Test
+    fun `an update from version 7 keeps payments to make and what pays them, and each can then name a category`() = runBlocking {
+        val name = "migration-test-7.db"
+        context.deleteDatabase(name)
+        val file = context.getDatabasePath(name).apply { parentFile?.mkdirs() }
+        fun payment(key: String, amount: Int, pays: Long?) = ContentValues().apply {
+            put("wallet_id", 1)
+            put("direction", "DEBIT")
+            put("kind", "EXPENSE")
+            put("amount_minor", amount)
+            put("currency", "RWF")
+            put("fee_minor", 0)
+            put("occurred_at", 1_766_300_000_000)
+            put("utc_offset_seconds", 7_200)
+            put("counterparty", "LAKESIDE STARS SCHOOL")
+            put("source", "SMS")
+            put("template", "MOMO_MERCHANT_PAYMENT")
+            put("dedup_key", key)
+            put("status", "ACTIVE")
+            put("created_at", 1_766_300_000_000)
+            put("planned_payment_id", pays)
+        }
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            createFromSchema(db, version = 7)
+            db.insertOrThrow("wallets", null, ContentValues().apply {
+                put("type", "MOMO")
+                put("currency", "RWF")
+                put("display_name", "MoMo")
+                put("enabled", 1)
+            })
+            listOf(Triple("School fees", 450_000, 1), Triple("Loan", 350_000, 0)).forEach { (name, amount, monthly) ->
+                db.insertOrThrow("planned_payments", null, ContentValues().apply {
+                    put("name", name)
+                    put("amount_minor", amount)
+                    put("currency", "RWF")
+                    put("monthly", monthly)
+                    put("created_at", 1_766_200_000_000)
+                    put("utc_offset_seconds", 7_200)
+                })
+            }
+            db.insertOrThrow("transactions", null, payment("momo:71", 180_000, pays = 1))
+            db.insertOrThrow("transactions", null, payment("momo:72", 350_000, pays = 0))
+            db.insertOrThrow("transactions", null, payment("momo:73", 9_000, pays = null))
+            db.insertOrThrow("category_rules", null, ContentValues().apply {
+                put("match_key", "n:LAKESIDE STARS SCHOOL")
+                put("category_key", "education")
+                put("label", "Lakeside Stars School")
+                put("created_at", 1)
+            })
+            db.insertOrThrow("budgets", null, ContentValues().apply {
+                put("category_key", "*")
+                put("currency", "RWF")
+                put("limit_minor", 400_000)
+                put("created_at", 0)
+            })
+        }
+
+        val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addMigrations(*AppDatabase.MIGRATIONS).build()
+        try {
+            val payments = room.plannedPayments().all()
+            assertEquals(listOf("School fees", "Loan"), payments.map { it.name })
+            assertEquals(listOf(450_000L, 350_000L), payments.map { it.amountMinor })
+            assertEquals(listOf(true, false), payments.map { it.monthly })
+            assertEquals(listOf(1_766_200_000_000L, 1_766_200_000_000L), payments.map { it.createdAt })
+            // Nothing was said about a category yet, so that is asked.
+            assertEquals(listOf(null, null), payments.map { it.categoryKey })
+            assertEquals(listOf(1L, 0L, null), room.transactions().everything().sortedBy { it.dedupKey }.map { it.plannedPaymentId })
+            assertEquals("education", room.categoryRules().all().single().categoryKey)
+            assertEquals(400_000L, room.budgets().all().single().limitMinor)
+            // The new column takes a category, and "none" as well.
+            room.plannedPayments().update(payments[0].copy(categoryKey = "education"))
+            room.plannedPayments().update(payments[1].copy(categoryKey = ""))
+            assertEquals(listOf("education", ""), room.plannedPayments().all().map { it.categoryKey })
         } finally {
             room.close()
             context.deleteDatabase(name)

@@ -131,8 +131,9 @@ class AnalyticsTest {
 
     @Test
     fun `spending the app couldn't sort is reported`() {
-        assertEquals(7_000L, summary.unsortedMinor)
-        assertEquals(1, summary.unsortedPayees)
+        // A shop the app doesn't know, and what stayed on the card: no message says what that bought.
+        assertEquals(7_000L + 17_000L, summary.unsortedMinor)
+        assertEquals(2, summary.unsortedPayees)
         assertEquals(0, summary.unsortedNameless)
     }
 

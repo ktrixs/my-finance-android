@@ -23,6 +23,7 @@ import app.myfinance.insights.Categories
 import app.myfinance.insights.Categorized
 import app.myfinance.insights.Categorizer
 import app.myfinance.insights.CategorizerSettings
+import app.myfinance.insights.Category
 import app.myfinance.insights.CategorySource
 import app.myfinance.insights.CategoryType
 import app.myfinance.insights.Likely
@@ -172,16 +173,50 @@ data class Ledger(
     private fun budgetableIn(currency: String): List<Categorized> =
         if (planned.links.isEmpty()) countedIn(currency) else rows.filter { it.planned == null }.map { it.countedIn(currency) }
 
-    private val plannedAmounts: Set<Long> by lazy {
-        planned.payments.map { it.amountMinor }.filter { it >= SAME_PAYMENT_FROM }.toSet()
+    /**
+     * What a usual month is worked out from, for the plan and for a budget to start from: everything but what pays a
+     * payment to make, earlier payments included, since the plan sets those aside on their own. In RWF.
+     */
+    val everyday: List<Categorized> by lazy { if (planned.payments.isEmpty()) inRwf else rows.filterNot(::paysPlanned).map { it.inRwf } }
+
+    /**
+     * What the plan works a usual month out from: [everyday], and of what pays a payment to make the fee. The amount
+     * of the payment to make doesn't hold that, so the plan would lose it, and its line for fees would say less than
+     * the page it opens.
+     */
+    val usualForPlan: List<Categorized> by lazy {
+        if (planned.payments.isEmpty()) inRwf else rows.mapNotNull { row -> if (paysPlanned(row)) feeAlone(row.inRwf) else row.inRwf }
+    }
+
+    /** Of a payment whose amount is counted elsewhere, what is left to count: its fee. Null when it had none. */
+    private fun feeAlone(c: Categorized): Categorized? =
+        if (c.txn.feeMinor == 0L) null else c.copy(txn = c.txn.copy(amountMinor = 0), category = Categories.FEES, wonMinor = 0, back = emptyList())
+
+    /** The first payment to make of each amount, and the one that names each category. */
+    private val plannedByAmount: Map<Long, PlannedPayment> by lazy {
+        planned.payments.filter { it.amountMinor >= SAME_PAYMENT_FROM }.asReversed().associateBy { it.amountMinor }
+    }
+    private val plannedByCategory: Map<Category, List<PlannedPayment>> by lazy {
+        planned.payments.mapNotNull { p -> p.category?.let { it to p } }.groupBy({ it.first }, { it.second })
     }
 
     /**
-     * Whether a transaction pays a payment to make: it is linked to one, or it is an earlier payment of
-     * exactly the same amount, from before you added it (last term's school fees).
+     * The payment to make that a transaction pays: the one it is linked to, or for an earlier payment, from before you
+     * added it, the one it would be linked to today (last term's school fees): one of exactly its amount, or the one
+     * that names its category. None where you said that it pays none, nor for your own money moving between accounts.
+     * What is filed under the category of a one-off after that is paid is spending like any other.
      */
-    fun paysPlanned(row: LedgerRow): Boolean = row.planned != null ||
-        (row.entity.direction == Direction.DEBIT && row.entity.currency == LedgerRow.RWF && row.entity.amountMinor in plannedAmounts)
+    fun plannedFor(row: LedgerRow): PlannedPayment? {
+        row.planned?.let { return it }
+        if (!PlannedPayments.couldPay(row.categorized)) return null
+        val e = row.entity
+        if (e.currency == LedgerRow.RWF) plannedByAmount[e.amountMinor]?.let { return it }
+        val at = row.categorized.txn.at
+        return plannedByCategory[row.categorized.category]?.firstOrNull { it.monthly || at.isBefore(it.addedAt) }
+    }
+
+    /** Whether a transaction pays a payment to make; see [plannedFor]. */
+    fun paysPlanned(row: LedgerRow): Boolean = plannedFor(row) != null
 
     /** [month] as your budgets see it. [everything], the month with nothing left out, is reused when it can be. */
     fun budgetMonth(month: YearMonth, currency: String, today: LocalDate, everything: MonthSummary? = null): MonthSummary =
@@ -356,22 +391,37 @@ class AnalyticsRepository @Inject constructor(
 
     suspend fun removeSettlement(id: Long) = settlementDao.delete(id)
 
-    /** Adds a payment to make, such as school fees; returns its id. */
-    suspend fun addPlannedPayment(name: String, amountMinor: Long, monthly: Boolean, at: OffsetDateTime = OffsetDateTime.now()): Long =
-        plannedDao.insert(
-            PlannedPaymentEntity(
-                name = name.trim(),
-                amountMinor = amountMinor,
-                currency = "RWF",
-                monthly = monthly,
-                createdAt = at.toInstant().toEpochMilli(),
-                utcOffsetSeconds = at.offset.totalSeconds,
-            ),
-        )
+    /**
+     * Adds a payment to make, such as school fees; returns its id. [categoryKey] is the category whose payments pay it:
+     * null when that wasn't said, [PlannedPayments.NO_CATEGORY] for none.
+     */
+    suspend fun addPlannedPayment(
+        name: String,
+        amountMinor: Long,
+        monthly: Boolean,
+        at: OffsetDateTime = OffsetDateTime.now(),
+        categoryKey: String? = null,
+    ): Long = plannedDao.insert(
+        PlannedPaymentEntity(
+            name = name.trim(),
+            amountMinor = amountMinor,
+            currency = "RWF",
+            monthly = monthly,
+            createdAt = at.toInstant().toEpochMilli(),
+            utcOffsetSeconds = at.offset.totalSeconds,
+            categoryKey = categoryKey,
+        ),
+    )
 
-    suspend fun updatePlannedPayment(id: Long, name: String, amountMinor: Long, monthly: Boolean) {
+    suspend fun updatePlannedPayment(id: Long, name: String, amountMinor: Long, monthly: Boolean, categoryKey: String?) {
         val current = plannedDao.all().firstOrNull { it.id == id } ?: return
-        plannedDao.update(current.copy(name = name.trim(), amountMinor = amountMinor, monthly = monthly))
+        plannedDao.update(current.copy(name = name.trim(), amountMinor = amountMinor, monthly = monthly, categoryKey = categoryKey))
+    }
+
+    /** Says which category's payments pay a payment to make, or with [PlannedPayments.NO_CATEGORY] that none does. */
+    suspend fun setPlannedCategory(id: Long, categoryKey: String) {
+        val current = plannedDao.all().firstOrNull { it.id == id } ?: return
+        plannedDao.update(current.copy(categoryKey = categoryKey))
     }
 
     /** Removes a payment to make. Transactions you linked to it go back to being matched by amount. */
@@ -479,6 +529,7 @@ class AnalyticsRepository @Inject constructor(
             currency = e.currency,
             monthly = e.monthly,
             addedAt = Instant.ofEpochMilli(e.createdAt).atOffset(ZoneOffset.ofTotalSeconds(e.utcOffsetSeconds)).toLocalDateTime(),
+            categoryKey = e.categoryKey,
         )
 
         private fun toSettlement(e: LoanSettlementEntity) = LoanSettlement(

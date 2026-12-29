@@ -90,6 +90,8 @@ import app.myfinance.ui.motion.lightsUp
 import app.myfinance.ui.motion.pullsDown
 import app.myfinance.ui.motion.rememberPullDown
 import app.myfinance.ui.motion.under
+import app.myfinance.ui.plan.CategoryAsk
+import app.myfinance.ui.plan.CategoryAskCard
 import app.myfinance.ui.plan.MaybePaid
 import app.myfinance.ui.plan.MaybePaidCard
 import app.myfinance.ui.rememberTabListState
@@ -126,6 +128,8 @@ data class HomeActions(
     val onOpenBinance: () -> Unit = {},
     /** Whether a payment from Binance was the payment to make it looks like. */
     val onMaybePaid: (MaybePaid, yes: Boolean) -> Unit = { _, _ -> },
+    /** Whether what is filed under a category is the payment to make whose name points to it. */
+    val onCategoryAsk: (CategoryAsk, yes: Boolean) -> Unit = { _, _ -> },
     /** Asks every account for what is new there. */
     val onCheck: () -> Unit = {},
     /** The day the next salary comes, and the budget for a month: what someone new can say already. Null takes it back. */
@@ -151,6 +155,7 @@ fun HomeScreen(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel())
         actions = actions.copy(
             onTurnOnMomo = { if (sms.available) askForSms() else SystemSettings.openNotificationAccess(context) },
             onMaybePaid = viewModel::answer,
+            onCategoryAsk = viewModel::answer,
             onCheck = viewModel::check,
             onSetPayday = viewModel::setPayday,
             onSetBudget = { limit ->
@@ -403,7 +408,13 @@ private fun LazyListScope.notices(state: HomeUiState, momoAlertsOff: Boolean, ac
         }
     }
     state.bankNotice?.let { box("bank") { BankNoticeCard(it, actions.onConnectBank) } }
-    state.maybePaid?.let { box("maybe-paid") { MaybePaidCard(it, actions.onMaybePaid) } }
+    // One question at a time. The one about all that is filed under a category settles more than the one about a single payment.
+    val categoryAsk = state.categoryAsk
+    if (categoryAsk != null) {
+        box("category-ask") { CategoryAskCard(categoryAsk, actions.onCategoryAsk) }
+    } else {
+        state.maybePaid?.let { box("maybe-paid") { MaybePaidCard(it, actions.onMaybePaid) } }
+    }
     if (state.reviewCount > 0) {
         box("review") {
             NoticeCard(

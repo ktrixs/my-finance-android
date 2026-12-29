@@ -215,6 +215,9 @@ class HiddenAmountsTest {
     fun plan() = check { PlanContent(PlanStateBuilder.build(PlanBasis.from(data.ledger, data.today), "865000", 20, true)) }
 
     @Test
+    fun planWithAQuestion() = check { PlanContent(PlanStateBuilder.build(PlanBasis.from(data.feesByCardLedger(cardWas = "education"), data.today), "865000", 20, true)) }
+
+    @Test
     fun independence() = check { IndependenceContent(IndependenceStateBuilder.build(inputs(), null, null, data.today)) }
 
     @Test

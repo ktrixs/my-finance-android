@@ -90,6 +90,27 @@ or with Binance Pay, is.
 - What was last paid from Binance is expected to be paid from there again, as far as the balance goes, so no MoMo or I&M
   money is set aside for it (`SafeToSpendCalculator`).
 
+## Payments to make
+
+School fees, a loan: what the salary must pay before anything is spent (`PlannedPayments`). The plan sets each aside and shares
+out the rest, and what pays one stays out of the budgets.
+
+- A payment pays one because you said so, because it is exactly its amount, or because it is filed under the category the
+  payment to make names (`LinkedBy`): school fees are seldom the same amount twice. One due every month takes all that is filed
+  there from the month it was added, a one-off until it is paid. Your own word comes first, then the amount, then the category.
+- Where the name of a payment to make points to a category ("Tuition", Education) that holds at least half its amount, the
+  plan and Home ask once whether that is it (`CategoryAsk`), and its editor has the same choice under "Paid by". A little
+  filed there isn't asked about: it is seldom the payment, and a no is a no for good. Nothing that anything can be filed
+  under, such as Card payments or Other spending, is offered.
+- Earlier payments like it, from before it was added, are the same payment (`Ledger.plannedFor`). The plan's usual spending
+  and what a budget starts from leave them out (`Ledger.everyday`), or last term's fees would be set aside twice: once as the
+  payment to make and once as what the category usually takes. The fee of such a payment stays in the plan
+  (`Ledger.usualForPlan`): the payment's amount doesn't hold it. Your own money moving between accounts is never one.
+- Money put on MTN's virtual card says nothing about what the card bought, so it is a card payment that asks what it was for
+  (`BuiltInRules.isCardTopUp`). One answer files every time money went on the card, and what came back from it.
+- The database is at version 8 for this: `planned_payments.category_key`, null until it is said and empty for "none". Room adds
+  the column from the schema files, as it did for versions 2 to 6, and `MigrationTest` opens a version 7 database with the app.
+
 ## What is left today
 
 One figure says what can still be spent today. Home, its widget, Budgets and the page of a payment all have the same one, from
