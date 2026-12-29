@@ -17,7 +17,7 @@ Everything stays on the phone, in an SQLCipher-encrypted database, behind a PIN.
 | Source | How | Code |
 |---|---|---|
 | MoMo and MoKash SMS | Notification access: the SMS app's notifications, only from the `M-Money` and `MoKash` senders | `app/.../ingest/MomoNotificationListener.kt` |
-| MoMo and MoKash SMS (`sms` build only) | `RECEIVE_SMS` broadcast and a one-off inbox import, `READ_SMS`; each time the app is opened the last five days are read once more, as a phone that has stopped the app to save its battery doesn't hand messages over | `app/src/sms/` |
+| MoMo and MoKash SMS (`sms` build only) | `RECEIVE_SMS` broadcast and a one-off inbox import, `READ_SMS`, which goes on by itself the next time if the app was closed before its end; each time the app is opened the last five days are read once more, as a phone that has stopped the app to save its battery doesn't hand messages over | `app/src/sms/` |
 | I&M alerts | Gmail over IMAP with an app password: at once when the app is opened and as they come in while it is open, otherwise every 15 minutes; only mail from `imbank.co.rw` is fetched, and the card emails below once they are turned on | `app/.../ingest/imap/` |
 | Binance: balance, P2P orders, deposits, withdrawals and Binance Pay | Its API every 6 hours, with a read-only key (a key that can trade, withdraw or transfer is refused); or typed in by hand | `app/.../ingest/binance/` |
 | Binance: card payments | Binance's emails about them, in the same Gmail, off until turned on: the API doesn't tell a read-only key about the card | `CardEmailSync` |
@@ -407,6 +407,7 @@ Needs JDK 17+ and an Android SDK with platform `android-37.2` (set `sdk.dir` in 
 
 ```
 ./gradlew :core:parser:test :core:insights:test :core:pay:test :app:testNotifDebugUnitTest   # unit tests
+./gradlew :app:testSmsDebugUnitTest --tests 'app.myfinance.sms.*'   # reading the SMS inbox, which only the sms build does
 ./gradlew :app:assembleNotifDebug                         # app/build/outputs/apk/notif/debug/, to try things out
 ./gradlew :app:assembleNotifRelease :app:assembleSmsRelease   # app/build/outputs/apk/<flavour>/release/, for phones
 ```

@@ -68,6 +68,7 @@ object BinanceValue {
  * Reads Binance with your read-only key: the value of every wallet, your P2P orders, which go in the ledger
  * matched to MoMo and I&M, and then what came from and went to other wallets or was paid by Binance Pay. The first
  * sync reads the 6 months Binance keeps; later ones the last 45 days, so a payment that arrives late is still matched.
+ * One after the SMS inbox gave payments from long ago reads the 6 months again.
  */
 @Singleton
 class BinanceSync @Inject constructor(
@@ -91,7 +92,8 @@ class BinanceSync @Inject constructor(
         val secret = secrets.getString(SecretStore.BINANCE_API_SECRET)
         if (key == null || secret == null || settings.current().binanceKeyHint == null) return BinanceSyncOutcome.NotConnected
         val reader = clients.reader(key, secret)
-        val from = readFrom(settings.current().binanceLastSyncMs, nowMs)
+        val before = settings.current()
+        val from = readFrom(before.binanceLastSyncMs.takeUnless { before.binanceAllOrders }, nowMs)
         try {
             val (value, found) = withContext(Dispatchers.IO) {
                 val value = BinanceValue.of(reader.wallets(), reader.btcPriceInUsdt())
@@ -103,7 +105,7 @@ class BinanceSync @Inject constructor(
             ledger.ensureWallet(Wallet.BINANCE, BinanceOrders.CURRENCY)
             val applied = orders.apply(found, nowMs, analytics.ownTransfersNow())
             val (balance, byWallet) = value
-            settings.recordBinanceSync(nowMs, balance, byWallet, applied.orders, applied.matched)
+            settings.recordBinanceSync(nowMs, balance, byWallet, applied.orders, applied.matched, allOrders = before.binanceAllOrders)
             // The newest P2P price you paid or got becomes the rate, unless you typed one since.
             found.filter { it.completed && it.asset == BinanceOrders.CURRENCY }
                 .mapNotNull { order -> BinanceOrders.rwfRate(order)?.let { order.createdAtMs to it } }

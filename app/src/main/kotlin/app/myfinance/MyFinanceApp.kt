@@ -94,7 +94,10 @@ class MyFinanceApp : Application(), Configuration.Provider {
             inFront.now.collectLatest { open ->
                 if (!open) return@collectLatest
                 delay(SETTLED_AFTER_MS)
-                if (settings.get().current().onboarded) sms.get().readLatest()
+                // During setup you are asked before the inbox is read.
+                if (!settings.get().current().onboarded) return@collectLatest
+                sms.get().readLatest()
+                sms.get().catchUp()
             }
         }
         scope.launch {
@@ -103,7 +106,7 @@ class MyFinanceApp : Application(), Configuration.Provider {
             reminders.get().schedule()
             val current = settings.get().current()
             if (current.imapEmail != null) syncScheduler.get().schedulePeriodic()
-            // During setup you are asked before the inbox is read.
+            // An SMS that comes in starts the app as well, without opening it.
             if (current.onboarded && !current.smsUpToDate) sms.get().catchUp()
             database.get().finishKey()
         }
