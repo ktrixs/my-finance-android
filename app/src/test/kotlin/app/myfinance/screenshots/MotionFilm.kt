@@ -404,7 +404,7 @@ class MotionFilm {
         }
     }
 
-    /** The first moments of the app, from the logo in the sun that Android shows before it, until the PIN has opened it. */
+    /** The first moments of the app, from the logo that Android shows before it, until the PIN has opened it. */
     @Test
     @Config(qualifiers = PHONE)
     fun startLocked() = opens("start-holidays", dark = false, Season.HOLIDAYS)

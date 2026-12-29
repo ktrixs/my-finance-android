@@ -156,9 +156,9 @@ for it.
 
 ## How it looks and moves
 
-The app is a land of straight lines, and money in it is drawn as printed notes. The land has the colours of the app's logo: a
-blue sky with wide rays, a yellow sun with 24 points, pink hills far away, yellow ones closer by, and the closest hill is the
-page itself. Light is the day and dark is the night over the same land. Each was chosen for itself (`ui/theme/Theme.kt`):
+The app is a land of straight lines, and money in it is drawn as printed notes. The land has a blue sky with wide rays, a
+yellow sun with 24 points, pink hills far away, yellow ones closer by, and the closest hill is the page itself. The app's logo
+is both in one: a note that is folded into an M, with the sun coming up behind it ([The logo](#the-logo)). Light is the day and dark is the night over the same land. Each was chosen for itself (`ui/theme/Theme.kt`):
 neither is the other one turned around.
 
 A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/land`, `ui/motion`):
@@ -179,8 +179,8 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
 - **A note stands for money** (`PrintedNote`): the accounts on Home, a payment that went through, an electricity token, and
   what the page of a payment, a category or your loans begins with, in the colour of its category (`PageLead`). Its print is
   after [imigongo](https://en.wikipedia.org/wiki/Imigongo), Rwanda's art of zigzags, diamonds and spirals in raised bands, a
-  different one for each account (`Pattern`). The app's own icon is an M of the same bands. What stands on a note or on the
-  sky takes the colours that read there (`OnNote`, `OnSky`).
+  different one for each account (`Pattern`). What stands on a note or on the sky takes the colours that read there (`OnNote`,
+  `OnSky`).
 - **What you tap becomes the next page.** A page grows out of the note, row or button that was touched, and folds back into
   it (`Opening`). `Modifier.opensNext` marks the part it grows out of.
 - **One land turns into the next.** From one tab to another, and from the PIN to the tab behind it, the sun goes over to where
@@ -193,15 +193,15 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
   the thing it is about, a button is small (`SmallButton`).
 - **Figures follow the hand.** The app has its own number keys (`KeyPad`), typed digits come into their places
   (`TypedNumber`), and a percentage is dragged on a ruler (`PercentRuler`) while everything that depends on it moves along.
-- **A logo says whose account or number it is** (`Company`), always next to its name and never for the app itself. See
+- **A company's logo says whose account or number it is** (`Company`), always next to its name and never for the app itself. See
   [Companies' logos](#companies-logos) before a release on Google Play.
 - **Light, dark, or as the phone is** (`Appearance`), chosen at the top of Settings. The app changes over while it is open
   (`ColourChange`) and isn't put together again for it, so nothing may keep a colour it was first drawn in: `ScreenshotTest`
   changes every page over and compares. Android 12 and later are told too (`tellAndroid`), so that the screen Android shows
   while the app starts has the same colours. The widget goes by the phone, like the rest of the home screen.
-- **The app opens on its land** (`AppStart`, `LandScape`). Android shows the sun with the logo in it from the tap on
-  (`start_logo.xml` since Android 12, `start_window.xml` before that). The app's first picture has both at the same place, and
-  from there the hills come up with the app's name while the figures are read. Then the closest hill rises and brings the PIN's
+- **The app opens on its land** (`AppStart`, `LandScape`). Android shows the app's logo from the tap on (`start_logo.xml` since
+  Android 12, `start_window.xml` before that). The app's first picture has it at the same place. From there its note folds and
+  springs open, and the hills come up with the app's name while the figures are read. Then the closest hill rises and brings the PIN's
   keys, or the first page of the setup. It takes a second and a quarter. A tap ends it, a reminder, the widget and a shortcut
   leave it out, and so does a switch in Settings. `AppStartTest` compares the three pictures dot by dot, so change them together.
   Nothing moves before Android has handed its screen over: it gives an app two seconds for that, and helps itself after them.
@@ -222,6 +222,17 @@ A few rules hold on every page, so that new ones fit in (`ui/components`, `ui/la
   the same amount (`rememberFitting`). In a sentence no line ends between an amount and its currency (`moneyText`).
 
 All of it stands still where Android's animations are off, and a screen reader hears figures as words.
+
+### The logo
+
+A note folded into an M, and the sun coming up behind it. By day its shaded sides are navy, at night light blue. It is on the
+phone's icon, the start screen, the PIN page, the first page of the setup, the coin that hangs in the sky for the holidays, and
+in one colour on themed icons and notifications.
+
+`tools/draw_logo.py` writes all the pictures of it that Android needs from one set of measures, and with `--svg <folder>` the
+same for a store page or a website. Where it moves, the app draws it itself (`FoldedNote`), by the same measures: change them
+together. `AppStartTest` compares the two dot by dot. The phone's icon has the logo by day at all times, since phones keep an
+icon as it was first drawn.
 
 ### The typeface
 

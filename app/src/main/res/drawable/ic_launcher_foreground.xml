@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- An M of three zigzags, the print on the app's notes, in the colours of three of them. -->
+<!-- The app's icon: a note folded into an M, and the sun coming up behind it. Written by tools/draw_logo.py. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -7,11 +7,20 @@
     android:viewportHeight="108">
     <path
         android:fillColor="#FFD233"
-        android:pathData="M30,45.3 L42,31.8 L54,45.3 L66,31.8 L78,45.3 L78,53.8 L66,40.3 L54,53.8 L42,40.3 L30,53.8 Z" />
+        android:pathData="M54,32.9 A12.6,12.6 0 0 1 54,58.1 A12.6,12.6 0 0 1 54,32.9 Z" />
     <path
-        android:fillColor="#AFD6FF"
-        android:pathData="M30,56.5 L42,43 L54,56.5 L66,43 L78,56.5 L78,65 L66,51.5 L54,65 L42,51.5 L30,65 Z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M41.1,39.8 L41.9,39.8 L41.9,60 L41.1,60 Z M53.6,58 L54.4,58 L54.4,74.5 L53.6,74.5 Z M66.1,39.8 L66.9,39.8 L66.9,60 L66.1,60 Z" />
     <path
-        android:fillColor="#FFB8DA"
-        android:pathData="M30,67.7 L42,54.2 L54,67.7 L66,54.2 L78,67.7 L78,76.2 L66,62.7 L54,76.2 L42,62.7 L30,76.2 Z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M29,58 L41.5,39 L41.5,60 L31.96,74.5 L29,74.5 Z" />
+    <path
+        android:fillColor="#15305C"
+        android:pathData="M54,58 L41.5,39 L41.5,60 L51.04,74.5 L54,74.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,58 L66.5,39 L66.5,60 L56.96,74.5 L54,74.5 Z" />
+    <path
+        android:fillColor="#15305C"
+        android:pathData="M79,58 L66.5,39 L66.5,60 L76.04,74.5 L79,74.5 Z" />
 </vector>

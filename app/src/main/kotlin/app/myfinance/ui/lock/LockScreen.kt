@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -48,6 +49,7 @@ import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.lock.AppLock
 import app.myfinance.lock.AppPin
 import app.myfinance.lock.PinHasher
+import app.myfinance.ui.components.FoldedNote
 import app.myfinance.ui.components.MainButton
 import app.myfinance.ui.components.PinDots
 import app.myfinance.ui.components.PinPad
@@ -206,8 +208,8 @@ internal fun LockContent(
     leaves: () -> Float = { 0f },
 ) {
     val coming = rememberComing()
-    // Where the page has its sun, where the dots under it end, and where its keys begin.
-    var sun by remember { mutableStateOf(Rect.Zero) }
+    // Where the page has the logo, where the dots under it end, and where its keys begin.
+    var logo by remember { mutableStateOf(Rect.Zero) }
     var dotsTo by remember { mutableFloatStateOf(0f) }
     var keysFrom by remember { mutableFloatStateOf(0f) }
     val hop = remember { Animatable(0f) }
@@ -216,10 +218,10 @@ internal fun LockContent(
         hop.animateTo(1f, tween(70))
         hop.animateTo(0f, Motion.lively(stiffness = 300f))
     }
-    val said: @Composable (Dp) -> Unit = { large ->
+    val said: @Composable (Dp) -> Unit = { high ->
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            // The land draws the sun here.
-            Spacer(Modifier.size(large * SUN_REACH).onPlaced { sun = Rect(it.positionInRoot(), it.size.toSize()) })
+            // The land draws the logo here.
+            Spacer(Modifier.size(high * LOGO_ACROSS, high).onPlaced { logo = Rect(it.positionInRoot(), it.size.toSize()) })
             Column(
                 // Once the sun has gone past.
                 Modifier.onPlaced { dotsTo = it.positionInRoot().y + it.size.height }.graphicsLayer {
@@ -252,13 +254,14 @@ internal fun LockContent(
         val high = maxHeight
         val onItsSide = maxWidth > maxHeight && maxHeight < ON_ITS_SIDE
         val stands: Density.(Size) -> Stand = { size ->
-            val radius = sun.width / 2 / SUN_REACH
+            val radius = logo.height / LOGO_HIGH
             // On a low phone the hills are lower and closer to each other, or the dots would stand on them.
             val room = ((keysFrom - dotsTo).toDp() / HILLS_UNDER_WORDS - 1f).coerceIn(0f, 0.45f) / 0.45f
             val steep = if (onItsSide) 0.4f else lerp(0.46f, 0.72f, room)
             // On its side the hills go down behind the keys, which have a hill of their own.
             val hills = if (onItsSide) size.height - 26.dp.toPx() else keysFrom - 26.dp.toPx() - 70.dp.toPx() * steep
-            val here = Stand(sun.center, radius, radius * 1.14f, hills, apart = (if (onItsSide) 14f else lerp(21f, 38f, room)).dp.toPx(), steep = steep)
+            val sun = Offset(logo.center.x, logo.top + radius * SUN_REACH)
+            val here = Stand(sun, radius, note = 1f, hills, apart = (if (onItsSide) 14f else lerp(21f, 38f, room)).dp.toPx(), steep = steep)
             lerp(standsWithName(size, season), here, coming.there())
         }
         LandScape(
@@ -266,7 +269,7 @@ internal fun LockContent(
             came = coming::came,
             stands = stands,
             there = coming::there,
-            down = { sun.bottom + aboveWords },
+            down = { logo.bottom + aboveWords },
             leaves = leaves,
             returns = !coming.opens,
             top = topOfSky(),
@@ -275,7 +278,7 @@ internal fun LockContent(
         if (coming.named) AppNameComes(season, coming::came, stands, name = { 1f - 2.6f * coming.there() })
         if (onItsSide) {
             Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxHeight().safeDrawingPadding().padding(start = 24.dp, end = 12.dp), contentAlignment = Alignment.Center) { said(minOf(96.dp, high / 3)) }
+                Box(Modifier.weight(1f).fillMaxHeight().safeDrawingPadding().padding(start = 24.dp, end = 12.dp), contentAlignment = Alignment.Center) { said(minOf(130.dp, high * 0.4f)) }
                 Box(
                     Modifier.weight(1f).fillMaxHeight()
                         .graphicsLayer { translationX = (1f - coming.there() + leaves()) * (size.width + 40.dp.toPx()) }
@@ -287,10 +290,10 @@ internal fun LockContent(
         } else {
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp)) {
                 val room = maxHeight
-                // The words, the hills under them and the spaces between need this much; the keys come next, and the sun has the rest.
+                // The words, the hills under them and the spaces between need this much; the keys come next, and the logo has the rest.
                 val words = 188.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
                 val high = ((room - words - button - 164.dp) / 4).coerceIn(44.dp, 66.dp)
-                val large = ((room - words - button - high * 4 - 44.dp) / SUN_REACH).coerceIn(64.dp, 148.dp)
+                val large = (room - words - button - high * 4 - 44.dp).coerceIn(80.dp, 168.dp)
                 Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(Modifier.weight(1f))
                     said(large)
@@ -325,6 +328,10 @@ private fun Modifier.sideOfHill(ground: Color): Modifier = drawWithCache {
     }
     onDrawBehind { drawPath(edge, ground) }
 }
+
+/** How high the logo is with the points of its sun, for a sun that goes 1 out, and how wide it is for its height. */
+private const val LOGO_HIGH = SUN_REACH + FoldedNote.DOWN
+private const val LOGO_ACROSS = 2 * FoldedNote.ASIDE / LOGO_HIGH
 
 /** Below this height the page has no room for the keys under the dots. */
 private val ON_ITS_SIDE = 480.dp
