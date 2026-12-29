@@ -54,8 +54,10 @@ import app.myfinance.ui.home.PlanSettings
 import app.myfinance.ui.home.TodayContent
 import app.myfinance.ui.independence.IndependenceContent
 import app.myfinance.ui.independence.IndependenceStateBuilder
+import app.myfinance.ui.insights.Folded
 import app.myfinance.ui.insights.InsightsContent
 import app.myfinance.ui.insights.InsightsStateBuilder
+import app.myfinance.ui.insights.MonthsToPickFrom
 import app.myfinance.ui.loans.LoansContent
 import app.myfinance.ui.loans.LoansStateBuilder
 import app.myfinance.ui.pay.PayContent
@@ -168,7 +170,13 @@ class HiddenAmountsTest {
 
     @Test
     fun insights() = check {
-        InsightsContent(InsightsStateBuilder.build(data.ledger, data.budgets, december, "RWF", data.today, independence = inputs()))
+        InsightsContent(InsightsStateBuilder.build(data.ledger, data.budgets, december, "RWF", data.today, independence = inputs()), unfolded = Folded.entries)
+    }
+
+    @Test
+    fun months() = check {
+        val state = InsightsStateBuilder.build(data.ledger, data.budgets, december, "RWF", data.today)
+        Column { MonthsToPickFrom(state.months, state.month, state.currentMonth, state.currency, onPick = {}) }
     }
 
     @Test

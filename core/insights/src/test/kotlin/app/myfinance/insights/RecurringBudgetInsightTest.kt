@@ -3,14 +3,14 @@ package app.myfinance.insights
 import app.myfinance.insights.TestTxns.categorize
 import app.myfinance.insights.TestTxns.txn
 import app.myfinance.parser.Template
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.YearMonth
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.YearMonth
 
 class RecurringTest {
     private val today = LocalDate.of(2026, 12, 20)
@@ -146,7 +146,7 @@ class InsightWriterTest {
     }
 
     @Test
-    fun `insights cover unsorted spending, a category going up, fees and the top payee`() {
+    fun `what stands out asks for something, and leaves out what the page has a part for`() {
         val today = LocalDate.of(2026, 12, 20)
         val all = categorize(
             txn(LocalDate.of(2026, 11, 5), 20_000, counterparty = "CAFE NEZA"),
@@ -156,12 +156,10 @@ class InsightWriterTest {
             txn(LocalDate.of(2026, 12, 11), 30_000, Template.MOMO_CASH_OUT, "JOHN DOE", fee = 600),
         )
         val summary = Analytics.month(all, YearMonth.of(2026, 12), "RWF", today)
-        val insights = writer.write(summary)
-        val kinds = insights.map { it.kind }
-        assertEquals(listOf(InsightKind.UNSORTED, InsightKind.CATEGORY_UP, InsightKind.FEES, InsightKind.TOP_PLACE), kinds)
-        assertEquals("Eating out is up 175%", insights[1].title)
-        assertEquals("Fees cost you 600 RWF", insights[2].title)
-        assertEquals("Your top payee: Cafe Neza", insights[3].title)
+        // Eating out went up, cash cost a fee and Cafe Neza got the most, all of which the page shows by itself.
+        val insight = writer.write(summary).single()
+        assertEquals(InsightKind.UNSORTED, insight.kind)
+        assertEquals("Help sort 40,000 RWF", insight.title)
     }
 
     @Test

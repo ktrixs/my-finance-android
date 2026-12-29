@@ -14,7 +14,7 @@ import app.myfinance.insights.BettingTotal
 import app.myfinance.insights.Categories
 import app.myfinance.ui.Format
 import app.myfinance.ui.components.AmountLine
-import app.myfinance.ui.components.FlowsCard
+import app.myfinance.ui.components.Flows
 import app.myfinance.ui.components.MONTH
 import app.myfinance.ui.components.MiniStat
 import app.myfinance.ui.components.PageLead
@@ -32,7 +32,9 @@ internal fun LazyListScope.bettingParts(betting: BettingUi, state: CategoryUiSta
     item("month") { BettingMonth(betting, state) }
     if (betting.flows.count { it.incomeMinor > 0 || it.spentMinor > 0 } > 1) {
         item("flows") {
-            FlowsCard("Month by month", betting.flows, state.currency, inName = "Came back", outName = "Put in", netName = "Result")
+            PagePart("Month by month", subtitle = "The last six months") {
+                Flows(betting.flows, state.currency, inName = "Came back", outName = "Put in", netName = "Result")
+            }
         }
     }
     // With one month of it, the first part has said it all.

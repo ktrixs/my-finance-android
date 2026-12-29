@@ -115,8 +115,10 @@ class BettingPageTest {
         val opened = mutableListOf<Pair<String, YearMonth>>()
         val insights = InsightsStateBuilder.build(data.bettingLedger, emptyList(), november, "RWF", data.today)
         compose.setContent { MyFinanceTheme { InsightsContent(insights, InsightsActions(onOpenCategory = { key, month, _ -> opened += key to month })) } }
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Betting"))
-        compose.onNodeWithText("Betting").performClick()
+        for (line in listOf("Where money came from", "Betting")) {
+            compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(line))
+            compose.onNodeWithText(line).performClick()
+        }
         assertEquals(listOf(Categories.BETTING.key to november), opened)
     }
 

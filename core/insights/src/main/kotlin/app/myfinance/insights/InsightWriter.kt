@@ -5,7 +5,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-enum class InsightKind { BUDGET, UNSORTED, CATEGORY_UP, CATEGORY_DOWN, FEES, TOP_PLACE, OVERDRAFT }
+enum class InsightKind { BUDGET, UNSORTED, OVERDRAFT }
 
 /** One short observation about the month, in plain words. */
 data class Insight(
@@ -43,6 +43,7 @@ class InsightWriter(private val money: (Long) -> String) {
         }
     }
 
+    /** What asks for something to be done about it, or is seldom enough to be told. What the page has a part for isn't here. */
     fun write(summary: MonthSummary, budgets: List<BudgetStatus> = emptyList()): List<Insight> = buildList {
         budgetInsight(budgets, summary)?.let(::add)
         if (summary.unsortedMinor > 0 && summary.unsortedMinor * 20 >= summary.spentMinor.coerceAtLeast(1)) {
@@ -52,31 +53,6 @@ class InsightWriter(private val money: (Long) -> String) {
                     InsightKind.UNSORTED,
                     "Help sort ${money(summary.unsortedMinor)}",
                     "This went to $payees the app doesn't know yet. Give each a category once and the app remembers.",
-                ),
-            )
-        }
-        biggestMove(summary, up = true)?.let(::add)
-        if (summary.feesMinor > 0) {
-            val top = summary.fees.first()
-            val part = if (top.amountMinor * 2 > summary.feesMinor) "Most of it" else "The largest part"
-            val rest = if (summary.fees.size > 1) " $part was ${top.label.replaceFirstChar(Char::lowercase)}, ${money(top.amountMinor)}." else ""
-            add(
-                Insight(
-                    InsightKind.FEES,
-                    "Fees cost you ${money(summary.feesMinor)}",
-                    "That's what MoMo and the bank charged ${period(summary)}.$rest",
-                    Categories.FEES.key,
-                ),
-            )
-        }
-        summary.places.firstOrNull()?.takeIf { it.count >= 2 }?.let { place ->
-            add(
-                Insight(
-                    InsightKind.TOP_PLACE,
-                    "Your top payee: ${place.name}",
-                    "${place.count} payments, ${money(place.amountMinor)} in total ${period(summary)}" +
-                        if (place.backMinor > 0) ", with what came back taken off." else ".",
-                    place.category.key,
                 ),
             )
         }
@@ -91,7 +67,6 @@ class InsightWriter(private val money: (Long) -> String) {
                 ),
             )
         }
-        biggestMove(summary, up = false)?.let(::add)
     }
 
     private fun budgetInsight(budgets: List<BudgetStatus>, summary: MonthSummary): Insight? {
@@ -124,42 +99,7 @@ class InsightWriter(private val money: (Long) -> String) {
         }
     }
 
-    /** The category that moved most against the month before, when the move is big enough to matter. */
-    private fun biggestMove(summary: MonthSummary, up: Boolean): Insight? {
-        val reference = if (summary.isCurrent) "last month" else monthName(summary.month.minusMonths(1))
-        val candidates = summary.categories.filter { it.category != Categories.FEES && it.previousMinor > 0 }
-        val move = if (up) {
-            candidates.filter { it.amountMinor > it.previousMinor }.maxByOrNull { it.amountMinor - it.previousMinor }
-        } else {
-            // Going down only means something for a finished month, or near the end of this one.
-            if (summary.isCurrent && summary.daysElapsed < summary.daysInMonth - 3) return null
-            candidates.filter { it.amountMinor < it.previousMinor }.maxByOrNull { it.previousMinor - it.amountMinor }
-        } ?: return null
-        val delta = abs(move.amountMinor - move.previousMinor)
-        val percent = (delta * 100.0 / move.previousMinor).roundToInt()
-        if (percent < 20 || delta < MIN_MOVE_MINOR) return null
-        return if (up) {
-            Insight(
-                InsightKind.CATEGORY_UP,
-                "${move.category.name} is up $percent%",
-                "${money(move.amountMinor)} so far against ${money(move.previousMinor)} in all of $reference.",
-                move.category.key,
-            )
-        } else {
-            Insight(
-                InsightKind.CATEGORY_DOWN,
-                "${move.category.name} is down $percent%",
-                "${money(move.amountMinor)} against ${money(move.previousMinor)} in $reference. Nice.",
-                move.category.key,
-            )
-        }
-    }
-
     private fun period(summary: MonthSummary) = if (summary.isCurrent) "this month" else "in ${monthName(summary.month)}"
 
     private fun monthName(month: java.time.YearMonth) = month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
-
-    private companion object {
-        const val MIN_MOVE_MINOR = 5_000L
-    }
 }

@@ -5,13 +5,13 @@ import app.myfinance.parser.Direction
 import app.myfinance.parser.Template
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.YearMonth
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.YearMonth
 
 class BettingTest {
     private val nov = YearMonth.of(2026, 11)
@@ -154,10 +154,9 @@ class BettingTest {
     }
 
     @Test
-    fun `the top payee says that what came back is taken off`() {
+    fun `who was paid most counts a bet less what came back of it`() {
         val month = Analytics.month(settled(bet(d(2), 20_000), bet(d(3), 10_000), bet(d(4), 10_000), payout(d(4), 12_000)), dec, "RWF", today)
-        val insight = InsightWriter { "$it RWF" }.write(month).single { it.kind == InsightKind.TOP_PLACE }
-        assertEquals("Your top payee: KIVU BET Ltd", insight.title)
-        assertEquals("3 payments, 28000 RWF in total this month, with what came back taken off.", insight.text)
+        val place = month.places.single()
+        assertEquals(listOf("KIVU BET Ltd", 28_000L, 3), listOf(place.name, place.amountMinor, place.count))
     }
 }

@@ -43,6 +43,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -51,6 +52,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -138,8 +140,10 @@ import app.myfinance.ui.home.TodayContent
 import app.myfinance.ui.independence.IndependenceActions
 import app.myfinance.ui.independence.IndependenceContent
 import app.myfinance.ui.independence.IndependenceStateBuilder
+import app.myfinance.ui.insights.Folded
 import app.myfinance.ui.insights.InsightsContent
 import app.myfinance.ui.insights.InsightsStateBuilder
+import app.myfinance.ui.insights.MonthsToPickFrom
 import app.myfinance.ui.land.Season
 import app.myfinance.ui.loans.LoansContent
 import app.myfinance.ui.loans.LoansStateBuilder
@@ -486,10 +490,47 @@ class ScreenshotTest {
     @Test @Config(qualifiers = TALLEST)
     fun insightsFullDark() = shoot("02-insights-full-dark", dark = true) { InsightsContent(insightsState()) }
 
+    /** All that the page keeps folded, open at once. */
+    @Test @Config(qualifiers = UNFOLDED)
+    fun insightsUnfolded() = shoot("02-insights-unfolded") { InsightsContent(insightsState(), unfolded = Folded.entries) }
+
+    @Test @Config(qualifiers = UNFOLDED)
+    fun insightsUnfoldedDark() = shoot("02-insights-unfolded-dark", dark = true) { InsightsContent(insightsState(), unfolded = Folded.entries) }
+
+    /** Every category that made the month cost more or less. */
+    @Test @Config(qualifiers = TALL)
+    fun insightsEveryReason() {
+        still("02-insights-every-reason") { InsightsContent(insightsState()) }
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Everything else"))
+        compose.onNodeWithText("Everything else").performClick()
+        compose.waitForIdle()
+        save("02-insights-every-reason", picture())
+    }
+
+    /** What the name of the month opens. */
+    @Test fun insightsMonths() = shoot("02-insights-months") { Months() }
+
+    @Test fun insightsMonthsDark() = shoot("02-insights-months-dark", dark = true) { Months() }
+
+    @Composable
+    private fun Months() = Column {
+        val state = insightsState()
+        MonthsToPickFrom(state.months, YearMonth.of(2026, 11), state.currentMonth, state.currency, onPick = {})
+    }
+
     /** The month with what the Binance card and Binance Pay paid in it. */
     @Test @Config(qualifiers = TALLEST)
     fun insightsWithBinance() = shoot("02-insights-with-binance-dark", dark = true) {
-        InsightsContent(InsightsStateBuilder.build(data.cardLedger(feesWere = 1), data.budgets, december, "RWF", data.today, independence = independenceInputs()))
+        InsightsContent(
+            InsightsStateBuilder.build(data.cardLedger(feesWere = 1), data.budgets, december, "RWF", data.today, independence = independenceInputs()),
+            unfolded = listOf(Folded.BINANCE),
+        )
+    }
+
+    /** The same month in USDT, to which "Paid from Binance" leads. */
+    @Test @Config(qualifiers = TALLEST)
+    fun insightsInUsdt() = shoot("02-insights-usdt") {
+        InsightsContent(InsightsStateBuilder.build(data.cardLedger(feesWere = 1), data.budgets, december, "USDT", data.today))
     }
 
     private fun activityState() = ActivityStateBuilder.build(data.ledger, data.wallets, "", WalletFilter.ALL, FlowFilter.ALL, data.today)
@@ -777,7 +818,7 @@ class ScreenshotTest {
     /** What betting won is income, and nothing of it is spending. */
     @Test @Config(qualifiers = TALLEST)
     fun insightsBetting() = shoot("02-insights-betting-ahead") {
-        InsightsContent(InsightsStateBuilder.build(data.bettingLedger, data.budgets, YearMonth.of(2026, 11), "RWF", data.today))
+        InsightsContent(InsightsStateBuilder.build(data.bettingLedger, data.budgets, YearMonth.of(2026, 11), "RWF", data.today), unfolded = listOf(Folded.INCOME))
     }
 
     @Test fun transactionBettingPayout() = shoot("06-transaction-betting-payout") {
@@ -1893,6 +1934,7 @@ private const val PHONE = "w400dp-h880dp-xhdpi"
 private const val YOURS = "w411dp-h914dp-420dpi"
 private const val TALL = "w400dp-h1900dp-xhdpi"
 private const val TALLEST = "w400dp-h3400dp-xhdpi"
+private const val UNFOLDED = "w400dp-h5200dp-xhdpi"
 
 /** Longer than anything on a screen moves by itself. */
 private const val COMES_TO_REST_MS = 3_000L

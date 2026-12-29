@@ -110,6 +110,21 @@ you paid most and pay regularly, on a payment, in Loans, and at the top of what 
   an initial. A name that could be two people's is never put together. One rule goes for every spelling of someone, whichever
   of them it was made under (`Ledger.people`).
 
+## Why a month cost more
+
+Insights begins with what made the month cost more or less than the one before (`DifferencePart`).
+
+- **The reasons add up to the difference.** Each category has its part in it, by the same day of the month before
+  (`MonthSummary.changes`), as a bar from where nothing changed. The five largest have a line each, "Everything else" is
+  one that unfolds, and the last line is the difference itself, so nothing is left unsaid.
+- **Only what asks for something stands out in words** (`InsightWriter`): a budget that runs over, payments without a
+  category, the overdraft. What the page shows by itself isn't said a second time.
+- **What is looked at once a month is one line** that says its figure in short and has the rest under a tap (`FoldedLine`):
+  day by day, regular payments, fees, what was paid from Binance, where money came from, loans. The page moves up with what
+  unfolds, so that all of it is seen, and it stays open in another month.
+- **The name of the month lists the others** (`MonthsSheet`), with what each of them cost.
+- Everything counts in RWF. The month in USDT is behind "Paid from Binance".
+
 ## Betting in the month's figures
 
 What goes to a betting company and what comes back from it are both filed under Betting, so that a month has one figure

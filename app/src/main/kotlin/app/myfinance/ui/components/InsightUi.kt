@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,7 +34,6 @@ import app.myfinance.insights.Hue
 import app.myfinance.insights.Insight
 import app.myfinance.insights.InsightKind
 import app.myfinance.insights.MonthFlow
-import app.myfinance.insights.MonthSummary
 import app.myfinance.insights.PlaceTotal
 import app.myfinance.insights.RecurringPayment
 import app.myfinance.ui.Format
@@ -48,56 +46,17 @@ import java.time.LocalDate
 fun insightIcon(kind: InsightKind): ImageVector = when (kind) {
     InsightKind.BUDGET -> AppIcons.ChartPie
     InsightKind.UNSORTED -> AppIcons.Shapes
-    InsightKind.CATEGORY_UP -> AppIcons.TrendUp
-    InsightKind.CATEGORY_DOWN -> AppIcons.TrendDown
-    InsightKind.FEES -> AppIcons.Percent
-    InsightKind.TOP_PLACE -> AppIcons.Storefront
     InsightKind.OVERDRAFT -> AppIcons.CreditCard
 }
 
 fun insightHue(kind: InsightKind): Hue = when (kind) {
     InsightKind.BUDGET -> Hue.YELLOW
     InsightKind.UNSORTED -> Hue.VIOLET
-    InsightKind.CATEGORY_UP -> Hue.RED
-    InsightKind.CATEGORY_DOWN -> Hue.GREEN
-    InsightKind.FEES -> Hue.GRAY
-    InsightKind.TOP_PLACE -> Hue.BLUE
     InsightKind.OVERDRAFT -> Hue.ORANGE
-}
-
-/** An observation as a card in its colour, for the row of insights on Home. */
-@Composable
-fun InsightCard(insight: Insight, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = AppTheme.colors.hue(insightHue(insight.kind))
-    AppCard(modifier.width(260.dp).height(164.dp), onClick = onClick, contentPadding = PaddingValues(16.dp), color = colors.field) {
-        Icon(insightIcon(insight.kind), contentDescription = null, tint = colors.ink, modifier = Modifier.size(26.dp))
-        Spacer(Modifier.weight(1f))
-        Text(moneyWords(insight.title), style = MaterialTheme.typography.titleMedium, color = colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(3.dp))
-        Text(
-            moneyWords(insight.text),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.ink.copy(alpha = ON_FIELD),
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
 }
 
 /** How strong words that say less are in the ink of a coloured field. */
 const val ON_FIELD = 0.82f
-
-/** How much of a month's spending was paid from Binance, under the total; nothing when none was. */
-@Composable
-fun FromBinanceNote(summary: MonthSummary) {
-    if (summary.fromBinanceMinor <= 0 || summary.currency != "RWF") return
-    Text(
-        "${moneyText(summary.fromBinanceMinor, summary.currency)} of the total was paid from Binance.",
-        Modifier.padding(top = NextSentence),
-        style = MaterialTheme.typography.bodyLarge,
-        color = AppTheme.colors.muted,
-    )
-}
 
 /** An observation as a list row, for the Insights screen. */
 @Composable
@@ -234,11 +193,9 @@ fun CostText(minor: Long, currency: String, style: TextStyle, modifier: Modifier
  * those figures, where there is less room.
  */
 @Composable
-fun FlowsCard(
-    title: String,
+fun Flows(
     flows: List<MonthFlow>,
     currency: String,
-    modifier: Modifier = Modifier,
     inName: String = "Money in",
     outName: String = "Money out",
     inShort: String = inName,
@@ -248,7 +205,7 @@ fun FlowsCard(
     val colors = AppTheme.colors
     var selected by remember(flows) { mutableIntStateOf(flows.lastIndex) }
     val flow = flows.getOrNull(selected) ?: return
-    PagePart(title, modifier, subtitle = "The last six months") {
+    Column {
         Column(Modifier.padding(horizontal = PageEdge)) {
             CashFlowChart(flows, currency, selected, onSelect = { selected = it })
             Spacer(Modifier.height(10.dp))
