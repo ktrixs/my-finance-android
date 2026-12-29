@@ -16,8 +16,14 @@ data class Back(val txnId: Long, val at: LocalDateTime, val minor: Long)
  * Betting has a rule of its own, see [Betting].
  */
 object MoneyBack {
-    /** Among payments with nothing in common but what you filed them under, only the latest are looked at. */
-    private val SAME_CATEGORY_WITHIN: Duration = Duration.ofDays(30)
+    /**
+     * How long one of just that amount, or one with nothing in common but what you filed it under, is likelier than what
+     * was paid last. Two of the same round amount months apart say nothing.
+     */
+    private val LATELY: Duration = Duration.ofDays(30)
+
+    /** What comes back within this of a payment is likely some of that one: the change, or what a card had left. */
+    private val JUST_PAID: Duration = Duration.ofHours(12)
 
     /** [all] with what came back marked on both sides, see [Categorized.back]. [people] knows who has more than one spelling. */
     fun settle(all: List<Categorized>, people: SamePeople = SamePeople.NONE): List<Categorized> {
@@ -52,13 +58,13 @@ object MoneyBack {
                 continue
             }
             val there = before(refund.matchKey?.let { byPayee[people.of(it)] })
-            // One of just that amount is the likeliest, and after that what was paid last.
-            there.firstOrNull { left(it) == open }?.let(::takeOff)
+            fun within(list: List<Categorized>, time: Duration) = list.filter { Duration.between(it.txn.at, t.at) <= time }
+            // One of just that amount is the likeliest, unless something else was only just paid. After that, what was paid last.
+            within(there, JUST_PAID).ifEmpty { within(there, LATELY) }.firstOrNull { left(it) == open }?.let(::takeOff)
             for (payment in there) if (open > 0) takeOff(payment)
             // Filed among payments to someone else: a friend's share of a meal.
             if (there.isEmpty() && refund.category.type == CategoryType.SPENDING) {
-                before(payments).filter { it.category == refund.category && Duration.between(it.txn.at, t.at) <= SAME_CATEGORY_WITHIN }
-                    .forEach { if (open > 0) takeOff(it) }
+                within(before(payments), LATELY).filter { it.category == refund.category }.forEach { if (open > 0) takeOff(it) }
             }
         }
         if (back.isEmpty()) return all

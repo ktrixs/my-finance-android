@@ -69,6 +69,16 @@ class MoneyBackTest {
     }
 
     @Test
+    fun `one of the same amount from long ago says nothing, nor does one from before what was just paid`() {
+        assertEquals(listOf(15_000L, 45_000L, 0L), counts(onCard(july(1), 15_000), onCard(august(20), 60_000), offCard(august(25), 15_000)), "months apart")
+        val nine = LocalTime.of(9, 0)
+        val fivePast = LocalTime.of(9, 5)
+        assertEquals(listOf(15_000L, 685_000L, 0L), counts(onCard(july(12), 15_000), onCard(july(20), 700_000, nine), offCard(july(20), 15_000, fivePast)))
+        // Both paid that morning: the one of just that amount.
+        assertEquals(listOf(0L, 40_000L, 0L), counts(onCard(july(20), 15_000, LocalTime.of(8, 0)), onCard(july(20), 40_000, nine), offCard(july(20), 15_000, fivePast)))
+    }
+
+    @Test
     fun `no more comes off a payment than it was, and the rest came in`() {
         val all = categorize(lunch(july(6), 10_000), back(july(7), 6_000), back(july(8), 7_000))
         assertEquals(listOf(0L, 0L, 3_000L), all.map { it.countsMinor })
