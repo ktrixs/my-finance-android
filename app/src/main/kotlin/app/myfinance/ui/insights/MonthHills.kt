@@ -122,14 +122,18 @@ internal class MonthHills(density: Density, private val size: Size, top: Float, 
     }
 
     override fun DrawScope.hills() {
-        val come = if (months.now.come == 1f) past else plot.right * months.now.end * months.now.come
-        clipRect(right = come) {
-            draw(now)
-            drawPath(line, colors.land.ink, style = stroke)
+        // The app can open on this page, which is then drawn before there is a month to show.
+        if (months.now.known) {
+            clipRect(right = if (months.now.come == 1f) past else plot.right * months.now.end * months.now.come) {
+                draw(now)
+                drawPath(line, colors.land.ink, style = stroke)
+            }
         }
         drawPath(page, colors.page)
-        if (months.now.known) drawDay(at(), colors.land.ink)
-        drawMonthDays(labels, months.days, plot.right)
+        if (months.now.known) {
+            drawDay(at(), colors.land.ink)
+            drawMonthDays(labels, months.days, plot.right)
+        }
     }
 
     companion object {
