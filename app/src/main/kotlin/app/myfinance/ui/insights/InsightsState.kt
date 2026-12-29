@@ -23,7 +23,9 @@ import app.myfinance.ui.independence.IndependenceText
 import app.myfinance.ui.untold.UntoldText
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlin.math.abs
 
 /** Loans in the chosen month: kept out of spending and income, so shown on their own. */
@@ -36,22 +38,33 @@ data class LoanMonthUi(
     val youOweNowMinor: Long,
 )
 
-/** Why the month cost more or less than the one before by the same day. What is [shown] and the [rest] add up to [minor]. */
+/**
+ * Why the month cost more or less than the one before by the same day. Each line has what it came to in both, so that the
+ * difference can be worked out from what stands there; what is [shown] and the [rest] add up to both and so to [minor].
+ */
 @Immutable
 data class DifferenceUi(
-    val minor: Long,
-    /** "More than in November". */
-    val title: String,
+    /** What the month came to, */
+    val nowMinor: Long,
+    /** and the one before by the same day. */
+    val beforeMinor: Long,
     /** "December so far", */
     val now: String,
     /** and "November by the 21st". */
     val before: String,
+    /** "Dec" */
+    val nowShort: String,
+    /** and "Nov by the 21st", or "Nov" for all of it, for beside the two amounts of every line. */
+    val beforeShort: String,
     /** The largest first. */
     val shown: List<CategoryChange>,
     /** Too many or too small to have a line each at first. */
     val rest: List<CategoryChange>,
 ) {
+    val minor: Long get() = nowMinor - beforeMinor
     val restMinor: Long get() = rest.sumOf { it.minor }
+    val restNowMinor: Long get() = rest.sumOf { it.nowMinor }
+    val restBeforeMinor: Long get() = rest.sumOf { it.beforeMinor }
 }
 
 data class InsightsUiState(
@@ -138,25 +151,26 @@ object InsightsStateBuilder {
     /** What makes [summary] cost more or less than the month before, by the same day for the one that isn't over. */
     private fun difference(summary: MonthSummary, today: LocalDate): DifferenceUi? {
         val changes = summary.changes.ifEmpty { return null }
-        val large = changes.takeWhile { abs(it.minor) * SMALL >= abs(changes.first().minor) }.take(REASONS)
+        // What cost the same is no reason: it comes last, and goes with everything else.
+        val large = changes.takeWhile { it.minor != 0L && abs(it.minor) * SMALL >= abs(changes.first().minor) }.take(REASONS)
         // One line for a single other category had better have its name.
         val shown = if (changes.size == large.size + 1) changes else large
         val before = summary.month.minusMonths(1)
-        val minor = summary.spentMinor - summary.previousSpentSameDayMinor
         val inPart = summary.isCurrent && today.dayOfMonth < before.lengthOfMonth()
         return DifferenceUi(
-            minor = minor,
-            title = when {
-                minor > 0 -> "More than in"
-                minor < 0 -> "Less than in"
-                else -> "As much as in"
-            } + " ${monthName(before)}",
+            nowMinor = summary.spentMinor,
+            beforeMinor = summary.previousSpentSameDayMinor,
             now = monthName(summary.month) + if (summary.isCurrent) " so far" else "",
             before = monthName(before) + if (inPart) " by the ${Rhythm.ordinal(today.dayOfMonth)}" else "",
+            nowShort = shortName(summary.month),
+            // Each line says so too: its amount for the month before is one that no other page has.
+            beforeShort = shortName(before) + if (inPart) " by the ${Rhythm.ordinal(today.dayOfMonth)}" else "",
             shown = shown,
             rest = changes.drop(shown.size),
         )
     }
+
+    private fun shortName(month: YearMonth): String = month.month.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)
 
     /** From this month back to the first with anything in it. */
     private fun months(all: List<Categorized>, current: YearMonth, currency: String): List<MonthFlow> {

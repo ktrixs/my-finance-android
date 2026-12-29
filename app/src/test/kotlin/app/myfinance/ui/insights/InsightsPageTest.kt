@@ -1,8 +1,11 @@
 package app.myfinance.ui.insights
 
 import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -15,8 +18,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import app.myfinance.data.Ledger
+import app.myfinance.data.Money
 import app.myfinance.insights.Categories
 import app.myfinance.screenshots.SampleData
+import app.myfinance.ui.components.LocalHideAmounts
 import app.myfinance.ui.theme.MyFinanceTheme
 import java.time.YearMonth
 import org.junit.Assert.assertEquals
@@ -85,10 +90,48 @@ class InsightsPageTest {
         assertEquals(shown + "Everything else", reasons())
     }
 
+    @Test
+    fun `a line says what its category came to in both months and how far apart they are, in words`() {
+        show(state())
+        // December is held against November by the same day, and each line says so beside its amount.
+        line("Groceries").assert(hasText("38,500 more") and hasText("Dec\u00A0120,100 · Nov\u00A0by\u00A0the\u00A021st\u00A081,600"))
+        line("Everything else").assert(hasText("6,057 less") and hasText("Dec\u00A0362,883 · Nov\u00A0by\u00A0the\u00A021st\u00A0368,940"))
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("All spending"))
+        compose.onNode(hasText("All spending")).assert(hasText("143,943 more") and hasText("Dec\u00A0641,983 · Nov\u00A0by\u00A0the\u00A021st\u00A0498,040"))
+        // What cost the same is said so, with what it cost.
+        line("Everything else").performClick()
+        line("Rent & home").assert(hasText("the same") and hasText("Dec\u00A0250,000 · Nov\u00A0by\u00A0the\u00A021st\u00A0250,000"))
+        // A minus before a figure is money going out everywhere else in the app: none of these has one.
+        val said = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+            .map { node -> node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } }
+            .filter { texts -> texts.any { it.endsWith(" less") || it.endsWith(" more") || it == "the same" } }
+        assertTrue("$said", said.size > 8 && said.flatten().none { it.first() in "+−-" })
+    }
+
+    @Test
+    fun `a month that is over is held against all of the one before`() {
+        val difference = show(state(month = YearMonth.of(2026, 11))).difference!!
+        val first = difference.shown.first()
+        val words = "${Money.number(kotlin.math.abs(first.minor), "RWF")} ${if (first.minor < 0) "less" else "more"}"
+        line(first.category.name).assert(
+            hasText(words) and hasText("Nov\u00A0${Money.number(first.nowMinor, "RWF")} · Oct\u00A0${Money.number(first.beforeMinor, "RWF")}"),
+        )
+    }
+
+    @Test
+    fun `hidden amounts stay hidden in every line, and still say which way it went`() {
+        val state = state()
+        compose.setContent {
+            MyFinanceTheme { CompositionLocalProvider(LocalHideAmounts provides true) { InsightsContent(state) } }
+        }
+        line("Groceries").assert(hasText("•••••• more") and hasText("Dec\u00A0••• · Nov\u00A0by\u00A0the\u00A021st\u00A0•••"))
+        compose.onAllNodes(hasText("120,100", substring = true)).assertCountEquals(0)
+    }
+
     /** What the lines are called that say how much more or less something cost. */
     private fun reasons(): List<String> = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()
         .map { node -> node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } }
-        .filter { said -> said.any { it.first() in "+−" } }
+        .filter { said -> said.any { it.endsWith(" less") || it.endsWith(" more") || it == "the same" } }
         .map { it.first() }
 
     @Test

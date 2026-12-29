@@ -152,6 +152,14 @@ Insights begins with what made the month cost more or less than the one before (
 - **The reasons add up to the difference.** Each category has its part in it, by the same day of the month before
   (`MonthSummary.changes`), as a bar from where nothing changed. The five largest have a line each, "Everything else" is
   one that unfolds, and the last line is the difference itself, so nothing is left unsaid.
+- **A line has both months and says the difference in words**: "160,000 less" over "Nov 40,000 · Oct 200,000". A minus
+  before a figure is money going out everywhere else in the app, and a difference alone can't be found on any other page:
+  read as what was spent it disagrees with the page that the line opens. So every category that cost anything in either
+  month is in the list, also what cost the same, and the two columns add up to what the two months came to
+  (`DifferenceUi`). A month that isn't over says "Nov by the 21st" beside its amount for the one before.
+- **The page behind a line has the same amounts** (`comparisonText`): "2 payments · 160,000 RWF less than October's
+  200,000 RWF", and for a month that isn't over what the one before had come to by the same day and in the end.
+  `PagesAddUp` holds every line against the page it opens.
 - **Only what asks for something stands out in words** (`InsightWriter`): a budget that runs over, payments without a
   category, the overdraft, money that moved on I&M without an alert. What the page shows by itself isn't said a second time.
 - **What is looked at once a month is one line** that says its figure in short and has the rest under a tap (`FoldedLine`):

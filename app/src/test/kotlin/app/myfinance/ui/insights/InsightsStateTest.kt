@@ -30,10 +30,16 @@ class InsightsStateTest {
                     compared++
                     assertEquals("$month in $currency", summary.spentMinor - summary.previousSpentSameDayMinor, difference.minor)
                     assertEquals("$month in $currency", difference.minor, difference.shown.sumOf { it.minor } + difference.restMinor)
+                    // Each line has both months' amounts, and those add up to what the page says the months came to.
+                    assertEquals("$month in $currency, this month", summary.spentMinor, difference.shown.sumOf { it.nowMinor } + difference.restNowMinor)
+                    assertEquals("$month in $currency, the one before", summary.previousSpentSameDayMinor, difference.shown.sumOf { it.beforeMinor } + difference.restBeforeMinor)
+                    assertEquals("$month in $currency", summary.spentMinor to summary.previousSpentSameDayMinor, difference.nowMinor to difference.beforeMinor)
                     // The line under the figure can't say less where this says more.
                     assertTrue("$month in $currency", state.comparison!!.percent.compareTo(0) * difference.minor >= 0)
                     assertTrue("a line for one category has its name", difference.rest.size != 1)
-                    assertTrue("nothing that stayed as it was is a reason", (difference.shown + difference.rest).none { it.minor == 0L })
+                    // What cost the same is no reason: it has a line of its own only as the one category that is left.
+                    assertTrue("$month in $currency", difference.shown.none { it.minor == 0L } || difference.rest.isEmpty())
+                    assertTrue("nothing is there that cost nothing in both", (difference.shown + difference.rest).none { it.nowMinor == 0L && it.beforeMinor == 0L })
                 }
             }
         }
@@ -42,13 +48,14 @@ class InsightsStateTest {
 
     @Test
     fun `it says which days are held against which`() {
-        fun words(state: InsightsUiState) = state.difference!!.let { listOf(it.title, it.now, it.before) }
-        assertEquals(listOf("More than in November", "December so far", "November by the 21st"), words(state()))
+        fun words(state: InsightsUiState) = state.difference!!.let { listOf(it.nowShort, it.now, it.before, it.beforeShort) }
+        assertEquals(listOf("Dec", "December so far", "November by the 21st", "Nov by the 21st"), words(state()))
         // A month that is over is held against all of the one before,
-        assertEquals(listOf("Less than in October", "November", "October"), words(state(YearMonth.of(2026, 11))))
+        assertEquals(listOf("Nov", "November", "October", "Oct"), words(state(YearMonth.of(2026, 11))))
         // and so is its last day against a shorter month.
         assertEquals("November", words(state(today = LocalDate.of(2026, 12, 30)))[2])
         assertEquals("November by the 29th", words(state(today = LocalDate.of(2026, 12, 29)))[2])
+        assertEquals(listOf("Nov by the 29th", "Nov"), listOf(29, 30).map { words(state(today = LocalDate.of(2026, 12, it)))[3] })
     }
 
     @Test

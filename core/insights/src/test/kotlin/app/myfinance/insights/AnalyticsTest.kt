@@ -77,6 +77,9 @@ class AnalyticsTest {
         val changes = summary.changes
         assertEquals(summary.spentMinor - summary.previousSpentSameDayMinor, changes.sumOf { it.minor })
         assertEquals(68_772L, changes.sumOf { it.minor })
+        // The two amounts of every line add up to the two months, as far as they are held against each other.
+        assertEquals(summary.spentMinor, changes.sumOf { it.nowMinor })
+        assertEquals(summary.previousSpentSameDayMinor, changes.sumOf { it.beforeMinor })
         assertEquals(
             listOf(Categories.CASH to 30_000L, Categories.CARD_PAYMENTS to 17_000L, Categories.GROCERIES to 10_000L),
             changes.take(3).map { it.category to it.minor },
@@ -88,15 +91,23 @@ class AnalyticsTest {
     }
 
     @Test
-    fun `a month that is over is held against all of the one before, and what stayed the same is no reason`() {
+    fun `a month that is over is held against all of the one before, and what cost the same comes last`() {
         val all = categorize(
             txn(LocalDate.of(2026, 10, 30), 9_000, counterparty = "KIGALI FRESH MARKET LTD"),
             txn(LocalDate.of(2026, 10, 31), 6_000, counterparty = "CAFE NEZA"),
             txn(n(4), 9_000, counterparty = "KIGALI FRESH MARKET LTD"),
             txn(n(5), 2_500, Template.MOMO_CASH_OUT, "JOHN DOE", fee = 250),
         )
-        val changes = Analytics.month(all, YearMonth.of(2026, 11), "RWF", today).changes
-        assertEquals(listOf(Categories.EATING_OUT to -6_000L, Categories.CASH to 2_500L, Categories.FEES to 250L), changes.map { it.category to it.minor })
+        val month = Analytics.month(all, YearMonth.of(2026, 11), "RWF", today)
+        val changes = month.changes
+        assertEquals(
+            listOf(Categories.EATING_OUT to -6_000L, Categories.CASH to 2_500L, Categories.FEES to 250L, Categories.GROCERIES to 0L),
+            changes.map { it.category to it.minor },
+        )
+        // It is no reason, but without it the lines wouldn't come to what either month cost.
+        assertEquals(month.spentMinor, changes.sumOf { it.nowMinor })
+        assertEquals(month.previousSpentMinor, changes.sumOf { it.beforeMinor })
+        assertEquals(11_750L to 15_000L, month.spentMinor to month.previousSpentMinor)
     }
 
     @Test
