@@ -9,6 +9,8 @@ import app.myfinance.data.LedgerRepository
 import app.myfinance.data.db.ReviewItemDao
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.example.FirstDay
+import app.myfinance.ingest.AccountsCheck
+import app.myfinance.ingest.AccountsNews
 import app.myfinance.ingest.imap.GmailConnection
 import app.myfinance.pay.KnownPayees
 import app.myfinance.pay.PayeeKind
@@ -42,6 +44,7 @@ class HomeViewModel @Inject constructor(
     gmail: GmailConnection,
     private val settings: SettingsRepository,
     val sms: SmsFeature,
+    private val accounts: AccountsCheck,
 ) : ViewModel() {
     val state: StateFlow<HomeUiState> = combine(
         ledger.walletSummaries,
@@ -59,6 +62,12 @@ class HomeViewModel @Inject constructor(
         .combine(gmail.state, HomeUiState::with)
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+
+    /** What there is to say about [check]. */
+    val news: StateFlow<AccountsNews?> = accounts.news
+
+    /** Asks every account for what is new there. */
+    fun check() = accounts.ask()
 
     private val _toTop = MutableStateFlow(false)
 

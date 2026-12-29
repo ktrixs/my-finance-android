@@ -4,6 +4,10 @@ import android.util.Log
 import app.myfinance.data.security.SecretStore
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ingest.binance.CardEmailSync
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -13,12 +17,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import javax.inject.Inject
-import javax.inject.Singleton
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the app is doing about new alerts right now. */
 enum class GmailState {
@@ -69,6 +71,8 @@ class GmailWatch internal constructor(
         val lookAgain: Duration = 3.seconds,
         /** Before connecting again, the first time and after that. */
         val retry: List<Duration> = listOf(1.seconds, 5.seconds, 15.seconds, 30.seconds),
+        /** For looking to begin after it was asked for. */
+        val starts: Duration = 3.seconds,
     )
 
     private val _state = MutableStateFlow(GmailState.OFF)
@@ -78,6 +82,14 @@ class GmailWatch internal constructor(
 
     /** Connects anew and reads what is there, for when you ask for it or have just connected Gmail. */
     fun lookNow() = asked.update { it + 1 }
+
+    /** The same, until everything there is has been read. False when Gmail can't be reached or doesn't let the app in. */
+    suspend fun look(): Boolean {
+        lookNow()
+        // It is at it in a moment, unless it can't be.
+        withTimeoutOrNull(pace.starts) { state.first { it == GmailState.LOOKING } }
+        return state.first { it != GmailState.LOOKING } == GmailState.WATCHING
+    }
 
     /** Goes on for as long as the app runs, and does its work whenever the app is [inFront]. */
     suspend fun follow(inFront: Flow<Boolean>) = inFront.distinctUntilChanged().collectLatest { open ->

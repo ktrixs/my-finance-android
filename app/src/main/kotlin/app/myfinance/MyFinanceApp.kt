@@ -22,6 +22,7 @@ import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -85,6 +86,13 @@ class MyFinanceApp : Application(), Configuration.Provider {
             inFront.now.first { it }
             delay(DRAWN_AFTER_MS)
             gmail.get().follow(inFront.now)
+        }
+        scope.launch {
+            inFront.now.collectLatest { open ->
+                if (!open) return@collectLatest
+                delay(SETTLED_AFTER_MS)
+                if (settings.get().current().onboarded) sms.get().readLatest()
+            }
         }
         scope.launch {
             delay(SETTLED_AFTER_MS)

@@ -20,6 +20,7 @@ import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.TxKind
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.TxText
+import java.time.OffsetDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,7 +38,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.time.OffsetDateTime
 
 /** From opening a code to MoMo's message about it, with made-up people, numbers and shops. */
 @RunWith(RobolectricTestRunner::class)
@@ -259,14 +259,16 @@ class PaymentsRepositoryTest {
     fun `a failed payment says so, and can still go through on another try`() = runBlocking {
         val shop = KnownPayee(PayeeKind.SHOP, "05234")
         val id = payments.start(NewPayment(PayRoute.MOMO_PAY, shop, 1_200), started)
-        receive(
-            "*143*R*Y'ello, the transaction with amount 1200 RWF for KAMALIZA TRADING with message: failed at 2026-12-21 18:30:40 ." +
-                "Please Contact MobileMoney HelpLine for Assistance.Thank you for using MTN MobileMoney.*EN#",
-        )
+        val failed = "*143*R*Y'ello, the transaction with amount 1200 RWF for KAMALIZA TRADING with message: failed at 2026-12-21 18:30:40 ." +
+            "Please Contact MobileMoney HelpLine for Assistance.Thank you for using MTN MobileMoney.*EN#"
+        receive(failed)
         assertEquals(PaymentStatus.FAILED, status(id))
         assertTrue(analytics.snapshot().rows.isEmpty())
 
         payments.startAgain(id, started.plusSeconds(50))
+        assertEquals(PaymentStatus.WAITING, status(id))
+        // The inbox is read once more now and then. What it says of the first try means nothing for the second.
+        ingestor.ingestAll(listOf(RawMessage(SourceChannel.SMS, failed, sender = "M-Money", receivedAt = started.plusMinutes(1))), again = true)
         assertEquals(PaymentStatus.WAITING, status(id))
         receive(shop(1_200, "KAMALIZA TRADING 05234"))
         assertEquals(PaymentStatus.PAID, status(id))

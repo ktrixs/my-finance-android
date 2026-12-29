@@ -10,8 +10,11 @@ import dagger.hilt.components.SingletonComponent
 private object NoSms : SmsFeature {
     override val available = false
     override val permissions = emptyList<String>()
+    override val allowed = false
 
     override suspend fun importInbox() = IngestSummary()
+
+    override suspend fun readLatest() = false
 
     override suspend fun catchUp() = Unit
 

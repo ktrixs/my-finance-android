@@ -23,10 +23,13 @@ import app.myfinance.ui.components.Labels
 import app.myfinance.ui.components.Reading
 import app.myfinance.ui.components.rememberReading
 import app.myfinance.ui.land.LocalLandHere
+import app.myfinance.ui.land.RISEN_ASIDE
+import app.myfinance.ui.land.RISEN_UNDER
 import app.myfinance.ui.land.Ridge
 import app.myfinance.ui.land.Scenery
 import app.myfinance.ui.land.Standing
 import app.myfinance.ui.land.SunAt
+import app.myfinance.ui.land.SunRise
 import app.myfinance.ui.land.TODAY_ASIDE
 import app.myfinance.ui.land.sunOver
 import app.myfinance.ui.motion.Moving
@@ -94,12 +97,20 @@ internal fun rememberDayPeaks(days: List<DaySum>): DayPeaks {
 }
 
 /** Draws [DayPeaks] from [top] down to the page, with the days of the week under them. */
-internal class PeaksLand(density: Density, private val size: Size, top: Float, private val peaks: DayPeaks, private val colors: AppColors, private val labels: Labels) :
-    Scenery, Density by density {
+internal class PeaksLand(
+    density: Density,
+    private val size: Size,
+    top: Float,
+    private val peaks: DayPeaks,
+    private val colors: AppColors,
+    private val labels: Labels,
+    private val rise: SunRise,
+) : Scenery, Density by density {
     private val right = size.width - TODAY_ASIDE.toPx()
     private val each = peaks.each(right)
     private val foot = size.height - 24.dp.toPx() * labels.grown
     private val high = foot - top - SUN.toPx() * 1.3f
+    private val up = Offset(size.width - RISEN_ASIDE.toPx(), top + RISEN_UNDER.toPx())
 
     private fun middle(day: Float) = (day + 0.5f) * each
 
@@ -107,9 +118,13 @@ internal class PeaksLand(density: Density, private val size: Size, top: Float, p
     private fun tip(part: Float): Float = foot - if (part > 0f) maxOf(part * high, minOf(3.dp.toPx(), part * high * 20)) else 0f
 
     private fun sun(part: (Int) -> Float): SunAt {
-        if (peaks.days.isEmpty()) return SunAt(Offset(right, foot), SUN.toPx())
-        val day = peaks.sun.toInt()
-        return SunAt(Offset(middle(peaks.sun), lerp(tip(part(day)), tip(part(minOf(day + 1, peaks.days.lastIndex))), peaks.sun - day)), SUN.toPx())
+        val at = if (peaks.days.isEmpty()) {
+            Offset(right, foot)
+        } else {
+            val day = peaks.sun.toInt()
+            Offset(middle(peaks.sun), lerp(tip(part(day)), tip(part(minOf(day + 1, peaks.days.lastIndex))), peaks.sun - day))
+        }
+        return rise.raised(SunAt(at, SUN.toPx()), to = up)
     }
 
     private fun edge(part: (Int) -> Float): Ridge {

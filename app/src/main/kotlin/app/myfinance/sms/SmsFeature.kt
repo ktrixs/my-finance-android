@@ -13,8 +13,17 @@ interface SmsFeature {
     /** The runtime permissions to ask for before [importInbox] and live SMS reading work. */
     val permissions: List<String>
 
+    /** Whether you have let the app read SMS. */
+    val allowed: Boolean
+
     /** Reads every SMS from MoMo and MoKash already in the inbox, oldest first, and saves the new ones. */
     suspend fun importInbox(): IngestSummary
+
+    /**
+     * Reads those of the last few days once more, and saves what is missing. They come in by themselves, but a phone that has
+     * stopped the app to save its battery doesn't hand them over. False when the inbox can't be read.
+     */
+    suspend fun readLatest(): Boolean
 
     /** After an update that reads SMS earlier versions left out: reads those in the inbox, once, if it is allowed to. */
     suspend fun catchUp()

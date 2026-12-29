@@ -21,7 +21,6 @@ import app.myfinance.parser.Template
 import app.myfinance.parser.Wallet
 import app.myfinance.pay.PaymentsRepository
 import app.myfinance.widget.WidgetUpdater
-import org.jsoup.Jsoup
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -29,6 +28,7 @@ import java.time.ZoneId
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import org.jsoup.Jsoup
 
 /** What happened to one incoming message. */
 sealed interface IngestOutcome {
@@ -104,11 +104,15 @@ class MessageIngestor @Inject constructor(
         val BANK_TEMPLATES = setOf(Template.MOMO_BANK_TRANSFER, Template.MOMO_BANK_DEPOSIT)
     }
 
-    /** With [checkBudgets], a saved transaction also triggers the budget alerts check. */
+    /**
+     * With [checkBudgets], a saved transaction also triggers the budget alerts check. A message that is read [again] may be
+     * known already: that a payment failed then says nothing about the one that waits now.
+     */
     suspend fun ingest(
         message: RawMessage,
         nowMs: Long = System.currentTimeMillis(),
         checkBudgets: Boolean = true,
+        again: Boolean = false,
     ): IngestOutcome {
         val current = settings.current()
         val context = ParserContext(ownerName = current.ownerName.ifBlank { current.learnedNames.firstOrNull() })
@@ -140,7 +144,7 @@ class MessageIngestor @Inject constructor(
                 outcome
             }
             is ParseResult.Ignored -> {
-                if (result.reason == IgnoreReason.FAILED) payments.messageFailed(message.body, receivedAt(message, nowMs))
+                if (result.reason == IgnoreReason.FAILED && !again) payments.messageFailed(message.body, receivedAt(message, nowMs))
                 IngestOutcome.Skipped(result.reason)
             }
             is ParseResult.Unrecognized -> {
@@ -175,17 +179,18 @@ class MessageIngestor @Inject constructor(
 
     /**
      * Imports a batch, then checks the budgets once rather than after every message. Saved [BATCH] at a time:
-     * writing them together is much faster, and the screens catch up once per batch instead of once per message.
+     * writing them together is much faster, and the screens catch up once per batch instead of once per message. [again] as
+     * for [ingest].
      */
-    suspend fun ingestAll(messages: List<RawMessage>): IngestSummary {
-        val summary = messages.chunked(BATCH).fold(IngestSummary()) { before, batch -> before + ingestSome(batch) }
+    suspend fun ingestAll(messages: List<RawMessage>, again: Boolean = false): IngestSummary {
+        val summary = messages.chunked(BATCH).fold(IngestSummary()) { before, batch -> before + ingestSome(batch, again) }
         finish(summary)
         return summary
     }
 
     /** Saves a part of a longer import in one write. Whoever imports calls [finish] at the end. */
-    suspend fun ingestSome(messages: List<RawMessage>): IngestSummary = db.withTransaction {
-        messages.fold(IngestSummary()) { summary, message -> summary + ingest(message, checkBudgets = false) }
+    suspend fun ingestSome(messages: List<RawMessage>, again: Boolean = false): IngestSummary = db.withTransaction {
+        messages.fold(IngestSummary()) { summary, message -> summary + ingest(message, checkBudgets = false, again = again) }
     }
 
     /** Checks the budgets and the widget after an import that changed something. */
