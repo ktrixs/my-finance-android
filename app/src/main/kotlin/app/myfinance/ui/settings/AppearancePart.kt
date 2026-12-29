@@ -40,6 +40,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -186,6 +187,8 @@ private fun SmallHome(modifier: Modifier) {
             val ray = ray(w)
             val point = sunPoint()
             val far = zigzags(w, wave = 0.5f * w, rise = 0.13f * w, shift = 0.52f * w, top = 0.41f * w).ground(size.height)
+            val ground = lineOf(0f, -0.01f, 0.14f, -0.05f, 0.29f, 0f, 1f, 0f, 1f, 1f, 0f, 1f, scale = w)
+            val edge = lineOf(0f, -0.01f, 0.14f, -0.05f, 0.29f, 0f, 1f, 0f, scale = w, closed = false)
             val hills = lineOf(0f, 0.46f, 0.2f, 0.47f, 0.3f, 0.52f, 0.76f, 0.535f, 0.83f, 0.43f, 1f, 0.42f, 1f, 2f, 0f, 2f, scale = w)
             onDrawBehind {
                 drawRect(land.sky)
@@ -209,11 +212,13 @@ private fun SmallHome(modifier: Modifier) {
                     bar(note.ink, if (i == 1) 0.63f else 0.68f, middle - 0.02f, if (i == 1) 0.24f else 0.19f, 0.04f)
                 }
 
-                val high = 0.13f * w
-                val at = Offset(0.17f * w, size.height - high - 0.05f * w)
-                drawRoundRect(colors.bar, at, Size(0.66f * w, high), CornerRadius(high / 2))
-                repeat(5) { tab ->
-                    drawCircle(if (tab == 0) colors.barInk else colors.barMuted.copy(alpha = 0.6f), 0.021f * w, Offset((0.26f + tab * 0.12f) * w, at.y + high / 2))
+                translate(top = size.height - 0.15f * w) {
+                    drawSun(Offset(0.14f * w, 0f), 0.075f * w, point, land)
+                    drawPath(ground, colors.bar)
+                    drawPath(edge, colors.ink, style = Stroke(0.012f * w))
+                    repeat(5) { tab ->
+                        drawCircle(if (tab == 0) colors.ink else colors.faint, 0.024f * w, Offset((0.14f + tab * 0.18f) * w, 0.075f * w))
+                    }
                 }
             }
         },

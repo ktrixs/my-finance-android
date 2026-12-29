@@ -702,6 +702,8 @@ class MotionFilm {
         scene("budgets")
         tap(tab(Tab.BUDGETS))
         roll(1_250)
+        swipe(Offset(180f, 620f), Offset(180f, 420f), 240)
+        roll(900)
         // The one for the budget of the month comes first, then the one for the plan.
         tap(text("Change"))
         roll(1_200)
@@ -932,7 +934,13 @@ class MotionFilm {
 
     private fun tab(tab: Tab): DpRect = compose.onAllNodesWithText(tab.label).onLast().getBoundsInRoot()
 
-    private fun text(text: String): DpRect = compose.onAllNodesWithText(text).onLast().getBoundsInRoot()
+    /** The last [text] that can be tapped: on the page in front, as those of the closed tabs are found too, and above the bar. */
+    private fun text(text: String): DpRect {
+        val texts = compose.onAllNodesWithText(text)
+        val bar = compose.onRoot().getBoundsInRoot().bottom - UNDER_THE_BAR
+        val shown = texts.fetchSemanticsNodes().withIndex().filter { it.value.layoutInfo.isPlaced }
+        return shown.map { texts[it.index].getBoundsInRoot() }.last { it.bottom < bar }
+    }
 
     private fun back(): DpRect = compose.onNodeWithContentDescription("Back").getBoundsInRoot()
 
@@ -998,5 +1006,8 @@ class MotionFilm {
         const val PAID_ID = 990_001L
         const val SHOP = "Hillview Market"
         const val PHONE = "w411dp-h914dp-420dpi"
+
+        /** The bar along the bottom with what the phone has under it. */
+        val UNDER_THE_BAR = 64.dp
     }
 }

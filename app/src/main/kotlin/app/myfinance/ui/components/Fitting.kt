@@ -70,11 +70,11 @@ fun rememberWidest(texts: List<String>, style: TextStyle): Dp {
     }
 }
 
-/** The room for the name of each of [count] things side by side, [apart], across the whole screen or [most] of it. */
+/** The room for the name of each of [count] things side by side, [apart], across the screen without its [edges] or [most] of it. */
 @Composable
-fun roomBeside(count: Int, most: Dp = Dp.Infinity, apart: Dp = 4.dp): Dp {
+fun roomBeside(count: Int, most: Dp = Dp.Infinity, apart: Dp = 4.dp, edges: Dp = ScreenPadding): Dp {
     val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
-    return minOf(window - ScreenPadding * 2, most) / count - apart
+    return minOf(window - edges * 2, most) / count - apart
 }
 
 /** Whether text is set large on this phone. */

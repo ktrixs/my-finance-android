@@ -37,8 +37,8 @@ class ContrastTest {
         val inks = mapOf("ink" to colors.ink, "muted" to colors.muted, "money in" to colors.moneyIn, "warning" to colors.warning, "bad" to colors.bad)
         for ((name, ink) in inks) for (paper in listOf(colors.page, colors.box)) reads("$mode $name", ink, paper)
         reads("$mode button", colors.onInk, colors.ink)
-        reads("$mode tab", colors.barMuted, colors.bar)
-        reads("$mode chosen tab", colors.barInk, colors.barChosen)
+        reads("$mode tab", colors.muted, colors.bar)
+        reads("$mode open tab", colors.ink, colors.bar)
     }
 
     @Test
