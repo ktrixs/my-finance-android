@@ -64,18 +64,18 @@ class SmsInboxTest {
     private fun sms(scope: CoroutineScope = app.scope) = SmsInbox(RuntimeEnvironment.getApplication(), app.ingestor, app.settings, scope)
 
     /** Saves the messages of [range] when they came, months ago. */
-    private suspend fun readThen(range: IntRange) = range.forEach { i ->
+    private suspend fun readThen(range: Iterable<Int>) = range.forEach { i ->
         val message = RawMessage(SourceChannel.SMS, inbox.texts[i], sender = "M-Money", receivedAt = at(i))
         app.ingestor.ingest(message, nowMs = at(i).toInstant().toEpochMilli(), checkBudgets = false)
     }
 
-    /** MoKash's messages were read to the end, and the inbox counted as done. */
-    private suspend fun markAsEarlierVersionsDid() {
+    /** The inbox was read to the end by an earlier version, and counted as done. */
+    private suspend fun markAsEarlierVersionsDid(reading: Int = 1) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val store = PreferenceDataStoreFactory.create(scope = scope) { File(folder.root, "settings.preferences_pb") }
-        store.edit { it[intPreferencesKey("sms_reading")] = 1 }
+        store.edit { it[intPreferencesKey("sms_reading")] = reading }
         scope.coroutineContext.job.cancelAndJoin()
-        assertEquals(1, app.settings.current().smsReading)
+        assertEquals(reading, app.settings.current().smsReading)
     }
 
     /** Closes the app while it reads the inbox: once some of it is saved, and before all of it is. */
@@ -123,6 +123,26 @@ class SmsInboxTest {
         assertTrue("Binance's orders of back then are looked for", app.settings.current().binanceAllOrders)
         app.settings.recordBinanceSync(atMs = 1, balanceMinor = 0, wallets = emptyMap(), orders = 0, matched = 0, allOrders = true)
         assertFalse("once", app.settings.current().binanceAllOrders)
+    }
+
+    @Test
+    fun `messages an earlier version took for adverts come to review, and those you dismissed don't`() = runBlocking {
+        inbox.texts = inbox.texts.mapIndexed { i, text -> if (i == 30) strange(i) else if (i == 40) reworded(i) else if (i == 50) ADVERT else text }
+        markAsEarlierVersionsDid(reading = 2)
+        // Version 0.18.0 asked about the first, which you dismissed months ago, and said nothing about the second.
+        readThen((0 until MANY) - setOf(30, 40, 50))
+
+        sms().catchUp()
+
+        assertEquals(listOf(reworded(40)), app.db.reviewItems().all().map { it.rawText })
+        assertEquals(MANY - 3, app.db.transactions().count())
+        app.db.reviewItems().all().forEach { app.db.reviewItems().delete(it.id) }
+
+        // The whole inbox once more, as after a backup with messages you counted.
+        app.settings.recordSmsToReadAgain()
+        sms().catchUp()
+        assertEquals("not a second time", 0, app.db.reviewItems().all().size)
+        assertTrue(app.settings.current().smsUpToDate)
     }
 
     @Test
@@ -229,6 +249,11 @@ class SmsInboxTest {
 
         fun shop(i: Int) = "TxId:${32600000000 + i}*S*Your payment of ${1000 + i} RWF to HILLVIEW MARKET 012345 was completed at " +
             "${at(i).toString().take(16).replace('T', ' ')}:00. Balance: 50000 RWF. Fee: 0 RWF.*EN#"
+
+        /** In words that the app doesn't know, and with no number. */
+        fun reworded(i: Int) = "You sent RWF ${1000 + i} to Silas S. Charge RWF 100. New balance RWF 4,865."
+
+        const val ADVERT = "Y'ello! Get 2GB for 1,000 RWF. Dial *345# now *EN#"
 
         /** With a number as a payment has it, in words that the app doesn't know. */
         fun strange(i: Int) = "TxId:${32600000000 + i} Wishyuye 2000 RWF HILLVIEW MARKET 012345. Asigaye: 4865 RWF."

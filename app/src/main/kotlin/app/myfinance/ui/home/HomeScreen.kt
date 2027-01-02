@@ -418,8 +418,12 @@ private fun LazyListScope.notices(state: HomeUiState, momoAlertsOff: Boolean, ac
     if (state.reviewCount > 0) {
         box("review") {
             NoticeCard(
-                title = "${state.reviewCount} alert${if (state.reviewCount == 1) "" else "s"} to look at",
-                text = "These came from MoMo, MoKash or I&M in a layout the app doesn't know yet.",
+                title = "${state.reviewCount} alert${if (state.reviewCount == 1) "" else "s"} the app can't read",
+                text = if (state.reviewCount == 1) {
+                    "It tells of money in words the app doesn't know yet. No figure has it in until you count it."
+                } else {
+                    "They tell of money in words the app doesn't know yet. No figure has them in until you count them."
+                },
                 action = "Review",
                 onAction = actions.onOpenReview,
                 icon = AppIcons.Envelope,

@@ -171,9 +171,11 @@ data class AppSettings(
 
         /**
          * Goes up when a version reads SMS that earlier ones left out, so that the whole inbox is read once more. 1: MoKash's
-         * (v0.5.4). 2: MoMo's that a first reading didn't get to because the app was closed meanwhile (v0.17.2).
+         * (v0.5.4). 2: MoMo's that a first reading didn't get to because the app was closed meanwhile (v0.17.2). 3: those
+         * that tell of money in words the app doesn't know, which it took for adverts (v0.19.0). A parser that keeps more
+         * says from which reading on, in its `since`.
          */
-        const val SMS_READING = 2
+        const val SMS_READING = 3
     }
 }
 
@@ -217,6 +219,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val KEPT_FOR_REVIEW = stringSetPreferencesKey("kept_for_review")
         val BUDGET_ALERTS = booleanPreferencesKey("budget_alerts")
         val BUDGET_ALERTS_SENT = stringSetPreferencesKey("budget_alerts_sent")
+        val REVIEW_READ_BY = intPreferencesKey("review_read_by")
         val BILL_REMINDERS = booleanPreferencesKey("bill_reminders")
         val MONTH_REVIEW = booleanPreferencesKey("month_review")
         val ASK_WHAT_FOR = booleanPreferencesKey("ask_what_for")
@@ -491,6 +494,11 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     private fun String.isRecent(today: LocalDate) = substringBefore('|').toLong() > today.toEpochDay() - REVIEW_DAYS
 
     /** You asked for the whole SMS inbox to be read, whether it was before or not. */
+    /** The version of the app that last tried to read what was kept for review; null before the first did. */
+    suspend fun reviewReadBy(): Int? = store.data.first()[Keys.REVIEW_READ_BY]
+
+    suspend fun recordReviewRead(version: Int) = edit { it[Keys.REVIEW_READ_BY] = version }
+
     suspend fun recordSmsUnread() = edit {
         it.remove(Keys.SMS_READING)
         it.remove(Keys.SMS_REACHED)
@@ -499,6 +507,12 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     /** The SMS inbox was read for everyone this version reads, to the end. */
     suspend fun recordSmsRead() = edit {
         it[Keys.SMS_READING] = AppSettings.SMS_READING
+    /** The whole SMS inbox has to be read once more, though earlier readings went through it. */
+    suspend fun recordSmsToReadAgain() = edit {
+        it[Keys.SMS_READING]?.let { done -> it[Keys.SMS_READING] = done.coerceAtMost(AppSettings.SMS_READING - 1) }
+        it.remove(Keys.SMS_REACHED)
+    }
+
         it.remove(Keys.SMS_REACHED)
     }
 

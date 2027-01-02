@@ -88,6 +88,12 @@ data class TransactionEntity(
 /** A P2P order the app read from Binance: the one thing it reads there that has no [TransactionEntity.template]. */
 val TransactionEntity.isP2pOrder: Boolean get() = source == SourceChannel.API && template == null
 
+/** What the key of a message begins with that you counted yourself, because the app couldn't read it. Its fingerprint follows. */
+const val HAND_KEY = "hand:"
+
+/** You read the message yourself and said how much moved. The app may learn to read it later, and then takes over. */
+val TransactionEntity.countedByHand: Boolean get() = dedupKey.startsWith(HAND_KEY)
+
 /** Money you must pay out of the salary (school fees, a loan): the plan sets it aside before spending. */
 @Entity(tableName = "planned_payments")
 data class PlannedPaymentEntity(

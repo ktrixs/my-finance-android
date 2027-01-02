@@ -85,7 +85,7 @@ object EarlierAlerts {
      * Leaves one of the two: [full], with what you sorted on either. Whichever you removed, the payment stays as long
      * as one of them was there. The copy keeps the reference, so that it isn't taken for an alert without details.
      */
-    private suspend fun merge(transactions: TransactionDao, copy: TransactionEntity, full: TransactionEntity): IngestOutcome {
+    suspend fun merge(transactions: TransactionDao, copy: TransactionEntity, full: TransactionEntity): IngestOutcome {
         if (copy.status != TxStatus.VOID) {
             val (first, second) = if (full.status == TxStatus.VOID) copy to full else full to copy
             transactions.update(

@@ -8,6 +8,7 @@ import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.db.AlertKeys
 import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.db.TxStatus
+import app.myfinance.data.db.countedByHand
 import app.myfinance.data.settings.Appearance
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.insights.PlannedPayments
@@ -91,6 +92,8 @@ class BackupRepository @Inject constructor(
         settings.restoreFrom(data.settings)
         return result
     }
+        // What you counted yourself there may be read here already, from the message itself: reading that again puts the two together.
+        if (data.transactions.any { it.countedByHand }) settings.recordSmsToReadAgain()
 
     /** Writes every transaction, from every account, to [uri] as a spreadsheet. Returns how many. */
     suspend fun exportCsv(uri: Uri): Int {
@@ -253,3 +256,5 @@ class BackupRepository @Inject constructor(
         }
     }
 }
+            // You counted some of them on this phone, or on the other.
+            db.reviewItems().deleteCounted()

@@ -229,7 +229,7 @@ fun SettingsContent(
                 if (facts.toReview > 0) {
                     LinkRow(
                         "Alerts to review",
-                        if (facts.toReview == 1) "1 in a layout the app doesn't know yet" else "${facts.toReview} in a layout the app doesn't know yet",
+                        "${facts.toReview} in words the app doesn't know yet, so in no figure",
                         AppIcons.Note,
                         actions.onOpenReview,
                     )
