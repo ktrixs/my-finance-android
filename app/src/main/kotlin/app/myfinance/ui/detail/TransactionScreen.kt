@@ -45,6 +45,7 @@ import app.myfinance.data.LedgerRepository
 import app.myfinance.data.LedgerRow
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletEntity
+import app.myfinance.data.db.countedByHand
 import app.myfinance.data.db.isP2pOrder
 import app.myfinance.insights.BinanceBook
 import app.myfinance.insights.Categories
@@ -572,7 +573,7 @@ private fun Details(detail: TransactionDetail, today: LocalDate) {
         add(Detail("Matching reference", tx.linkedExternalId?.takeIf { it != tx.externalId }))
         tx.valueDate?.let { add(Detail("Value date", runCatching { Format.date(LocalDate.parse(it)) }.getOrDefault(it))) }
         if (detail.token == null) add(Detail("Token", tx.token))
-        add(Detail("Read from", TxText.source(tx.source, detail.wallet?.type)))
+        add(Detail("Read from", TxText.source(tx.source, detail.wallet?.type) + if (tx.countedByHand) ", counted by you" else ""))
     }.filter { !it.value.isNullOrBlank() }
     SelectionContainer(Modifier.arrives().padding(top = 14.dp)) {
         Column {

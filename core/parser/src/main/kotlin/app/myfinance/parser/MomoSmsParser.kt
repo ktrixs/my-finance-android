@@ -8,8 +8,8 @@ import java.math.BigDecimal
  * or from the SMS app's notification.
  *
  * Only successful transactions are parsed. Failed, pending and OTP messages are
- * ignored explicitly; anything else that mentions RWF but fits no template is
- * returned as [ParseResult.Unrecognized] so new formats can be reviewed.
+ * ignored explicitly; anything else that tells of money that moved but fits no
+ * template is returned as [ParseResult.Unrecognized], so that it can be looked at.
  */
 class MomoSmsParser : MessageParser {
 
@@ -43,10 +43,11 @@ class MomoSmsParser : MessageParser {
         overdraftUsed(body, context)?.let { return ParseResult.Parsed(it) }
         overdraftRepaid(body, context)?.let { return ParseResult.Parsed(it) }
 
-        return if (LOOKS_LIKE_TRANSACTION.containsMatchIn(body)) {
-            ParseResult.Unrecognized(Wallet.MOMO, body.take(80))
-        } else {
-            ParseResult.Ignored(IgnoreReason.PROMO_OR_INFO)
+        return when {
+            LOOKS_LIKE_TRANSACTION.containsMatchIn(body) -> ParseResult.Unrecognized(Wallet.MOMO, body.take(80))
+            !NOTICE.containsMatchIn(body) && RoughReading.tellsOfMoney(body) ->
+                ParseResult.Unrecognized(Wallet.MOMO, body.take(80), since = ParseResult.IN_OTHER_WORDS)
+            else -> ParseResult.Ignored(IgnoreReason.PROMO_OR_INFO)
         }
     }
 
@@ -372,11 +373,14 @@ class MomoSmsParser : MessageParser {
 
         val MOMO_MARKER = Regex("""^\*\d+\*[A-Z]\*|\*EN#|MobileMoney|TxId:|FT Id""", OPT)
 
-        val FAILED = Regex("""\b(failed|unsuccessful|declined|reversed|insufficient)\b""", OPT)
+        val FAILED = Regex("""\b(failed|unsuccessful|declined|insufficient)\b""", OPT)
         val PENDING = Regex("""\b(pending|awaiting|approve the transaction)\b""", OPT)
         val OTP = Regex("""\b(OTP|one[- ]time (pass)?code|verification code|PIN reset)\b""", OPT)
         val LOOKS_LIKE_TRANSACTION =
             Regex("""(\d[\d,]*\s*RWF.*\b(to|from|at)\b)|\b(TxId|FT Id|TransactionId)\b""", OPT)
+
+        /** "Limit for your overdraft ... from MoMoAdvance has been UPDATED to 25000 RWF on 2026-10-02 09:00:00": nothing moved. */
+        val NOTICE = Regex("""\b(limit for your|has been updated to|successfully activated)\b""", OPT)
 
         val MERCHANT = Regex(
             """TxId:\s*(\d+)\s*\*S\*\s*Your payment of ($AMOUNT)\s*RWF to (.+?) was completed at $DATETIME\s*\.?""" +

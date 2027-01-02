@@ -10,6 +10,7 @@ import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.db.DatabaseFile
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.di.ApplicationScope
+import app.myfinance.ingest.MessageIngestor
 import app.myfinance.ingest.imap.GmailWatch
 import app.myfinance.ingest.imap.SyncScheduler
 import app.myfinance.lock.AppLock
@@ -43,6 +44,8 @@ class MyFinanceApp : Application(), Configuration.Provider {
     @Inject lateinit var gmail: Lazy<GmailWatch>
 
     @Inject lateinit var sms: Lazy<SmsFeature>
+
+    @Inject lateinit var ingestor: Lazy<MessageIngestor>
 
     @Inject lateinit var reminders: Lazy<Reminders>
 
@@ -98,6 +101,7 @@ class MyFinanceApp : Application(), Configuration.Provider {
                 if (!settings.get().current().onboarded) return@collectLatest
                 sms.get().readLatest()
                 sms.get().catchUp()
+                ingestor.get().readKeptAgain()
             }
         }
         scope.launch {

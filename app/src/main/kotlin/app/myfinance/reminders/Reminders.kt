@@ -23,6 +23,7 @@ import app.myfinance.R
 import app.myfinance.data.AnalyticsRepository
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.insights.RecurringDetector
+import app.myfinance.ui.home.HomeNow
 import app.myfinance.widget.WidgetUpdater
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -37,8 +38,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * The morning reminders: bills due tomorrow, and on the 1st the month in review. Runs once a day around
- * [SEND_AT]; each reminder is sent at most once. Also refreshes the home screen widget, so "a day" stays right.
+ * The morning reminders: bills due tomorrow, payments to make that are still unpaid, and on the 1st the month in review. Runs
+ * once a day around [SEND_AT]; each reminder is sent at most once. Also refreshes the home screen widget, so "a day" stays right.
  */
 @Singleton
 class Reminders @Inject constructor(
@@ -46,6 +47,7 @@ class Reminders @Inject constructor(
     private val analytics: AnalyticsRepository,
     private val settings: SettingsRepository,
     private val widgets: WidgetUpdater,
+    private val home: HomeNow,
 ) {
     /** Keeps the daily run scheduled; calling it again changes nothing. */
     fun schedule(now: ZonedDateTime = ZonedDateTime.now()) {
@@ -60,14 +62,16 @@ class Reminders @Inject constructor(
     suspend fun run(today: LocalDate = LocalDate.now()) {
         val current = settings.current()
         if (current.billReminders || current.monthReview) {
-            val all = analytics.snapshot().inRwf
+            val ledger = analytics.snapshot()
+            val all = ledger.inRwf
+            val sent = settings.remindersSent()
             val notes = listOfNotNull(
                 ReminderText.billsDue(RecurringDetector.detect(all, today, "RWF"), today).takeIf { current.billReminders },
+                if (current.billReminders) ReminderText.unpaid(home.read(today, ledger).unpaid, sent) else null,
                 ReminderText.monthReview(all, today).takeIf { current.monthReview },
             )
-            val sent = settings.remindersSent()
             for (note in notes) {
-                if (note.key !in sent && notify(note)) settings.markReminderSent(note.key, today)
+                if (note.key !in sent && notify(note)) note.tells.forEach { settings.markReminderSent(it, today) }
             }
         }
         widgets.update()
@@ -120,10 +124,10 @@ class Reminders @Inject constructor(
 
         fun ensureChannel(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
-            if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+            // One that is there already takes the new words and keeps what you set for it.
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "Reminders", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "Bills due tomorrow, and your month in review on the 1st"
+                    description = "Bills due tomorrow, payments still to make, and your month in review on the 1st"
                 },
             )
         }

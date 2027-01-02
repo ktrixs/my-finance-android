@@ -191,6 +191,10 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE dedup_key = :dedupKey LIMIT 1")
     suspend fun findByDedupKey(dedupKey: String): TransactionEntity?
 
+    /** The keys of all messages you counted yourself, removed ones too. The index on the keys finds them without reading a row. */
+    @Query("SELECT dedup_key FROM transactions WHERE dedup_key >= 'hand:' AND dedup_key < 'hand;'")
+    suspend fun countedByHand(): List<String>
+
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun byId(id: Long): TransactionEntity?
 
@@ -220,6 +224,13 @@ interface ReviewItemDao {
 
     @Query("DELETE FROM review_items WHERE id = :id")
     suspend fun delete(id: Long)
+
+    @Query("DELETE FROM review_items WHERE fingerprint = :fingerprint")
+    suspend fun deleteByFingerprint(fingerprint: String)
+
+    /** Takes out the ones you counted yourself. */
+    @Query("DELETE FROM review_items WHERE 'hand:' || fingerprint IN (SELECT dedup_key FROM transactions)")
+    suspend fun deleteCounted()
 }
 
 @Dao

@@ -67,8 +67,10 @@ data class AppSettings(
     val smsReachedMs: Long? = null,
     /** Notify when a budget reaches 80% and 100%. */
     val budgetAlerts: Boolean = true,
-    /** A morning reminder the day before a regular payment is due. */
+    /** A morning reminder the day before a regular payment is due, and when a payment to make is still unpaid close to payday. */
     val billReminders: Boolean = true,
+    /** The unpaid payments to make you don't want to hear of until payday, as StillUnpaid calls them. */
+    val unpaidQuiet: Set<String> = emptySet(),
     /** On the 1st, a notification with what last month's money did. */
     val monthReview: Boolean = true,
     /** Ask in a notification what a payment was for, when the app can't tell. */
@@ -171,9 +173,11 @@ data class AppSettings(
 
         /**
          * Goes up when a version reads SMS that earlier ones left out, so that the whole inbox is read once more. 1: MoKash's
-         * (v0.5.4). 2: MoMo's that a first reading didn't get to because the app was closed meanwhile (v0.17.2).
+         * (v0.5.4). 2: MoMo's that a first reading didn't get to because the app was closed meanwhile (v0.17.2). 3: those
+         * that tell of money in words the app doesn't know, which it took for adverts (v0.19.0). A parser that keeps more
+         * says from which reading on, in its `since`.
          */
-        const val SMS_READING = 2
+        const val SMS_READING = 3
     }
 }
 
@@ -215,12 +219,14 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
             IMAP_READ, ALERT_READING, CARD_EMAILS, CARD_EMAILS_LAST, CARD_EMAILS_REACHED, CARD_EMAILS_READ, CARD_EMAILS_ERROR,
         )
         val KEPT_FOR_REVIEW = stringSetPreferencesKey("kept_for_review")
+        val REVIEW_READ_BY = intPreferencesKey("review_read_by")
         val BUDGET_ALERTS = booleanPreferencesKey("budget_alerts")
         val BUDGET_ALERTS_SENT = stringSetPreferencesKey("budget_alerts_sent")
         val BILL_REMINDERS = booleanPreferencesKey("bill_reminders")
         val MONTH_REVIEW = booleanPreferencesKey("month_review")
         val ASK_WHAT_FOR = booleanPreferencesKey("ask_what_for")
         val REMINDERS_SENT = stringSetPreferencesKey("reminders_sent")
+        val UNPAID_QUIET = stringSetPreferencesKey("unpaid_quiet")
         val HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts")
         val APPEARANCE = stringPreferencesKey("appearance")
         val OPENING_SCENE = booleanPreferencesKey("opening_scene")
@@ -488,11 +494,22 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         prefs[Keys.KEPT_FOR_REVIEW] = (kept + (fingerprints - known.toSet()).map { "${today.toEpochDay()}|$it" }).toSet()
     }
 
+    /** The version of the app that last tried to read what was kept for review; null before the first did. */
+    suspend fun reviewReadBy(): Int? = store.data.first()[Keys.REVIEW_READ_BY]
+
+    suspend fun recordReviewRead(version: Int) = edit { it[Keys.REVIEW_READ_BY] = version }
+
     private fun String.isRecent(today: LocalDate) = substringBefore('|').toLong() > today.toEpochDay() - REVIEW_DAYS
 
     /** You asked for the whole SMS inbox to be read, whether it was before or not. */
     suspend fun recordSmsUnread() = edit {
         it.remove(Keys.SMS_READING)
+        it.remove(Keys.SMS_REACHED)
+    }
+
+    /** The whole SMS inbox has to be read once more, though earlier readings went through it. */
+    suspend fun recordSmsToReadAgain() = edit {
+        it[Keys.SMS_READING]?.let { done -> it[Keys.SMS_READING] = done.coerceAtMost(AppSettings.SMS_READING - 1) }
         it.remove(Keys.SMS_REACHED)
     }
 
@@ -524,6 +541,12 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         val from = YearMonth.from(today).minusMonths(2).toString()
         val kept = prefs[Keys.REMINDERS_SENT].orEmpty().filter { it.substringAfter('|') >= from }
         prefs[Keys.REMINDERS_SENT] = (kept + key).toSet()
+    }
+
+    /** You don't want to hear of these unpaid payments until payday; see StillUnpaid. Those of paydays long gone are forgotten. */
+    suspend fun setUnpaidQuiet(keys: List<String>, today: LocalDate) = edit { prefs ->
+        val from = today.minusMonths(1).toString()
+        prefs[Keys.UNPAID_QUIET] = prefs[Keys.UNPAID_QUIET].orEmpty().filter { it.substringAfter('|') >= from }.toSet() + keys
     }
 
     suspend fun setHideAmounts(hidden: Boolean) = edit { it[Keys.HIDE_AMOUNTS] = hidden }
@@ -590,6 +613,7 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
         smsReachedMs = this[Keys.SMS_REACHED],
         budgetAlerts = this[Keys.BUDGET_ALERTS] ?: true,
         billReminders = this[Keys.BILL_REMINDERS] ?: true,
+        unpaidQuiet = this[Keys.UNPAID_QUIET].orEmpty(),
         monthReview = this[Keys.MONTH_REVIEW] ?: true,
         askWhatFor = this[Keys.ASK_WHAT_FOR] ?: true,
         hideAmounts = this[Keys.HIDE_AMOUNTS] ?: false,

@@ -229,7 +229,7 @@ fun SettingsContent(
                 if (facts.toReview > 0) {
                     LinkRow(
                         "Alerts to review",
-                        if (facts.toReview == 1) "1 in a layout the app doesn't know yet" else "${facts.toReview} in a layout the app doesn't know yet",
+                        "${facts.toReview} in words the app doesn't know yet, so in no figure",
                         AppIcons.Note,
                         actions.onOpenReview,
                     )
@@ -262,8 +262,8 @@ fun SettingsContent(
                     icon = AppIcons.ChartPie,
                 )
                 SwitchRow(
-                    "Bills due tomorrow",
-                    "At 8 in the morning, the day before a regular payment is due",
+                    "Bills and payments to make",
+                    "At 8 in the morning: the day before a regular payment is due, and when a monthly payment to make is still unpaid close to payday",
                     settings.billReminders,
                     { changes.onNotify(Notify.BILLS, it) },
                     icon = AppIcons.CalendarCheck,

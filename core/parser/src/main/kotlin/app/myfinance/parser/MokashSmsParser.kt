@@ -26,10 +26,11 @@ class MokashSmsParser : MessageParser {
         takenOut(body, receivedAt, context)?.let { return ParseResult.Parsed(it) }
         interest(body, receivedAt)?.let { return ParseResult.Parsed(it) }
 
-        return if (LOOKS_LIKE_TRANSACTION.containsMatchIn(body) && !LOAN.containsMatchIn(body)) {
-            ParseResult.Unrecognized(Wallet.MOKASH, body.take(80))
-        } else {
-            ParseResult.Ignored(IgnoreReason.PROMO_OR_INFO)
+        return when {
+            LOAN.containsMatchIn(body) -> ParseResult.Ignored(IgnoreReason.PROMO_OR_INFO)
+            LOOKS_LIKE_TRANSACTION.containsMatchIn(body) -> ParseResult.Unrecognized(Wallet.MOKASH, body.take(80))
+            RoughReading.tellsOfMoney(body) -> ParseResult.Unrecognized(Wallet.MOKASH, body.take(80), since = ParseResult.IN_OTHER_WORDS)
+            else -> ParseResult.Ignored(IgnoreReason.PROMO_OR_INFO)
         }
     }
 
@@ -121,6 +122,6 @@ class MokashSmsParser : MessageParser {
         val LOOKS_LIKE_TRANSACTION = Regex("""$MONEY.*?$REF""", OPT)
 
         /** "Inguzanyo", a loan. */
-        val LOAN = Regex("""inguzanyo""", OPT)
+        val LOAN = Regex("""inguzanyo|\bloan\b""", OPT)
     }
 }

@@ -42,12 +42,12 @@ import app.myfinance.ui.components.PageWords
 import app.myfinance.ui.components.SmallButton
 import app.myfinance.ui.components.StatusLine
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Locale
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -55,17 +55,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-
-/** What a backup, restore or export is doing, for the Your data card. */
-sealed interface DataStatus {
-    data object Idle : DataStatus
-
-    data class Working(val text: String) : DataStatus
-
-    data class Done(val text: String) : DataStatus
-
-    data class Failed(val text: String) : DataStatus
-}
 
 /** A backup that opened with its password, shown before anything on the phone changes. */
 data class BackupPreview(
@@ -89,13 +78,14 @@ sealed interface RestoreStep {
 @HiltViewModel
 class DataViewModel @Inject constructor(
     private val backups: BackupRepository,
+    private val jobs: DataJobs,
     settings: SettingsRepository,
 ) : ViewModel() {
     val lastBackupMs: StateFlow<Long?> =
         settings.settings.map { it.lastBackupMs }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private val _status = MutableStateFlow<DataStatus>(DataStatus.Idle)
-    val status: StateFlow<DataStatus> = _status.asStateFlow()
+    /** How the work goes, or how it went while this page was closed. */
+    val status: StateFlow<DataStatus> = jobs.status
 
     private val _restore = MutableStateFlow<RestoreStep>(RestoreStep.None)
     val restore: StateFlow<RestoreStep> = _restore.asStateFlow()
@@ -103,6 +93,7 @@ class DataViewModel @Inject constructor(
     /** The password for the backup being saved, kept only until the file is written. */
     private var backupPassword: CharArray? = null
     private var restoreUri: Uri? = null
+    private var opening: Job? = null
     private var opened: BackupData? = null
 
     fun setBackupPassword(password: CharArray) {
@@ -114,36 +105,26 @@ class DataViewModel @Inject constructor(
     fun backUpTo(uri: Uri?) {
         val password = backupPassword
         if (uri == null || password == null) {
-            if (uri != null) _status.value = DataStatus.Failed("Something interrupted the backup. Try again.")
+            if (uri != null) jobs.fail("Something interrupted the backup. Try again.")
             forgetPassword()
             return
         }
-        _status.value = DataStatus.Working("Locking and saving your backup…")
-        viewModelScope.launch {
-            _status.value = runCatching { backups.writeBackup(uri, password) }.fold(
-                onSuccess = {
-                    DataStatus.Done(
-                        "Backup saved, with ${count(it.activeTransactions, "transaction")}, ${count(it.rules.size, "rule")} " +
-                            "and ${count(it.budgets.size, "budget")}. Keep the file and its password somewhere safe.",
-                    )
-                },
-                onFailure = { DataStatus.Failed(it.message ?: "Couldn't save the backup.") },
-            )
-            forgetPassword()
-        }
+        // Theirs to wipe now: they go on when this page is left.
+        backupPassword = null
+        jobs.backUp(uri, password)
     }
 
     fun pickedBackup(uri: Uri?) {
         uri ?: return
         restoreUri = uri
-        _status.value = DataStatus.Idle
+        jobs.seen()
         _restore.value = RestoreStep.Password()
     }
 
     fun openBackup(password: CharArray) {
         val uri = restoreUri ?: return
         _restore.value = RestoreStep.Password(checking = true)
-        viewModelScope.launch {
+        opening = viewModelScope.launch {
             try {
                 val data = backups.readBackup(uri, password)
                 opened = data
@@ -157,61 +138,52 @@ class DataViewModel @Inject constructor(
                         settlements = data.settlements.size,
                     ),
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: WrongPasswordException) {
                 _restore.value = RestoreStep.Password(error = e.message)
+            } catch (_: OutOfMemoryError) {
+                couldNotOpen("This phone ran out of memory while opening the backup. Nothing was changed. Open the app afresh, then try again.")
             } catch (e: Exception) {
                 val known = e is NotABackupException || e is NewerBackupException
-                _status.value = DataStatus.Failed(if (known) e.message.orEmpty() else "Couldn't read that file.")
-                cancelRestore()
+                couldNotOpen(if (known) e.message.orEmpty() else "Couldn't read that file.")
             } finally {
                 password.fill(' ')
             }
         }
     }
 
-    fun confirmRestore() {
-        val data = opened ?: return
-        _restore.value = RestoreStep.None
-        _status.value = DataStatus.Working("Restoring your backup…")
-        viewModelScope.launch {
-            _status.value = runCatching { backups.restore(data) }.fold(
-                onSuccess = {
-                    DataStatus.Done(
-                        when {
-                            it.added == 0 && it.updated == 0 -> "Backup restored. This phone already had everything in it."
-                            it.updated == 0 -> "Backup restored: ${count(it.added, "transaction")} added."
-                            else -> "Backup restored: ${count(it.added, "transaction")} added and ${it.updated} brought up to date."
-                        },
-                    )
-                },
-                onFailure = { DataStatus.Failed("Couldn't restore the backup. Nothing was changed.") },
-            )
-            opened = null
-            restoreUri = null
-        }
+    private fun couldNotOpen(why: String) {
+        jobs.fail(why)
+        forgetBackup()
     }
 
+    fun confirmRestore() {
+        val data = opened ?: return
+        forgetBackup()
+        jobs.restore(data)
+    }
+
+    /** You closed what asked for the password, or for your yes. */
     fun cancelRestore() {
+        opening?.cancel()
+        forgetBackup()
+    }
+
+    private fun forgetBackup() {
         opened = null
         restoreUri = null
         _restore.value = RestoreStep.None
     }
 
     fun exportTo(uri: Uri?) {
-        uri ?: return
-        _status.value = DataStatus.Working("Writing the spreadsheet…")
-        viewModelScope.launch {
-            _status.value = runCatching { backups.exportCsv(uri) }.fold(
-                onSuccess = { DataStatus.Done("Spreadsheet saved, with ${count(it, "transaction")}.") },
-                onFailure = { DataStatus.Failed(it.message ?: "Couldn't save the spreadsheet.") },
-            )
-        }
+        jobs.export(uri ?: return)
     }
 
     /** The phone's own app for choosing files is turned off or missing. */
     fun noFileApp() {
         forgetPassword()
-        _status.value = DataStatus.Failed("This phone has no app to choose files with. Turn its Files app on in the phone's settings, then try again.")
+        jobs.fail("This phone has no app to choose files with. Turn its Files app on in the phone's settings, then try again.")
     }
 
     private fun forgetPassword() {
@@ -222,11 +194,9 @@ class DataViewModel @Inject constructor(
     override fun onCleared() {
         forgetPassword()
         opened = null
+        jobs.seen()
     }
 }
-
-/** "1 rule", "2,712 transactions". */
-private fun count(n: Int, noun: String) = NumberFormat.getIntegerInstance(Locale.US).format(n) + " " + if (n == 1) noun else noun + "s"
 
 /** Backups, restoring one, and the spreadsheet export, on the Settings screen. */
 @Composable

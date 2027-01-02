@@ -187,6 +187,10 @@ fun MainNavigation(
             activity.showToSort()
             chosen = Tab.ACTIVITY
         }
+        if (asked == Opens.PLAN) {
+            screens.closeAll()
+            screens.open(Routes.PLAN)
+        }
         asked.pays?.let { route ->
             screens.closeAll()
             screens.open(Routes.pay(route))
@@ -465,7 +469,7 @@ private fun OverTabs.mainScreens(screens: Screens, home: HomeViewModel, onOpenAc
     screen(Routes.ACCOUNT_SETTINGS, listOf(WALLET)) { onBack ->
         AccountSettingsScreen(wallet(), onBack, onConnectBinance = { screens.open(Routes.BINANCE_CONNECT) })
     }
-    screen(Routes.REVIEW) { onBack -> ReviewScreen(onBack = onBack) }
+    screen(Routes.REVIEW) { onBack -> ReviewScreen(onBack, onOpenTransaction = screens::openPayment) }
     screen(Routes.SORT) { onBack -> SortScreen(onBack, onOpenTransaction = screens::openPayment) }
     screen(Routes.RULES) { onBack -> RulesScreen(onBack = onBack) }
     screen(Routes.PLAN) { onBack ->

@@ -46,7 +46,7 @@ class SmsInbox @Inject constructor(
 
     override suspend fun importInbox(): IngestSummary = inBackground {
         settings.recordSmsUnread()
-        readFrom(0, seen = false)
+        readFrom(0, lastReading = 0)
     }
 
     override suspend fun readLatest(): Boolean {
@@ -69,7 +69,7 @@ class SmsInbox @Inject constructor(
             inBackground {
                 val current = settings.current()
                 // Others may have come in the same moment as the last one it got to.
-                if (!current.smsUpToDate) readFrom(current.smsReachedMs?.let { it - 1 } ?: 0, seen = current.smsReading > 0)
+                if (!current.smsUpToDate) readFrom(current.smsReachedMs?.let { it - 1 } ?: 0, lastReading = current.smsReading)
             }
         } catch (e: CancellationException) {
             throw e
@@ -82,12 +82,12 @@ class SmsInbox @Inject constructor(
     /** Does [work] to the end, one after the other, also when whoever waits for it goes away. */
     private suspend fun <T> inBackground(work: suspend () -> T): T = scope.async { readingAll.withLock { work() } }.await()
 
-    /** Reads all that came after [sinceMs], and remembers how far it got. [seen] as for [MessageIngestor.ingestSome]. */
-    private suspend fun readFrom(sinceMs: Long, seen: Boolean): IngestSummary {
+    /** Reads all that came after [sinceMs], and remembers how far it got. [lastReading] as for [MessageIngestor.ingestSome]. */
+    private suspend fun readFrom(sinceMs: Long, lastReading: Int): IngestSummary {
         var summary = IngestSummary()
         try {
             for (batch in withContext(Dispatchers.IO) { readMessages(sinceMs) }.chunked(MessageIngestor.BATCH)) {
-                val part = ingestor.ingestSome(batch, again = true, seen)
+                val part = ingestor.ingestSome(batch, again = true, lastReading)
                 summary += part
                 batch.last().receivedAt?.let { settings.recordSmsReached(it.toInstant().toEpochMilli(), saved = part.saved > 0) }
             }

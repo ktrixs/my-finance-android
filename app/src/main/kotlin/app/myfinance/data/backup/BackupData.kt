@@ -1,5 +1,7 @@
 package app.myfinance.data.backup
 
+import android.util.JsonReader
+import android.util.JsonToken
 import app.myfinance.data.db.BalanceCheckEntity
 import app.myfinance.data.db.BudgetEntity
 import app.myfinance.data.db.CategoryRuleEntity
@@ -19,6 +21,9 @@ import app.myfinance.pay.Network
 import app.myfinance.pay.PayeeKind
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import org.json.JSONArray
@@ -79,81 +84,133 @@ object BackupJson {
     /** Bigger than any real backup once unzipped; a file claiming more is not one of ours. */
     private const val MAX_JSON_BYTES = 256L * 1024 * 1024
 
+    /** Written row by row: ten years of payments as one text, beside themselves, would fill the memory of a small phone. */
     fun encode(data: BackupData): ByteArray {
-        val root = JSONObject()
-            .put("format", FORMAT_NAME)
-            .put("version", VERSION)
-            .put("created_at", data.createdAt)
-            .put("app_version", data.appVersion)
-            .put("wallets", JSONArray(data.wallets.map(::wallet)))
-            .put("transactions", JSONArray(data.transactions.map(::transaction)))
-            .put("category_rules", JSONArray(data.rules.map(::rule)))
-            .put("budgets", JSONArray(data.budgets.map(::budget)))
-            .put("loan_settlements", JSONArray(data.settlements.map(::settlement)))
-            .put("review_items", JSONArray(data.reviewItems.map(::reviewItem)))
-            .put("planned_payments", JSONArray(data.plannedPayments.map(::planned)))
-            .put("balance_checks", JSONArray(data.balanceChecks.map(::balanceCheck)))
-            .put("payees", JSONArray(data.payees.map(::payee)))
-            .put("settings", settings(data.settings))
         val out = ByteArrayOutputStream()
-        GZIPOutputStream(out).use { it.write(root.toString().toByteArray(Charsets.UTF_8)) }
-        return out.toByteArray()
-    }
-
-    fun decode(gzipped: ByteArray): BackupData {
-        val text = try {
-            GZIPInputStream(ByteArrayInputStream(gzipped)).use { input -> readLimited(input) }.toString(Charsets.UTF_8)
-        } catch (e: java.io.IOException) {
-            throw NotABackupException()
-        }
-        try {
-            val root = JSONObject(text)
-            if (root.optString("format") != FORMAT_NAME) throw NotABackupException()
-            if (root.getInt("version") > VERSION) throw NewerBackupException()
-            return BackupData(
-                createdAt = root.getLong("created_at"),
-                appVersion = root.optString("app_version"),
-                wallets = root.rows("wallets", ::wallet),
-                transactions = root.rows("transactions", ::transaction),
-                rules = root.rows("category_rules", ::rule),
-                budgets = root.rows("budgets", ::budget),
-                settlements = root.rows("loan_settlements", ::settlement),
-                reviewItems = root.rows("review_items", ::reviewItem),
-                settings = root.optJSONObject("settings")?.let(::settings) ?: BackupSettings(),
-                plannedPayments = root.rows("planned_payments", ::planned),
-                balanceChecks = root.rows("balance_checks", ::balanceCheck),
-                payees = root.rows("payees", ::payee),
-            )
-        } catch (e: JSONException) {
-            throw NotABackupException()
-        }
-    }
-
-    private fun readLimited(input: java.io.InputStream): ByteArray {
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(64 * 1024)
-        var total = 0L
-        while (true) {
-            val n = input.read(buffer)
-            if (n < 0) break
-            total += n
-            if (total > MAX_JSON_BYTES) throw NotABackupException()
-            out.write(buffer, 0, n)
+        GZIPOutputStream(out).bufferedWriter(Charsets.UTF_8).use { json ->
+            val head = JSONObject()
+                .put("format", FORMAT_NAME)
+                .put("version", VERSION)
+                .put("created_at", data.createdAt)
+                .put("app_version", data.appVersion)
+            json.append(head.toString().removeSuffix("}"))
+            json.rows("wallets", data.wallets, ::wallet)
+            json.rows("transactions", data.transactions, ::transaction)
+            json.rows("category_rules", data.rules, ::rule)
+            json.rows("budgets", data.budgets, ::budget)
+            json.rows("loan_settlements", data.settlements, ::settlement)
+            json.rows("review_items", data.reviewItems, ::reviewItem)
+            json.rows("planned_payments", data.plannedPayments, ::planned)
+            json.rows("balance_checks", data.balanceChecks, ::balanceCheck)
+            json.rows("payees", data.payees, ::payee)
+            json.append(",\"settings\":").append(settings(data.settings).toString()).append('}')
         }
         return out.toByteArray()
     }
 
-    /** Reads each row of [name]; a row this version can't read is left out. */
-    private fun <T> JSONObject.rows(name: String, read: (JSONObject) -> T): List<T> {
-        val array = optJSONArray(name) ?: return emptyList()
-        return (0 until array.length()).mapNotNull { i ->
-            try {
-                read(array.getJSONObject(i))
-            } catch (_: IllegalArgumentException) {
-                null
-            } catch (_: JSONException) {
-                null
+    private fun <T> Appendable.rows(name: String, rows: List<T>, write: (T) -> JSONObject) {
+        append(",\"").append(name).append("\":[")
+        rows.forEachIndexed { i, row ->
+            if (i > 0) append(',')
+            append(write(row).toString())
+        }
+        append(']')
+    }
+
+    /** Read row by row too, for the same reason. */
+    fun decode(gzipped: ByteArray): BackupData = try {
+        GZIPInputStream(ByteArrayInputStream(gzipped)).use { decode(JsonReader(Limited(it).bufferedReader(Charsets.UTF_8))) }
+    } catch (_: IOException) {
+        throw NotABackupException()
+    } catch (_: JSONException) {
+        throw NotABackupException()
+    } catch (_: IllegalStateException) {
+        // Something else stands where a name or a number should.
+        throw NotABackupException()
+    } catch (_: NumberFormatException) {
+        throw NotABackupException()
+    }
+
+    private fun decode(json: JsonReader): BackupData {
+        // All but the rows, which are long.
+        val head = JSONObject()
+        var data = BackupData(0, "", emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), BackupSettings())
+        json.beginObject()
+        while (json.hasNext()) {
+            when (val name = json.nextName()) {
+                "wallets" -> data = data.copy(wallets = json.rows(::wallet))
+                "transactions" -> data = data.copy(transactions = json.rows(::transaction))
+                "category_rules" -> data = data.copy(rules = json.rows(::rule))
+                "budgets" -> data = data.copy(budgets = json.rows(::budget))
+                "loan_settlements" -> data = data.copy(settlements = json.rows(::settlement))
+                "review_items" -> data = data.copy(reviewItems = json.rows(::reviewItem))
+                "planned_payments" -> data = data.copy(plannedPayments = json.rows(::planned))
+                "balance_checks" -> data = data.copy(balanceChecks = json.rows(::balanceCheck))
+                "payees" -> data = data.copy(payees = json.rows(::payee))
+                else -> head.put(name, json.value())
             }
+        }
+        json.endObject()
+        if (json.peek() != JsonToken.END_DOCUMENT || head.optString("format") != FORMAT_NAME) throw NotABackupException()
+        if (head.getInt("version") > VERSION) throw NewerBackupException()
+        return data.copy(
+            createdAt = head.getLong("created_at"),
+            appVersion = head.optString("app_version"),
+            settings = head.optJSONObject("settings")?.let(::settings) ?: BackupSettings(),
+        )
+    }
+
+    /** Reads each row that comes next; a row this version can't read is left out. */
+    private fun <T> JsonReader.rows(read: (JSONObject) -> T): List<T> {
+        if (peek() != JsonToken.BEGIN_ARRAY) {
+            skipValue()
+            return emptyList()
+        }
+        val rows = ArrayList<T>()
+        beginArray()
+        while (hasNext()) {
+            val row = value() as? JSONObject ?: continue
+            try {
+                rows += read(row)
+            } catch (_: IllegalArgumentException) {
+                // A kind of account or payment from a later version.
+            } catch (_: JSONException) {
+                // Something it needs is missing.
+            }
+        }
+        endArray()
+        return rows
+    }
+
+    /** What comes next, as org.json would have it. */
+    private fun JsonReader.value(): Any = when (peek()) {
+        JsonToken.BEGIN_OBJECT -> JSONObject().also {
+            beginObject()
+            while (hasNext()) it.put(nextName(), value())
+            endObject()
+        }
+        JsonToken.BEGIN_ARRAY -> JSONArray().also {
+            beginArray()
+            while (hasNext()) it.put(value())
+            endArray()
+        }
+        JsonToken.NUMBER -> nextString().let { it.toLongOrNull() ?: it.toDouble() }
+        JsonToken.BOOLEAN -> nextBoolean()
+        JsonToken.NULL -> JSONObject.NULL.also { nextNull() }
+        else -> nextString()
+    }
+
+    /** Ends the reading of a file that unzips to more than any backup. */
+    private class Limited(input: InputStream) : FilterInputStream(input) {
+        private var total = 0L
+
+        override fun read(): Int = super.read().also { if (it >= 0) took(1) }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) took(it) }
+
+        private fun took(n: Int) {
+            total += n
+            if (total > MAX_JSON_BYTES) throw IOException("longer than any backup")
         }
     }
 

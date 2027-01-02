@@ -181,8 +181,16 @@ sealed interface ParseResult {
     /**
      * Looks like a transaction from a supported provider but matches no known template.
      * The app should keep it in a review queue so new formats are noticed.
+     *
+     * [since] says which reading of the whole SMS inbox was the first to keep such a message, counted as the app counts
+     * them: the ones before it took it for an advert and said nothing.
      */
-    data class Unrecognized(val wallet: Wallet, val hint: String) : ParseResult
+    data class Unrecognized(val wallet: Wallet, val hint: String, val since: Int = 1) : ParseResult
+
+    companion object {
+        /** [Unrecognized.since] of a message that only [RoughReading] can tell from an advert (v0.19.0). */
+        const val IN_OTHER_WORDS = 3
+    }
 }
 
 enum class IgnoreReason { FAILED, PENDING, OTP, PROMO_OR_INFO, NOT_SUPPORTED_PROVIDER }

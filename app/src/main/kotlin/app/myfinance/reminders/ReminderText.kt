@@ -5,7 +5,10 @@ import app.myfinance.insights.Analytics
 import app.myfinance.insights.Categorized
 import app.myfinance.insights.Change
 import app.myfinance.insights.RecurringPayment
+import app.myfinance.insights.StillUnpaid
+import app.myfinance.insights.Unpaid
 import app.myfinance.pay.PayRoute
+import app.myfinance.ui.plan.UnpaidText
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
@@ -28,6 +31,9 @@ enum class Opens(
 
     /** Activity, with what has no category yet. */
     TO_SORT,
+
+    /** The plan, with the payments to make. */
+    PLAN,
 }
 
 /**
@@ -40,6 +46,8 @@ data class ReminderNote(
     val text: String,
     val publicTitle: String,
     val opens: Opens = Opens.HOME,
+    /** All it tells of, each of which is told once. */
+    val tells: List<String> = listOf(key),
 )
 
 /** What the morning reminders say. Amounts are in RWF. */
@@ -69,6 +77,26 @@ object ReminderText {
             title = "${due.size} bills due tomorrow: ${money(due.sumOf { it.typicalMinor })}",
             text = joinAnd(due.map { "${it.name} ${money(it.typicalMinor)}" }) + ".",
             publicTitle = "Bills are due tomorrow",
+        )
+    }
+
+    /**
+     * Payments to make every month that are still unpaid, without those already [sent]: each is told once when it is late and
+     * once when payday is close. Null when there is nothing new to tell.
+     */
+    fun unpaid(unpaid: StillUnpaid?, sent: Set<String>): ReminderNote? {
+        if (unpaid == null) return null
+        val why = if (unpaid.near) "close" else "late"
+        val key = { one: Unpaid -> "unpaid|${unpaid.payday}|$why|${one.payment.id}" }
+        val told = unpaid.copy(payments = unpaid.payments.filter { key(it) !in sent })
+        if (told.payments.isEmpty()) return null
+        return ReminderNote(
+            key = key(told.payments.first()),
+            title = UnpaidText.title(told),
+            text = UnpaidText.text(told),
+            publicTitle = if (told.payments.size == 1) "A payment isn't made yet" else "Payments aren't made yet",
+            opens = Opens.PLAN,
+            tells = told.payments.map(key),
         )
     }
 

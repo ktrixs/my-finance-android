@@ -189,6 +189,9 @@ import app.myfinance.ui.plan.PlanBasis
 import app.myfinance.ui.plan.PlanContent
 import app.myfinance.ui.plan.PlanStateBuilder
 import app.myfinance.ui.rememberScreens
+import app.myfinance.ui.review.CountDraft
+import app.myfinance.ui.review.CountFields
+import app.myfinance.ui.review.ReviewContent
 import app.myfinance.ui.rules.RulesContent
 import app.myfinance.ui.rules.RulesStateBuilder
 import app.myfinance.ui.settings.AppearancePart
@@ -520,6 +523,44 @@ class ScreenshotTest {
         compose.onNodeWithText("No").performScrollTo().performClick()
         assertEquals(listOf(true, false), answers)
     }
+
+    /** Payday is in four days, and neither of two monthly payments was made. */
+    private fun unpaidHome(reviewCount: Int = 0): HomeUiState {
+        val ledger = data.cardLedger(feesWere = PlannedPayments.NONE, planned = data.plannedPayments.map { it.copy(monthly = true) })
+        return HomeStateBuilder.build(
+            data.summaries, ledger, data.budgets, reviewCount, data.today, zone = data.offset, bank = bankConnected, binance = data.cardState(ledger),
+            plan = PlanSettings(salaryMinor = 865_000, savePercent = 20, nextPayday = data.today.plusDays(4), paydaySetOn = data.today),
+        )
+    }
+
+    @Test @Config(qualifiers = TALL)
+    fun homeUnpaid() = shoot("01-home-unpaid") { HomeContent(unpaidHome(), momoAlertsOff = false, actions = HomeActions()) }
+
+    /** With messages the app can't read. */
+    @Test @Config(qualifiers = TALL)
+    fun homeUnpaidDark() = shoot("01-home-unpaid-dark", dark = true) { HomeContent(unpaidHome(reviewCount = 3), momoAlertsOff = false, actions = HomeActions()) }
+
+    // --- Messages the app can't read --------------------------------------------------------------------
+
+    @Test fun unread() = shoot("30-unread") { ReviewContent(data.unread) }
+
+    @Test fun unreadDark() = shoot("30-unread-dark", dark = true) { ReviewContent(data.unread) }
+
+    /** So many that they can go all at once. */
+    @Test @Config(qualifiers = TALL)
+    fun unreadMany() = shoot("30-unread-many") { ReviewContent(data.unread + data.unread.map { it.copy(id = it.id + 10) }) }
+
+    @Test fun unreadNone() = shoot("30-unread-none") { ReviewContent(emptyList()) }
+
+    @Composable
+    private fun Counting(item: Int) =
+        Asking("Count this message", "Cancel", "Count it", page = { ReviewContent(data.unread) }) {
+            CountFields(CountDraft.of(data.unread[item].rawText), onChange = {})
+        }
+
+    @Test fun countOut() = shoot("30-unread-count") { Counting(0) }
+
+    @Test fun countOutDark() = shoot("30-unread-count-dark", dark = true) { Counting(0) }
 
     /** I&M alerts saved without their details (before v0.3.7), while Gmail is read again to fill them in. */
     @Test fun homeBankBeingReread() = shoot("01-home-bank-reread") {

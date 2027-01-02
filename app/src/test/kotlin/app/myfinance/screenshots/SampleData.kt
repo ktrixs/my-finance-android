@@ -12,6 +12,7 @@ import app.myfinance.data.WalletSummary
 import app.myfinance.data.db.BalanceCheckEntity
 import app.myfinance.data.db.CategoryRuleEntity
 import app.myfinance.data.db.PlannedPaymentEntity
+import app.myfinance.data.db.ReviewItemEntity
 import app.myfinance.data.db.StartedPaymentEntity
 import app.myfinance.data.db.TransactionEntity
 import app.myfinance.data.db.WalletEntity
@@ -278,6 +279,17 @@ object SampleData {
     val ledger: Ledger by lazy { AnalyticsRepository.build(transactions, wallets, rules, settings = settings) }
 
     /** Payments to make, added on 1 December: this term's school fees, and a loan paid back monthly. */
+    /** Messages in words the app doesn't know: two from MoMo and one from MoKash. All of it is made up. */
+    val unread: List<ReviewItemEntity> by lazy {
+        fun item(id: Long, sender: String, text: String, at: LocalDateTime) =
+            ReviewItemEntity(id, text, SourceChannel.SMS, sender, at.toInstant(offset).toEpochMilli(), "No known layout", "sample:$id")
+        listOf(
+            item(3, "M-Money", "Hello Sample, you have sent out 12,500 RWF to CLAUDINE UWASE (250788000123) on 2026-12-20 18:42:10. Fee: 100 RWF. Balance: 84,210 RWF.", LocalDateTime.of(2026, 12, 20, 18, 42)),
+            item(2, "M-Money", "Payment ya 3,200 RWF kuri HILLVIEW MARKET yagenze neza. Asigaye: 96,810 RWF.", LocalDateTime.of(2026, 12, 18, 9, 5)),
+            item(1, "MoKash", "Dear customer, 20,000 RWF was moved from your MoKash pocket to MoMo. New pocket balance 41,300 RWF.", LocalDateTime.of(2026, 12, 15, 20, 31)),
+        )
+    }
+
     val plannedPayments: List<PlannedPaymentEntity> by lazy {
         val added = LocalDateTime.of(2026, 12, 1, 9, 0).toInstant(offset).toEpochMilli()
         listOf(
