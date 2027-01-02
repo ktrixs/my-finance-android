@@ -23,7 +23,7 @@ Everything stays on the phone, in an SQLCipher-encrypted database, behind a PIN.
 | Binance: card payments | Binance's emails about them, in the same Gmail, off until turned on: the API doesn't tell a read-only key about the card | `CardEmailSync` |
 
 Every source goes through `MessageIngestor`: parse, find or create the wallet, save once (a unique
-dedup key per transaction). Alerts from MoMo, MoKash or I&M in an unknown layout go to a review list.
+dedup key per transaction). Alerts from MoMo, MoKash or I&M in an unknown layout go to a review list ([below](#messages-the-app-cant-read)).
 
 All of it comes in by itself. Whoever wants to be sure draws Home or Activity down: `AccountsCheck` then asks every source
 that can be asked at the same time, and says how many entries are new and who didn't answer.
@@ -44,6 +44,20 @@ I&M's balance is only as new as its last alert email, so those are read as soon 
   that no other started from (`BalanceHistory.newest`).
 - The bank takes a minute or two to send an email, and longer at times. Nothing here can change that, so Home says how
   old the balance is and whether the app is checking.
+
+### Messages the app can't read
+
+MTN changes the words of its messages now and then, and a payment in new words must not go missing without a word.
+
+- **A message from MoMo or MoKash that tells of money is never dropped.** It counts as an advert only if it has no amount that
+  moved (`RoughReading.tellsOfMoney`): a stated balance, a time, or a word for paying beside the amount, in English, French or
+  Kinyarwanda. The rest goes to "Alerts to review". Home says how many there are, and that no figure has them in.
+- **"Count it" counts one.** The app fills in what it can make of it (`RoughReading.of`), you put right what isn't, and it is a
+  payment like any other (`MessageIngestor.countByHand`), under a key of its own.
+- **Every new version tries them again** (`readKeptAgain`), and those it can read leave the list. One you counted isn't counted
+  twice: the message takes the place of what you typed and keeps your category and note. Dismissed ones stay away.
+- A parser that keeps more than before says from which `SMS_READING` on, in `ParseResult.Unrecognized.since`. Raising that
+  number has the whole inbox read once more, and only what no version has shown yet comes to the list.
 
 ### Money the bank doesn't tell of
 
@@ -106,6 +120,9 @@ out the rest, and what pays one stays out of the budgets.
   and what a budget starts from leave them out (`Ledger.everyday`), or last term's fees would be set aside twice: once as the
   payment to make and once as what the category usually takes. The fee of such a payment stays in the plan
   (`Ledger.usualForPlan`): the payment's amount doesn't hold it. Your own money moving between accounts is never one.
+- **One that is still unpaid is said** (`StillUnpaid`): from five days before payday, and when it is three days later than last
+  month. Home says it, and so does a morning reminder, once for each of the two (`ReminderText.unpaid`). "Not this time" ends both
+  until payday and changes no figure. One the app has a question about waits for that answer, as it may well be paid.
 - Money put on MTN's virtual card says nothing about what the card bought, so it is a card payment that asks what it was for
   (`BuiltInRules.isCardTopUp`). One answer files every time money went on the card, and what came back from it.
 - The database is at version 8 for this: `planned_payments.category_key`, null until it is said and empty for "none". Room adds
@@ -460,6 +477,18 @@ no harm, so it only needs recording again after bigger changes:
 2. Open the app and go through every screen, then run `adb shell cmd package dump-profiles
    --dump-classes-and-methods app.myfinance`. It writes what ran to `/data/misc/profman/`: pull that as `tour.txt`.
 3. `python3 tools/profile_rules.py tour.txt` writes the profile.
+
+## Backups
+
+A backup is a file locked with a password you choose (`BackupCipher`), put wherever you like. It has everything but the PIN, the
+Gmail password and the Binance key.
+
+- Saving, restoring and exporting run outside the page that asks for them (`DataJobs`), so each goes on to its end when you leave
+  Settings. How it went waits there, and is said in a few words over the page you went to.
+- Payments are written and read one at a time (`BackupJson`): ten years of them as one text are too much for a small phone.
+- A file is always written from its start with nothing of an older one left behind it (`openEmpty`). Since Android 10 that has to
+  be asked for, and a backup with anything after its end doesn't open.
+- Restoring adds what the phone is missing and deletes nothing, all of it or none.
 
 ## Security notes
 
