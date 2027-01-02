@@ -19,6 +19,7 @@ import app.myfinance.insights.MonthSummary
 import app.myfinance.insights.OverdraftState
 import app.myfinance.insights.RecurringDetector
 import app.myfinance.insights.RecurringPayment
+import app.myfinance.insights.StillUnpaid
 import app.myfinance.insights.Untold
 import app.myfinance.insights.wholePercents
 import app.myfinance.parser.Wallet
@@ -105,6 +106,8 @@ data class PlanSettings(
     val savePercent: Int = 0,
     val nextPayday: LocalDate? = null,
     val paydaySetOn: LocalDate? = null,
+    /** The unpaid payments you don't want to hear of until payday, as [StillUnpaid] calls them. */
+    val quiet: Set<String> = emptySet(),
 ) {
     /** The payday you set, until it has passed or a [salary] came in after you set it. */
     fun payday(salary: FoundSalary?, today: LocalDate): LocalDate? =
@@ -112,7 +115,7 @@ data class PlanSettings(
 
     companion object {
         fun of(settings: AppSettings) =
-            PlanSettings(settings.salaryMinor, settings.savePercent, settings.nextPayday, settings.nextPaydaySetOn)
+            PlanSettings(settings.salaryMinor, settings.savePercent, settings.nextPayday, settings.nextPaydaySetOn, settings.unpaidQuiet)
     }
 }
 
@@ -166,6 +169,8 @@ data class HomeUiState(
     val maybePaid: MaybePaid? = null,
     /** Whether what is filed under a category is one of this month's payments to make, for you to say. */
     val categoryAsk: CategoryAsk? = null,
+    /** Payments to make every month that are still unpaid when they shouldn't be. */
+    val unpaid: StillUnpaid? = null,
     /** Set while MoMo and all that comes of it is an example; null once it is yours. */
     val firstSteps: FirstSteps? = null,
 ) {
@@ -281,6 +286,8 @@ object HomeStateBuilder {
 
         val recurring = RecurringDetector.detect(ledger.inRwf, today, CURRENCY)
         val maybePaid = MaybePaid.of(ledger, today)
+        val categoryAsks = CategoryAsk.of(ledger, today, maybePaid)
+        val left = LeftNow.of(summaries, ledger, LeftNow.monthly(budgets, ledger, today), plan, today, binance, recurring)
 
         return HomeUiState(
             loading = false,
@@ -303,10 +310,11 @@ object HomeStateBuilder {
             upcoming = recurring.filter { !it.nextDate.isAfter(today.plusDays(31)) }.sortedBy { it.nextDate }.take(3),
             recurringMonthlyMinor = recurring.sumOf { it.monthlyMinor },
             recent = items(ledger, ledger.rows.take(RECENT), today) { it.toItem(today) },
-            left = LeftNow.of(summaries, ledger, LeftNow.monthly(budgets, ledger, today), plan, today, binance, recurring),
+            left = left,
             spentToday = items(ledger, ledger.rows.filter { it.categorized.txn.date == today && it.spendingMinor() != 0L }, today) { it.toItem() },
             maybePaid = maybePaid.firstOrNull(),
-            categoryAsk = CategoryAsk.of(ledger, today, maybePaid).firstOrNull(),
+            categoryAsk = categoryAsks.firstOrNull(),
+            unpaid = StillUnpaid.of(left?.safe, today, asked = (maybePaid.map { it.paymentId } + categoryAsks.map { it.paymentId }).toSet(), plan.quiet),
         )
     }
 

@@ -262,8 +262,8 @@ fun SettingsContent(
                     icon = AppIcons.ChartPie,
                 )
                 SwitchRow(
-                    "Bills due tomorrow",
-                    "At 8 in the morning, the day before a regular payment is due",
+                    "Bills and payments to make",
+                    "At 8 in the morning: the day before a regular payment is due, and when a monthly payment to make is still unpaid close to payday",
                     settings.billReminders,
                     { changes.onNotify(Notify.BILLS, it) },
                     icon = AppIcons.CalendarCheck,

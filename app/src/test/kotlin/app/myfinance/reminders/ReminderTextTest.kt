@@ -5,8 +5,11 @@ import app.myfinance.insights.Categories
 import app.myfinance.insights.Categorized
 import app.myfinance.insights.Category
 import app.myfinance.insights.CategorySource
+import app.myfinance.insights.PlannedPayment
 import app.myfinance.insights.RecurringPayment
+import app.myfinance.insights.StillUnpaid
 import app.myfinance.insights.Txn
+import app.myfinance.insights.Unpaid
 import app.myfinance.parser.Direction
 import app.myfinance.parser.SourceChannel
 import app.myfinance.parser.TxKind
@@ -98,5 +101,50 @@ class ReminderTextTest {
         assertNull(ReminderText.monthReview(months, LocalDate.of(2026, 12, 4)))
         assertNull(ReminderText.monthReview(months, LocalDate.of(2027, 2, 1)))
         assertNull(ReminderText.monthReview(emptyList(), LocalDate.of(2026, 12, 1)))
+    }
+
+    private val loan = PlannedPayment(2, "Bank loan", 350_000, monthly = true, addedAt = LocalDate.of(2026, 10, 1).atStartOfDay())
+    private val tuition = loan.copy(id = 1, name = "Tuition", amountMinor = 450_000)
+    private val payday = LocalDate.of(2026, 12, 25)
+    private val late = StillUnpaid(listOf(Unpaid(loan, 350_000, LocalDate.of(2026, 11, 5), LocalDate.of(2026, 12, 5))), payday, true, 17)
+
+    @Test
+    fun `a payment to make is told once when it is late and once when payday is close`() {
+        val first = ReminderText.unpaid(late, emptySet())!!
+        assertEquals("Bank loan isn't paid yet", first.title)
+        assertEquals("350,000 RWF is still to pay. You last paid it on 5\u00A0Nov.", first.text)
+        assertEquals("A payment isn't made yet", first.publicTitle)
+        assertEquals(Opens.PLAN, first.opens)
+        assertEquals(listOf(first.key), first.tells)
+
+        val sent = first.tells.toSet()
+        assertNull(ReminderText.unpaid(late.copy(daysLeft = 16), sent))
+        val close = ReminderText.unpaid(late.copy(daysLeft = 5), sent)!!
+        assertEquals("350,000 RWF is still to pay. Payday is in 5 days, on 25\u00A0Dec. You last paid it on 5\u00A0Nov.", close.text)
+        assertNull(ReminderText.unpaid(late.copy(daysLeft = 1), sent + close.tells))
+        // Next month is another matter.
+        assertNotNull(ReminderText.unpaid(late.copy(payday = payday.plusMonths(1)), sent + close.tells))
+        assertNull(ReminderText.unpaid(null, emptySet()))
+    }
+
+    @Test
+    fun `several unpaid payments come in one reminder, and one that joins them later comes alone`() {
+        val both = StillUnpaid(listOf(Unpaid(tuition, 450_000), Unpaid(loan, 150_000, LocalDate.of(2026, 12, 10))), payday, true, 1)
+        val note = ReminderText.unpaid(both, emptySet())!!
+        assertEquals("Tuition and Bank loan aren't paid yet", note.title)
+        assertEquals("Still to pay: Tuition 450,000 RWF and Bank loan 150,000 RWF. Payday is tomorrow, on 25\u00A0Dec.", note.text)
+        assertEquals("Payments aren't made yet", note.publicTitle)
+        assertEquals(2, note.tells.size)
+
+        val alone = ReminderText.unpaid(both, setOf(note.tells.first()))!!
+        assertEquals("Bank loan isn't paid yet", alone.title)
+        assertEquals(listOf(note.tells.last()), alone.tells)
+    }
+
+    @Test
+    fun `without a salary the reminder goes by the end of the month`() {
+        val one = StillUnpaid(listOf(Unpaid(tuition, 450_000)), LocalDate.of(2027, 1, 1), false, 3)
+        assertEquals("450,000 RWF is still to pay. December is over in 3 days.", ReminderText.unpaid(one, emptySet())!!.text)
+        assertEquals("450,000 RWF is still to pay. December ends today.", ReminderText.unpaid(one.copy(daysLeft = 1), emptySet())!!.text)
     }
 }

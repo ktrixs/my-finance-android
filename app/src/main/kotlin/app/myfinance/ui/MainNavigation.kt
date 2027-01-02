@@ -187,6 +187,10 @@ fun MainNavigation(
             activity.showToSort()
             chosen = Tab.ACTIVITY
         }
+        if (asked == Opens.PLAN) {
+            screens.closeAll()
+            screens.open(Routes.PLAN)
+        }
         asked.pays?.let { route ->
             screens.closeAll()
             screens.open(Routes.pay(route))

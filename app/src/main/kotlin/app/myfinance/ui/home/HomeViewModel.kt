@@ -12,6 +12,7 @@ import app.myfinance.example.FirstDay
 import app.myfinance.ingest.AccountsCheck
 import app.myfinance.ingest.AccountsNews
 import app.myfinance.ingest.imap.GmailConnection
+import app.myfinance.insights.StillUnpaid
 import app.myfinance.insights.Untold
 import app.myfinance.pay.KnownPayees
 import app.myfinance.pay.PayeeKind
@@ -119,6 +120,11 @@ class HomeViewModel @Inject constructor(
 
     fun setBudgetAlerts(on: Boolean) {
         viewModelScope.launch { settings.setBudgetAlerts(on) }
+    }
+
+    /** You don't want to hear of [unpaid] until payday. */
+    fun quiet(unpaid: StillUnpaid) {
+        viewModelScope.launch { settings.setUnpaidQuiet(unpaid.payments.map(unpaid::key), LocalDate.now()) }
     }
 
     fun answer(maybe: MaybePaid, yes: Boolean) {

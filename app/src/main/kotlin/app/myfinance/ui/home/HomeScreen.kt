@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.myfinance.ingest.AccountsNews
 import app.myfinance.insights.Hue
 import app.myfinance.insights.LeftToday
+import app.myfinance.insights.StillUnpaid
 import app.myfinance.parser.Wallet
 import app.myfinance.ui.Format
 import app.myfinance.ui.LocalBarRoom
@@ -94,6 +95,7 @@ import app.myfinance.ui.plan.CategoryAsk
 import app.myfinance.ui.plan.CategoryAskCard
 import app.myfinance.ui.plan.MaybePaid
 import app.myfinance.ui.plan.MaybePaidCard
+import app.myfinance.ui.plan.StillUnpaidCard
 import app.myfinance.ui.rememberTabListState
 import app.myfinance.ui.system.SystemSettings
 import app.myfinance.ui.system.rememberNotifyAccess
@@ -130,6 +132,8 @@ data class HomeActions(
     val onMaybePaid: (MaybePaid, yes: Boolean) -> Unit = { _, _ -> },
     /** Whether what is filed under a category is the payment to make whose name points to it. */
     val onCategoryAsk: (CategoryAsk, yes: Boolean) -> Unit = { _, _ -> },
+    /** You don't want to hear of these unpaid payments until payday. */
+    val onUnpaidQuiet: (StillUnpaid) -> Unit = {},
     /** Asks every account for what is new there. */
     val onCheck: () -> Unit = {},
     /** The day the next salary comes, and the budget for a month: what someone new can say already. Null takes it back. */
@@ -156,6 +160,7 @@ fun HomeScreen(actions: HomeActions, viewModel: HomeViewModel = hiltViewModel())
             onTurnOnMomo = { if (sms.available) askForSms() else SystemSettings.openNotificationAccess(context) },
             onMaybePaid = viewModel::answer,
             onCategoryAsk = viewModel::answer,
+            onUnpaidQuiet = viewModel::quiet,
             onCheck = viewModel::check,
             onSetPayday = viewModel::setPayday,
             onSetBudget = { limit ->
@@ -415,6 +420,7 @@ private fun LazyListScope.notices(state: HomeUiState, momoAlertsOff: Boolean, ac
     } else {
         state.maybePaid?.let { box("maybe-paid") { MaybePaidCard(it, actions.onMaybePaid) } }
     }
+    state.unpaid?.let { box("unpaid") { StillUnpaidCard(it, actions.onMakePlan, actions.onUnpaidQuiet) } }
     if (state.reviewCount > 0) {
         box("review") {
             NoticeCard(

@@ -40,7 +40,7 @@ class ShortcutsTest {
     @Test
     fun `reminders keep the numbers they had`() {
         assertEquals(
-            listOf(Opens.HOME, Opens.INSIGHTS, Opens.SEND, Opens.PAY_SHOP, Opens.TO_BANK, Opens.SEND_AIRTEL, Opens.TO_SORT),
+            listOf(Opens.HOME, Opens.INSIGHTS, Opens.SEND, Opens.PAY_SHOP, Opens.TO_BANK, Opens.SEND_AIRTEL, Opens.TO_SORT, Opens.PLAN),
             Opens.entries.toList(),
         )
     }
