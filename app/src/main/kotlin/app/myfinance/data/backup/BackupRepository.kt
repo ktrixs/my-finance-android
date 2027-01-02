@@ -15,8 +15,10 @@ import app.myfinance.insights.PlannedPayments
 import app.myfinance.parser.TxKind
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.ByteArrayOutputStream
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.io.OutputStreamWriter
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -71,7 +73,7 @@ class BackupRepository @Inject constructor(
         val data = collect()
         val sealed = withContext(Dispatchers.Default) { BackupCipher.seal(BackupJson.encode(data), password) }
         withContext(Dispatchers.IO) {
-            val out = context.contentResolver.openOutputStream(uri, "w") ?: throw IOException("Couldn't open the file to save the backup.")
+            val out = openEmpty(uri) ?: throw IOException("Couldn't open the file to save the backup.")
             out.use { it.write(sealed) }
         }
         settings.recordBackup(data.createdAt)
@@ -90,10 +92,10 @@ class BackupRepository @Inject constructor(
     suspend fun restore(data: BackupData): RestoreResult {
         val result = restoreInto(db, data)
         settings.restoreFrom(data.settings)
-        return result
-    }
         // What you counted yourself there may be read here already, from the message itself: reading that again puts the two together.
         if (data.transactions.any { it.countedByHand }) settings.recordSmsToReadAgain()
+        return result
+    }
 
     /** Writes every transaction, from every account, to [uri] as a spreadsheet. Returns how many. */
     suspend fun exportCsv(uri: Uri): Int {
@@ -108,10 +110,21 @@ class BackupRepository @Inject constructor(
             ).rows
         }
         withContext(Dispatchers.IO) {
-            val out = context.contentResolver.openOutputStream(uri, "w") ?: throw IOException("Couldn't open the file to save the spreadsheet.")
+            val out = openEmpty(uri) ?: throw IOException("Couldn't open the file to save the spreadsheet.")
             OutputStreamWriter(out, Charsets.UTF_8).buffered().use { CsvExport.write(rows.asReversed(), it) }
         }
         return rows.size
+    }
+
+    /**
+     * Opens [uri] to be written from the start, with nothing of an older file left after the end. Since Android 10 "w" alone may
+     * leave that there, and a backup with more behind it no longer opens. Not every app that keeps files knows "wt".
+     */
+    private fun openEmpty(uri: Uri): OutputStream? = try {
+        context.contentResolver.openOutputStream(uri, "wt")
+    } catch (e: Exception) {
+        if (e !is FileNotFoundException && e !is IllegalArgumentException && e !is UnsupportedOperationException) throw e
+        context.contentResolver.openOutputStream(uri, "w")
     }
 
     private fun readLimited(input: InputStream): ByteArray {
@@ -252,9 +265,9 @@ class BackupRepository @Inject constructor(
                 .forEach { db.loanSettlements().insert(it.copy(id = 0)) }
 
             data.reviewItems.forEach { db.reviewItems().insert(it.copy(id = 0)) }
+            // You counted some of them on this phone, or on the other.
+            db.reviewItems().deleteCounted()
             RestoreResult(added, updated)
         }
     }
 }
-            // You counted some of them on this phone, or on the other.
-            db.reviewItems().deleteCounted()

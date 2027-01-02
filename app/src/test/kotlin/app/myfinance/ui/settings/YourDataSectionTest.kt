@@ -12,6 +12,8 @@ import app.myfinance.data.backup.BackupRepository
 import app.myfinance.data.db.AppDatabase
 import app.myfinance.data.settings.SettingsRepository
 import app.myfinance.ui.theme.MyFinanceTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -36,7 +38,8 @@ class YourDataSectionTest {
     fun show() {
         shadowOf(context).checkActivities(true)
         val settings = SettingsRepository(context)
-        val viewModel = DataViewModel(BackupRepository(context, db, settings), settings)
+        val backups = BackupRepository(context, db, settings)
+        val viewModel = DataViewModel(backups, DataJobs(backups, CoroutineScope(Dispatchers.IO), context), settings)
         compose.setContent { MyFinanceTheme { YourDataSection(viewModel) } }
     }
 
